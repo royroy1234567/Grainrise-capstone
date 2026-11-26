@@ -1,0 +1,31 @@
+
+{
+  "version": "0.2.0",
+  "configurations": [
+    
+    {
+      "name": "Backend (Django)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "python manage.py runserver --noreload",
+      "cwd": "${workspaceFolder}/backend"
+    },
+    {
+      "name": "Frontend (Vite)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run dev",
+      "cwd": "${workspaceFolder}/web-frontend"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "GRAINRISE - START BOTH",
+      "configurations": [
+        "Backend (Django)",
+        "Frontend (Vite)"
+      ],
+      "stopAll": true
+    }
+  ]
+}

@@ -483,7 +483,19 @@ def get_farmer_opportunities(farm_profile_id, filters=None):
 
 
 def get_farmer_opportunity_details(opportunity_id, farm_profile_id=None):
-    query = """
+    if farm_profile_id:
+        has_app_sql = """EXISTS(
+            SELECT 1 FROM existing_grainrise_farmer_contract_applications fca
+            WHERE fca.opportunity_id = fco.opportunity_id
+              AND fca.farm_profile_id = %s
+              AND fca.application_status IN ('Pending', 'Under Review', 'Approved')
+        ) AS has_active_application"""
+        query_params = [farm_profile_id, opportunity_id]
+    else:
+        has_app_sql = "FALSE AS has_active_application"
+        query_params = [opportunity_id]
+
+    query = f"""
         SELECT
             fco.opportunity_id,
             fco.supplier_profile_id,
@@ -512,7 +524,8 @@ def get_farmer_opportunity_details(opportunity_id, farm_profile_id=None):
             sp.postal_code AS business_postal_code,
             sp.official_email,
             sp.official_contact_number,
-            CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')) AS miller_name
+            CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')) AS miller_name,
+            {has_app_sql}
         FROM existing_grainrise_farmer_contract_opportunities fco
         INNER JOIN supplier_profiles sp ON sp.supplier_profile_id = fco.supplier_profile_id
         LEFT JOIN users u ON u.user_id = sp.user_id
@@ -520,7 +533,7 @@ def get_farmer_opportunity_details(opportunity_id, farm_profile_id=None):
         LIMIT 1
     """
     with connection.cursor() as cursor:
-        cursor.execute(query, [opportunity_id])
+        cursor.execute(query, query_params)
         cols = [c[0] for c in cursor.description]
         row = cursor.fetchone()
 
@@ -556,6 +569,9 @@ def get_farmer_opportunity_details(opportunity_id, farm_profile_id=None):
         "business_postal_code": d.get("business_postal_code") or "",
         "official_email": d.get("official_email"),
         "official_contact_number": d.get("official_contact_number"),
+        "opportunity_status": d.get("opportunity_status"),
+        "posting_status": d.get("opportunity_status"),
+        "has_active_application": bool(d.get("has_active_application")),
         "created_at": _serialize_val(d.get("created_at")),
     }
 
@@ -795,6 +811,7 @@ def get_farmer_offer_details(farm_profile_id, offer_id):
         "offer_code": d["offer_code"],
         "bidding_id": d["bidding_id"],
         "bidding_code": d.get("bidding_code"),
+        "bidding_status": d.get("bidding_status"),
         "product_type": d.get("product_type") or "Unmilled Palay",
         "rice_variety": d.get("rice_variety") or "—",
         "product_grade": d.get("product_grade") or "Grade 1",
@@ -816,6 +833,7 @@ def get_farmer_offer_details(farm_profile_id, offer_id):
         "additional_notes": d.get("additional_notes") or "",
         "remarks": d.get("additional_notes") or "",
         "offer_status": _normalize_status(d.get("offer_status")),
+        "raw_offer_status": d.get("offer_status"),
         "created_at": _serialize_val(d.get("created_at")),
         "business_province": d.get("business_province"),
         "business_municipality": d.get("business_municipality"),

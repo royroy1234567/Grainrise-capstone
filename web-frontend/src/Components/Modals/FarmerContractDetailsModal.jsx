@@ -599,8 +599,6 @@ export default function FarmerContractDetailsModal({
 
   const canMarkCompleted =
     isActive &&
-    contract?.fulfillment_status ===
-      "fulfilled" &&
     Boolean(
       onMarkCompleted
     );
@@ -1513,172 +1511,152 @@ export default function FarmerContractDetailsModal({
             FOOTER
         ================================================== */}
 
-        <div
-          className="
-            flex
-            shrink-0
-            flex-wrap
-            items-center
-            justify-end
-            gap-3
-            border-t
-            border-slate-200
-            bg-white
-            px-5
-            py-4
-            sm:px-6
-          "
-        >
-
-          {/* DOWNLOAD */}
-
-          {contract &&
-            onDownload && (
-              <button
-                type="button"
-                onClick={onDownload}
-                className="
-                  inline-flex
-                  items-center
-                  justify-center
-                  gap-2
-                  rounded-lg
-                  border
-                  border-slate-300
-                  bg-white
-                  px-4
-                  py-2.5
-                  text-sm
-                  font-semibold
-                  text-slate-700
-                  transition
-                  hover:bg-slate-50
-                "
-              >
-                <Download
-                  size={16}
-                />
-
-                Download Copy
-              </button>
-            )}
-
-
-
-
-          {/* E-SIGN */}
-
-          {canSign && (
-            <button
-              type="button"
-              onClick={
-                handleOpenSignature
-              }
-              disabled={
-                isSaving
-              }
-              className="
-                inline-flex
-                items-center
-                justify-center
-                gap-2
-                rounded-lg
-                border
-                border-green-600
-                bg-white
-                px-4
-                py-2.5
-                text-sm
-                font-semibold
-                text-green-700
-                transition
-                hover:bg-green-50
-                disabled:cursor-not-allowed
-                disabled:opacity-50
-              "
-            >
-              <FileSignature
-                size={16}
-              />
-
-              E-Sign Contract
-            </button>
-          )}
-
-
-          {/* FUTURE MARK COMPLETED */}
-
-          {canMarkCompleted && (
-            <button
-              type="button"
-              onClick={
-                onMarkCompleted
-              }
-              className="
-                rounded-lg
-                bg-blue-600
-                px-4
-                py-2.5
-                text-sm
-                font-semibold
-                text-white
-                transition
-                hover:bg-blue-700
-              "
-            >
-              Mark as Completed
-            </button>
-          )}
-
-
-          {/* REQUEST VOID */}
-
-          {canRequestVoid && (
-            <button
-              type="button"
-              onClick={
-                onRequestVoid
-              }
-              className="
-                rounded-lg
-                border
-                border-red-300
-                bg-white
-                px-4
-                py-2.5
-                text-sm
-                font-semibold
-                text-red-600
-                transition
-                hover:bg-red-50
-              "
-            >
-              Request to Void
-            </button>
-          )}
-
-
-          {/* CLOSE */}
-
-          <button
-            type="button"
-            onClick={onClose}
+        {(canRequestVoid || canMarkCompleted || canSign || (contract && onDownload)) && (
+          <div
             className="
-              rounded-lg
-              bg-green-700
+              flex
+              shrink-0
+              flex-wrap
+              items-center
+              justify-between
+              gap-3
+              border-t
+              border-slate-200
+              bg-white
               px-5
-              py-2.5
-              text-sm
-              font-semibold
-              text-white
-              transition
-              hover:bg-green-800
+              py-4
+              sm:px-6
             "
           >
-            Close
-          </button>
 
-        </div>
+            {/* REQUEST VOID (BOTTOM LEFT) */}
+
+            <div>
+              {canRequestVoid && (
+                <button
+                  type="button"
+                  onClick={onRequestVoid}
+                  className="
+                    rounded-lg
+                    border
+                    border-red-300
+                    bg-white
+                    px-5
+                    py-2.5
+                    text-sm
+                    font-semibold
+                    text-red-600
+                    transition
+                    hover:bg-red-50
+                    cursor-pointer
+                  "
+                >
+                  Request to Void
+                </button>
+              )}
+            </div>
+
+
+            {/* RIGHT ACTIONS */}
+
+            <div className="flex flex-wrap items-center gap-3">
+
+              {/* DOWNLOAD */}
+
+              {contract && onDownload && (
+                <button
+                  type="button"
+                  onClick={onDownload}
+                  className="
+                    inline-flex
+                    items-center
+                    justify-center
+                    gap-2
+                    rounded-lg
+                    border
+                    border-slate-300
+                    bg-white
+                    px-4
+                    py-2.5
+                    text-sm
+                    font-semibold
+                    text-slate-700
+                    transition
+                    hover:bg-slate-50
+                    cursor-pointer
+                  "
+                >
+                  <Download size={16} />
+                  Download Copy
+                </button>
+              )}
+
+
+              {/* E-SIGN */}
+
+              {canSign && (
+                <button
+                  type="button"
+                  onClick={handleOpenSignature}
+                  disabled={isSaving}
+                  className="
+                    inline-flex
+                    items-center
+                    justify-center
+                    gap-2
+                    rounded-lg
+                    border
+                    border-green-600
+                    bg-white
+                    px-4
+                    py-2.5
+                    text-sm
+                    font-semibold
+                    text-green-700
+                    transition
+                    hover:bg-green-50
+                    disabled:cursor-not-allowed
+                    disabled:opacity-50
+                    cursor-pointer
+                  "
+                >
+                  <FileSignature size={16} />
+                  E-Sign Contract
+                </button>
+              )}
+
+
+              {/* MARK AS COMPLETED (BOTTOM RIGHT) */}
+
+              {canMarkCompleted && (
+                <button
+                  type="button"
+                  onClick={onMarkCompleted}
+                  className="
+                    inline-flex
+                    items-center
+                    justify-center
+                    gap-2
+                    rounded-lg
+                    bg-green-700
+                    px-5
+                    py-2.5
+                    text-sm
+                    font-semibold
+                    text-white
+                    transition
+                    hover:bg-green-800
+                    cursor-pointer
+                  "
+                >
+                  Mark as Completed
+                </button>
+              )}
+
+            </div>
+
+          </div>
+        )}
 
       </div>
     </div>,

@@ -19,7 +19,6 @@ import SortByDropdown from "../../Components/Minor-Components/SortByDropdown";
 
 import FarmerContractOpenBiddingModal from "../../Components/Modals/FarmerContractOpenBiddingModal";
 import FarmerContractOfferDetailsModal from "../../Components/Modals/FarmerContractOfferDetailsModal";
-import FarmerContractAcceptOfferModal from "../../Components/Modals/FarmerContractAcceptOfferModal";
 import Toast from "../../Components/Modals/Toast";
 import useToast from "../../Components/hooks/useToast";
 
@@ -371,11 +370,6 @@ export default function FarmerContractsOffers() {
     setIsOfferOpen,
   ] = useState(false);
 
-  const [
-    isAcceptOpen,
-    setIsAcceptOpen,
-  ] = useState(false);
-
 
   // ==========================================================
   // LOAD FARMER BIDDINGS
@@ -572,7 +566,7 @@ export default function FarmerContractsOffers() {
   // ==========================================================
 
   const handleDeclineOffer =
-    async () => {
+    async (reason) => {
       if (
         !selectedOffer
           ?.offer_id
@@ -584,7 +578,8 @@ export default function FarmerContractsOffers() {
       try {
         await declineOffer(
           selectedOffer
-            .offer_id
+            .offer_id,
+          reason
         );
 
 
@@ -608,54 +603,11 @@ export default function FarmerContractsOffers() {
 
 
   // ==========================================================
-  // OPEN ACCEPT MODAL
+  // CONFIRM / ACCEPT OFFER
   // ==========================================================
 
-  const handleOpenAcceptOffer =
-    () => {
-      if (!selectedOffer) {
-        return;
-      }
-
-      setIsOfferOpen(
-        false
-      );
-
-      setIsAcceptOpen(
-        true
-      );
-    };
-
-
-  // ==========================================================
-  // BACK FROM ACCEPT MODAL
-  // ==========================================================
-
-  const handleCloseAcceptOffer =
-    () => {
-      if (isSaving) {
-        return;
-      }
-
-
-      setIsAcceptOpen(
-        false
-      );
-
-      setIsOfferOpen(
-        true
-      );
-    };
-
-
-  // ==========================================================
-  // ACCEPT OFFER
-  // ==========================================================
-
-  const handleAcceptOffer =
-    async ({
-      farmerSignaturePath,
-    }) => {
+  const handleConfirmOffer =
+    async () => {
       if (
         !selectedOffer
           ?.offer_id
@@ -667,31 +619,21 @@ export default function FarmerContractsOffers() {
       try {
         await acceptOffer(
           selectedOffer
-            .offer_id,
-
-          farmerSignaturePath
+            .offer_id
         );
 
-
-        setIsAcceptOpen(
-          false
-        );
 
         setIsOfferOpen(
           false
         );
 
 
-        // Awarded bidding no longer needs
-        // to stay on the offer comparison view.
-        setBiddingDetails(
-          null
-        );
+        await refreshCurrentBidding();
 
         showToast({
           type: "success",
           title: "Offer Accepted",
-          message: "Buyer offer accepted and contract created successfully.",
+          message: "Miller offer accepted and contract created successfully.",
           duration: 4000,
         });
       } catch {
@@ -898,8 +840,7 @@ export default function FarmerContractsOffers() {
           ================================================ */}
 
           {error &&
-            !isOfferOpen &&
-            !isAcceptOpen && (
+            !isOfferOpen && (
               <div
                 className="
                   rounded-lg
@@ -1676,36 +1617,8 @@ export default function FarmerContractsOffers() {
           onDecline={
             handleDeclineOffer
           }
-          onAccept={
-            handleOpenAcceptOffer
-          }
-        />
-
-
-        {/* ================================================
-            SEPARATE ACCEPT / E-SIGNATURE MODAL
-        ================================================ */}
-
-        <FarmerContractAcceptOfferModal
-          open={
-            isAcceptOpen
-          }
-          offer={
-            selectedOffer
-          }
-          isSaving={
-            isSaving
-          }
-          error={
-            isAcceptOpen
-              ? error
-              : ""
-          }
-          onClose={
-            handleCloseAcceptOffer
-          }
           onConfirm={
-            handleAcceptOffer
+            handleConfirmOffer
           }
         />
 

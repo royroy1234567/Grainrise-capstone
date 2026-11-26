@@ -75,4 +75,12 @@ urlpatterns = [
         "forecasting/",
         include("api.farmer_function.forecasting.urls"),
     ),
+
+    # ========================================================
+    # 9. MILLER ORDERS
+    # ========================================================
+    path(
+        "miller-orders/",
+        include("api.farmer_function.miller_orders.urls"),
+    ),
 ]

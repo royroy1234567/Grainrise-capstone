@@ -1222,26 +1222,23 @@ export default function FarmerContractApplicationDetailsModal({
             FOOTER
         ================================================== */}
 
-        <div
-          className="
-            flex
-            shrink-0
-            flex-wrap
-            items-center
-            justify-end
-            gap-3
-            border-t
-            border-slate-200
-            bg-white
-            px-5
-            py-4
-            sm:px-6
-          "
-        >
-
-
-
-          {canCancel && (
+        {canCancel && (
+          <div
+            className="
+              flex
+              shrink-0
+              flex-wrap
+              items-center
+              justify-end
+              gap-3
+              border-t
+              border-slate-200
+              bg-white
+              px-5
+              py-4
+              sm:px-6
+            "
+          >
             <button
               type="button"
               onClick={onCancel}
@@ -1260,28 +1257,8 @@ export default function FarmerContractApplicationDetailsModal({
             >
               Cancel Application
             </button>
-          )}
-
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="
-              rounded-lg
-              bg-green-700
-              px-5
-              py-2.5
-              text-sm
-              font-semibold
-              text-white
-              transition
-              hover:bg-green-800
-            "
-          >
-            Close
-          </button>
-
-        </div>
+          </div>
+        )}
 
       </div>
     </div>,

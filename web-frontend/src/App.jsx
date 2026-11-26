@@ -41,6 +41,7 @@ import FarmerDashboard from "./Users/FarmersAccounts/FarmerDashboard";
 import FarmerFarmManagement from "./Users/FarmersAccounts/FarmerFarmManagement";
 import FarmerForecasting from "./Users/FarmersAccounts/FarmerForecasting";
 import FarmerContracts from "./Users/FarmersAccounts/FarmerContracts";
+import FarmerMillerOrders from "./Users/FarmersAccounts/FarmerMillerOrders";
 import FarmerMessages from "./Users/FarmersAccounts/FarmerMessages";
 import FarmerPointOfSale from "./Users/FarmersAccounts/FarmerPointOfSale";
 import FarmerTransactionHistory from "./Users/FarmersAccounts/FarmerTransactionHistory";
@@ -497,6 +498,10 @@ function App() {
             <Route
               path="/farmer/contracts"
               element={<FarmerContracts />}
+            />
+            <Route
+              path="/farmer/miller-orders"
+              element={<FarmerMillerOrders />}
             />
             <Route
               path="/farmer/messages"

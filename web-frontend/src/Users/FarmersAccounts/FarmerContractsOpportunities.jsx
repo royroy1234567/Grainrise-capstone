@@ -432,6 +432,18 @@ export default function FarmerContractsOpportunities() {
 
 
   // ==========================================================
+  // CLOSE APPLICATION (RETURNS TO DETAILS)
+  // ==========================================================
+
+  const handleCloseApplication = () => {
+    setIsApplicationOpen(false);
+    if (selectedOpportunity) {
+      setIsDetailsOpen(true);
+    }
+  };
+
+
+  // ==========================================================
   // SUBMIT APPLICATION
   // ==========================================================
 
@@ -459,12 +471,23 @@ export default function FarmerContractsOpportunities() {
         setIsApplicationOpen(
           false
         );
+        setIsDetailsOpen(
+          false
+        );
 
         showToast({
           type: "success",
           title: "Application Submitted",
           message: "Contract application submitted successfully.",
           duration: 4000,
+        });
+
+        await loadOpportunities({
+          search,
+          productType: productTypeFilter,
+          riceVariety: riceVarietyFilter,
+          location: locationFilter,
+          sortBy,
         });
       } catch {
         // Contracts hook handles error.
@@ -1268,10 +1291,8 @@ export default function FarmerContractsOpportunities() {
               )
             : ""
         }
-        onClose={() =>
-          setIsApplicationOpen(
-            false
-          )
+        onClose={
+          handleCloseApplication
         }
         onSubmit={
           handleSubmitApplication

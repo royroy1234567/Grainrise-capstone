@@ -16,6 +16,7 @@ import SortByDropdown from "../../Components/Minor-Components/SortByDropdown";
 
 import FarmerContractDetailsModal from "../../Components/Modals/FarmerContractDetailsModal";
 import FarmerContractVoidRequestModal from "../../Components/Modals/FarmerContractVoidRequestModal";
+import FarmerContractConfirmCompletionModal from "../../Components/Modals/FarmerContractConfirmCompletionModal";
 import Toast from "../../Components/Modals/Toast";
 import useToast from "../../Components/hooks/useToast";
 import { translations, useLanguagePreference } from "../../lib/translations";
@@ -239,6 +240,7 @@ export default function FarmerContractsCurrent() {
     loadContracts,
     loadContractDetails,
     requestVoid,
+    markContractCompleted,
   } = useFarmerContracts();
 
   const { toasts, showToast, removeToast } = useToast();
@@ -291,6 +293,11 @@ export default function FarmerContractsCurrent() {
   const [
     isVoidOpen,
     setIsVoidOpen,
+  ] = useState(false);
+
+  const [
+    isConfirmCompleteOpen,
+    setIsConfirmCompleteOpen,
   ] = useState(false);
 
 
@@ -640,6 +647,61 @@ export default function FarmerContractsCurrent() {
         // Hook handles the error.
       }
     };
+
+
+  // ==========================================================
+  // OPEN CONFIRM COMPLETION
+  // ==========================================================
+
+  const handleOpenConfirmComplete = () => {
+    if (selectedContract?.contract_status !== "active") {
+      return;
+    }
+
+    setIsDetailsOpen(false);
+    setIsConfirmCompleteOpen(true);
+  };
+
+
+  // ==========================================================
+  // CLOSE CONFIRM COMPLETION (Returns to Details Modal)
+  // ==========================================================
+
+  const handleCloseConfirmComplete = () => {
+    if (isSaving) {
+      return;
+    }
+
+    setIsConfirmCompleteOpen(false);
+    setIsDetailsOpen(true);
+  };
+
+
+  // ==========================================================
+  // CONFIRM COMPLETION
+  // ==========================================================
+
+  const handleConfirmCompletion = async () => {
+    if (!selectedContract?.contract_id) {
+      return;
+    }
+
+    try {
+      await markContractCompleted(selectedContract.contract_id);
+
+      setIsConfirmCompleteOpen(false);
+      setIsDetailsOpen(false);
+
+      showToast({
+        type: "success",
+        title: "Contract Completed",
+        message: "Contract marked as completed successfully.",
+        duration: 4000,
+      });
+    } catch {
+      // Hook handles the error.
+    }
+  };
 
 
 
@@ -1382,17 +1444,41 @@ export default function FarmerContractsCurrent() {
             ? handleOpenVoid
             : undefined
         }
+        onMarkCompleted={
+          selectedContract
+            ?.contract_status ===
+          "active"
+            ? handleOpenConfirmComplete
+            : undefined
+        }
+      />
 
-        /*
-          HINDI PA NATIN IPAPASA:
 
-          onDownload
-          onSign
-          onMarkCompleted
+      {/* ====================================================
+          CONFIRM CONTRACT COMPLETION MODAL
+      ==================================================== */}
 
-          Dahil wala pa silang
-          implemented backend endpoint.
-        */
+      <FarmerContractConfirmCompletionModal
+        open={
+          isConfirmCompleteOpen
+        }
+        contract={
+          selectedContract
+        }
+        isSaving={
+          isSaving
+        }
+        error={
+          isConfirmCompleteOpen
+            ? error
+            : ""
+        }
+        onClose={
+          handleCloseConfirmComplete
+        }
+        onConfirm={
+          handleConfirmCompletion
+        }
       />
 
 

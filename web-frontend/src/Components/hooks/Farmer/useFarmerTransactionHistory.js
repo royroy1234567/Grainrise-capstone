@@ -52,10 +52,16 @@ export default function useFarmerTransactionHistory() {
     page: 1, limit: 10, total: SAMPLE_CONTRACT_HISTORY.length, total_pages: 1,
   });
   const [selectedContract, setSelectedContract] = useState(null);
+  const [millerOrders, setMillerOrders] = useState([]);
+  const [millerPagination, setMillerPagination] = useState(emptyPagination);
+  const [selectedMillerOrder, setSelectedMillerOrder] = useState(null);
   const [isLoadingPos, setIsLoadingPos] = useState(false);
   const [isLoadingContracts, setIsLoadingContracts] = useState(false);
   const [isLoadingContractDetails, setIsLoadingContractDetails] = useState(false);
+  const [isLoadingMillerOrders, setIsLoadingMillerOrders] = useState(false);
+  const [isLoadingMillerOrderDetails, setIsLoadingMillerOrderDetails] = useState(false);
   const [error, setError] = useState("");
+  const [millerOrdersError, setMillerOrdersError] = useState("");
 
   const loadPosTransactions = useCallback(async (filters = {}) => {
     setIsLoadingPos(true);
@@ -102,11 +108,63 @@ export default function useFarmerTransactionHistory() {
     return found;
   }, [contractHistory]);
 
+  const loadMillerOrders = useCallback(async (filters = {}) => {
+    setIsLoadingMillerOrders(true);
+    setMillerOrdersError("");
+    try {
+      const params = new URLSearchParams();
+      if (filters.search && filters.search.trim()) params.append("search", filters.search.trim());
+      if (filters.startDate) params.append("start_date", filters.startDate);
+      if (filters.endDate) params.append("end_date", filters.endDate);
+      if (filters.sort) params.append("sort", filters.sort);
+      if (filters.page) params.append("page", String(filters.page));
+      if (filters.pageSize) params.append("page_size", String(filters.pageSize));
+
+      const queryString = params.toString() ? `?${params.toString()}` : "";
+      const payload = await request(`/farmer/miller-orders/history/${queryString}`, { throwOnError: true });
+      const rows = payload?.data || [];
+      setMillerOrders(rows);
+      if (payload?.pagination) {
+        setMillerPagination(payload.pagination);
+      }
+      return rows;
+    } catch (err) {
+      setMillerOrders([]);
+      setMillerPagination({ ...emptyPagination, page: filters.page || 1 });
+      const msg = err?.data?.message || err?.message || "Unable to load Miller Orders history.";
+      setMillerOrdersError(msg);
+      throw err;
+    } finally {
+      setIsLoadingMillerOrders(false);
+    }
+  }, [request]);
+
+  const loadMillerOrderDetail = useCallback(async (orderId) => {
+    if (!orderId) return null;
+    setIsLoadingMillerOrderDetails(true);
+    try {
+      const payload = await request(`/farmer/miller-orders/${orderId}/`, { throwOnError: true });
+      const detail = payload?.data || null;
+      setSelectedMillerOrder(detail);
+      return detail;
+    } catch (err) {
+      setSelectedMillerOrder(null);
+      throw err;
+    } finally {
+      setIsLoadingMillerOrderDetails(false);
+    }
+  }, [request]);
+
   return {
     posTransactions, posPagination, posSummary, contractHistory, contractPagination,
-    selectedContract, isLoadingPos, isLoadingPosSummary: false, isLoadingContracts,
-    isLoadingContractDetails, error, loadPosTransactions, loadPosSummary: async () => ({}),
-    loadContractHistory, loadContractDetails, clearSelectedContract: () => setSelectedContract(null),
-    clearError: () => setError(""),
+    selectedContract, millerOrders, millerPagination, selectedMillerOrder,
+    isLoadingPos, isLoadingPosSummary: false, isLoadingContracts,
+    isLoadingContractDetails, isLoadingMillerOrders, isLoadingMillerOrderDetails,
+    error, millerOrdersError,
+    loadPosTransactions, loadPosSummary: async () => ({}),
+    loadContractHistory, loadContractDetails, loadMillerOrders, loadMillerOrderDetail,
+    clearSelectedContract: () => setSelectedContract(null),
+    clearSelectedMillerOrder: () => setSelectedMillerOrder(null),
+    clearError: () => { setError(""); setMillerOrdersError(""); },
   };
 }

@@ -239,6 +239,11 @@ export default function FarmerContractOpenBiddingModal({
     setLocalError,
   ] = useState("");
 
+  const [
+    showConfirmation,
+    setShowConfirmation,
+  ] = useState(false);
+
 
   // ==========================================================
   // RESET
@@ -247,6 +252,7 @@ export default function FarmerContractOpenBiddingModal({
   useEffect(
     () => {
       if (!open) {
+        setShowConfirmation(false);
         return;
       }
 
@@ -255,6 +261,7 @@ export default function FarmerContractOpenBiddingModal({
       });
 
       setLocalError("");
+      setShowConfirmation(false);
     },
     [
       open,
@@ -606,7 +613,7 @@ export default function FarmerContractOpenBiddingModal({
 
 
   // ==========================================================
-  // SUBMIT
+  // SUBMIT (OPENS CONFIRMATION MODAL)
   // ==========================================================
 
   const handleSubmit = (
@@ -614,10 +621,8 @@ export default function FarmerContractOpenBiddingModal({
   ) => {
     event.preventDefault();
 
-
     const validationError =
       validateForm();
-
 
     if (validationError) {
       setLocalError(
@@ -627,54 +632,85 @@ export default function FarmerContractOpenBiddingModal({
       return;
     }
 
+    setLocalError("");
+    setShowConfirmation(true);
+  };
+
+
+  // ==========================================================
+  // FINAL CONFIRMATION SUBMISSION
+  // ==========================================================
+
+  const handleFinalSubmit = async () => {
+    if (isSaving) {
+      return;
+    }
+
+    try {
+      await onSubmit?.({
+        farm_id:
+          Number(
+            form.farm_id
+          ),
+
+        farm_product_id:
+          Number(
+            form.farm_product_id
+          ),
+
+        quantity_open_for_bidding_kg:
+          Number(
+            form.quantity_open_for_bidding_kg
+          ),
+
+        minimum_acceptable_price_per_kg:
+          form.minimum_acceptable_price_per_kg
+            ? Number(
+                form.minimum_acceptable_price_per_kg
+              )
+            : null,
+
+        expected_availability_date:
+          form.expected_availability_date,
+
+        bidding_deadline:
+          form.bidding_deadline,
+
+        fulfillment_method:
+          form.fulfillment_method,
+
+        preferred_fulfillment_date:
+          form.preferred_fulfillment_date,
+
+        additional_terms:
+          form.additional_terms.trim(),
+
+        notes_to_millers:
+          form.notes_to_millers.trim(),
+
+        farmer_signature_path:
+          form.farmer_signature_path,
+      });
+    } catch {
+      // Error handled by parent / hook
+    }
+  };
+
+
+  // ==========================================================
+  // CLEAR FORM
+  // ==========================================================
+
+  const handleClear = () => {
+    if (isSaving) {
+      return;
+    }
+
+    setForm({
+      ...EMPTY_FORM,
+    });
 
     setLocalError("");
-
-
-    onSubmit?.({
-      farm_id:
-        Number(
-          form.farm_id
-        ),
-
-      farm_product_id:
-        Number(
-          form.farm_product_id
-        ),
-
-      quantity_open_for_bidding_kg:
-        Number(
-          form.quantity_open_for_bidding_kg
-        ),
-
-      minimum_acceptable_price_per_kg:
-        form.minimum_acceptable_price_per_kg
-          ? Number(
-              form.minimum_acceptable_price_per_kg
-            )
-          : null,
-
-      expected_availability_date:
-        form.expected_availability_date,
-
-      bidding_deadline:
-        form.bidding_deadline,
-
-      fulfillment_method:
-        form.fulfillment_method,
-
-      preferred_fulfillment_date:
-        form.preferred_fulfillment_date,
-
-      additional_terms:
-        form.additional_terms.trim(),
-
-      notes_to_millers:
-        form.notes_to_millers.trim(),
-
-      farmer_signature_path:
-        form.farmer_signature_path,
-    });
   };
 
 
@@ -687,6 +723,7 @@ export default function FarmerContractOpenBiddingModal({
       return;
     }
 
+    setShowConfirmation(false);
     onClose?.();
   };
 
@@ -714,25 +751,336 @@ export default function FarmerContractOpenBiddingModal({
         sm:p-4
       "
     >
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="farmer-open-bidding-title"
-        onSubmit={handleSubmit}
-        className="
-          flex
-          max-h-[92vh]
-          w-full
-          max-w-4xl
-          flex-col
-          overflow-hidden
-          rounded-2xl
-          border
-          border-slate-200
-          bg-white
-          shadow-2xl
-        "
-      >
+      {showConfirmation ? (
+        /* Confirmation Modal Card */
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-open-bidding-title"
+          onClick={(e) => e.stopPropagation()}
+          className="
+            flex
+            max-h-[92vh]
+            w-full
+            max-w-2xl
+            flex-col
+            overflow-hidden
+            rounded-2xl
+            border
+            border-slate-200
+            bg-white
+            shadow-2xl
+            animate-in
+            fade-in
+            zoom-in
+            duration-150
+          "
+        >
+          {/* Header */}
+          <div
+            className="
+              flex
+              shrink-0
+              items-start
+              justify-between
+              gap-4
+              border-b
+              border-slate-200
+              px-5
+              py-5
+              sm:px-6
+            "
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className="
+                  flex
+                  h-10
+                  w-10
+                  shrink-0
+                  items-center
+                  justify-center
+                  rounded-xl
+                  bg-green-50
+                  text-green-700
+                "
+              >
+                <Gavel size={20} />
+              </div>
+
+              <div>
+                <h3
+                  id="confirm-open-bidding-title"
+                  className="
+                    text-xl
+                    font-bold
+                    text-slate-900
+                  "
+                >
+                  Confirm Open Bidding
+                </h3>
+
+                <p
+                  className="
+                    mt-1
+                    text-sm
+                    leading-5
+                    text-slate-500
+                  "
+                >
+                  Are you sure you want to create this open bidding? Please review the information before proceeding.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => setShowConfirmation(false)}
+              aria-label="Return to Create Open Bidding"
+              className="
+                rounded-lg
+                p-2
+                text-slate-500
+                transition
+                hover:bg-slate-100
+                disabled:cursor-not-allowed
+                disabled:opacity-50
+                cursor-pointer
+              "
+            >
+              <X size={20} />
+            </button>
+          </div>
+
+          {/* Body */}
+          <div
+            className="
+              min-h-0
+              flex-1
+              space-y-4
+              overflow-y-auto
+              bg-slate-50/30
+              px-5
+              py-5
+              sm:px-6
+            "
+          >
+            {(localError || error) && (
+              <div
+                className="
+                  rounded-lg
+                  border
+                  border-red-200
+                  bg-red-50
+                  px-4
+                  py-3
+                  text-sm
+                  text-red-700
+                "
+              >
+                {localError || error}
+              </div>
+            )}
+
+            {/* Product & Farm Details */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">
+                Product & Farm Details
+              </h4>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-sm">
+                <div>
+                  <span className="block text-xs text-slate-500">Product</span>
+                  <span className="font-semibold text-slate-800">
+                    {selectedProduct?.variety_name ||
+                      selectedProduct?.rice_variety ||
+                      selectedProduct?.product_name ||
+                      "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Source Farm</span>
+                  <span className="font-semibold text-slate-800">
+                    {selectedFarm?.farm_lot_name ||
+                      selectedFarm?.farm_name ||
+                      selectedProduct?.source_farm_name ||
+                      "—"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Bidding & Schedule */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">
+                Bidding & Schedule
+              </h4>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-sm">
+                <div>
+                  <span className="block text-xs text-slate-500">Quantity Open for Bidding</span>
+                  <span className="font-semibold text-slate-800">
+                    {formatQuantity(form.quantity_open_for_bidding_kg)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Minimum Acceptable Price</span>
+                  <span className="font-semibold text-slate-800">
+                    {form.minimum_acceptable_price_per_kg
+                      ? `${formatPeso(form.minimum_acceptable_price_per_kg)} / kg`
+                      : "None"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Bidding Deadline</span>
+                  <span className="font-semibold text-slate-800">
+                    {form.bidding_deadline
+                      ? new Date(form.bidding_deadline).toLocaleString("en-PH", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })
+                      : "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Fulfillment Method</span>
+                  <span className="font-semibold text-slate-800">
+                    {humanize(form.fulfillment_method)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Expected Harvest / Availability Date</span>
+                  <span className="font-semibold text-slate-800">
+                    {form.expected_availability_date || "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Preferred Fulfillment Date</span>
+                  <span className="font-semibold text-slate-800">
+                    {form.preferred_fulfillment_date || "—"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Terms & Notes (if any) */}
+            {(Boolean(form.notes_to_millers) || Boolean(form.additional_terms)) && (
+              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Terms & Notes
+                </h4>
+                {form.notes_to_millers && (
+                  <div>
+                    <span className="block text-xs text-slate-500">Notes to Millers</span>
+                    <p className="mt-0.5 text-sm text-slate-700 whitespace-pre-wrap">
+                      {form.notes_to_millers}
+                    </p>
+                  </div>
+                )}
+                {form.additional_terms && (
+                  <div>
+                    <span className="block text-xs text-slate-500">Additional Terms</span>
+                    <p className="mt-0.5 text-sm text-slate-700 whitespace-pre-wrap">
+                      {form.additional_terms}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Signature Preview */}
+            {form.farmer_signature_path && (
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Farmer Signature
+                </h4>
+                <div className="flex items-center gap-3">
+                  <div className="max-w-[160px] rounded-lg border border-slate-200 bg-slate-50 p-1.5">
+                    <img
+                      src={form.farmer_signature_path}
+                      alt="Farmer Electronic Signature"
+                      className="h-10 object-contain"
+                    />
+                  </div>
+                  <span className="text-xs font-medium text-green-700">
+                    ✓ Signature attached
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          <div
+            className="
+              flex
+              shrink-0
+              items-center
+              justify-end
+              border-t
+              border-slate-200
+              bg-white
+              px-5
+              py-4
+              sm:px-6
+            "
+          >
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleFinalSubmit}
+              className="
+                inline-flex
+                min-w-[165px]
+                items-center
+                justify-center
+                gap-2
+                rounded-lg
+                bg-green-700
+                px-5
+                py-2.5
+                text-sm
+                font-semibold
+                text-white
+                transition
+                hover:bg-green-800
+                disabled:cursor-not-allowed
+                disabled:opacity-50
+                cursor-pointer
+                shadow-xs
+              "
+            >
+              {isSaving ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  Creating...
+                </>
+              ) : (
+                "Confirm Bidding"
+              )}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="farmer-open-bidding-title"
+          onClick={(e) => e.stopPropagation()}
+          onSubmit={handleSubmit}
+          className="
+            flex
+            max-h-[92vh]
+            w-full
+            max-w-4xl
+            flex-col
+            overflow-hidden
+            rounded-2xl
+            border
+            border-slate-200
+            bg-white
+            shadow-2xl
+          "
+        >
 
         {/* ==================================================
             HEADER
@@ -1529,6 +1877,7 @@ export default function FarmerContractOpenBiddingModal({
 
               <FormField
                 label="Additional Terms"
+                hint={`${form.additional_terms.length}/1500 characters`}
                 fullWidth
               >
                 <textarea
@@ -1567,6 +1916,7 @@ export default function FarmerContractOpenBiddingModal({
 
               <FormField
                 label="Notes to Millers / Buyers"
+                hint={`${form.notes_to_millers.length}/1500 characters`}
                 fullWidth
               >
                 <textarea
@@ -1720,7 +2070,7 @@ export default function FarmerContractOpenBiddingModal({
           <button
             type="button"
             disabled={isSaving}
-            onClick={handleClose}
+            onClick={handleClear}
             className="
               rounded-lg
               border
@@ -1735,9 +2085,10 @@ export default function FarmerContractOpenBiddingModal({
               hover:bg-slate-50
               disabled:cursor-not-allowed
               disabled:opacity-50
+              cursor-pointer
             "
           >
-            Cancel
+            Clear
           </button>
 
 
@@ -1766,6 +2117,7 @@ export default function FarmerContractOpenBiddingModal({
               hover:bg-green-800
               disabled:cursor-not-allowed
               disabled:opacity-50
+              cursor-pointer
             "
           >
             {isSaving ? (
@@ -1784,6 +2136,7 @@ export default function FarmerContractOpenBiddingModal({
         </div>
 
       </form>
+      )}
     </div>,
     document.body
   );

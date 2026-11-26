@@ -1,5 +1,6 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { AlertCircle, ChevronLeft, ChevronRight, ImageIcon, Loader2, X } from "lucide-react";
 import Breadcrumbs from "../../Components/Minor-Components/Breadcrumbs";
 import Tabs from "../../Components/Minor-Components/Tabs";
 import SortByDropdown from "../../Components/Minor-Components/SortByDropdown";
@@ -74,6 +75,17 @@ function Pager({ pagination, page, onChange, t }) {
   );
 }
 
+function ModalDetailRow({ label, value }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-1.5 text-xs sm:text-sm border-b border-slate-50 last:border-b-0">
+      <span className="text-slate-500 font-medium shrink-0">{label}:</span>
+      <span className="text-slate-900 font-semibold text-right truncate max-w-[280px]" title={value || "N/A"}>
+        {value || "N/A"}
+      </span>
+    </div>
+  );
+}
+
 export default function FarmerTransactionHistory() {
   const [language] = useLanguagePreference();
   const t = translations[language]?.farmer ?? translations.en.farmer;
@@ -83,6 +95,13 @@ export default function FarmerTransactionHistory() {
     { value: "date-asc", label: t.transactionHistory.oldestFirst },
     { value: "amount-desc", label: t.transactionHistory.amountHighToLow },
     { value: "amount-asc", label: t.transactionHistory.amountLowToHigh },
+  ];
+
+  const MILLER_ORDERS_SORTS = [
+    { value: "newest", label: "Newest First" },
+    { value: "oldest", label: "Oldest First" },
+    { value: "highest_qty", label: "Highest Quantity" },
+    { value: "lowest_qty", label: "Lowest Quantity" },
   ];
 
   const PAYMENT_METHODS = [
@@ -100,14 +119,23 @@ export default function FarmerTransactionHistory() {
     contractHistory,
     contractPagination,
     selectedContract,
+    millerOrders,
+    millerPagination,
+    selectedMillerOrder,
     isLoadingPos,
     isLoadingContracts,
     isLoadingContractDetails,
+    isLoadingMillerOrders,
+    isLoadingMillerOrderDetails,
     error,
+    millerOrdersError,
     loadPosTransactions,
     loadContractHistory,
     loadContractDetails,
+    loadMillerOrders,
+    loadMillerOrderDetail,
     clearSelectedContract,
+    clearSelectedMillerOrder,
     clearError,
   } = useFarmerTransactionHistory();
 
@@ -122,6 +150,14 @@ export default function FarmerTransactionHistory() {
   const [receipt, setReceipt] = useState(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [contractOpen, setContractOpen] = useState(false);
+
+  // Miller Orders Tab Filters & Modal State
+  const [millerSearch, setMillerSearch] = useState("");
+  const [millerStartDate, setMillerStartDate] = useState("");
+  const [millerEndDate, setMillerEndDate] = useState("");
+  const [millerSort, setMillerSort] = useState("newest");
+  const [millerPage, setMillerPage] = useState(1);
+  const [millerModalOpen, setMillerModalOpen] = useState(false);
 
   const fetchReceipt = useCallback(async (transaction) => {
     setReceiptLoading(true);
@@ -152,6 +188,7 @@ export default function FarmerTransactionHistory() {
     }
   }, [clearError]);
 
+  // Load POS Transactions
   useEffect(() => {
     if (activeTab !== "pos") return;
 
@@ -162,9 +199,28 @@ export default function FarmerTransactionHistory() {
     return () => clearTimeout(timer);
   }, [activeTab, search, startDate, endDate, paymentMethod, sortBy, page, loadPosTransactions]);
 
+  // Load Contract History
   useEffect(() => {
     if (activeTab === "contracts") loadContractHistory();
   }, [activeTab, loadContractHistory]);
+
+  // Load Miller Orders History
+  useEffect(() => {
+    if (activeTab !== "miller_orders") return;
+
+    const timer = setTimeout(() => {
+      loadMillerOrders({
+        search: millerSearch,
+        startDate: millerStartDate,
+        endDate: millerEndDate,
+        sort: millerSort,
+        page: millerPage,
+        pageSize: PAGE_SIZE,
+      }).catch(() => {});
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [activeTab, millerSearch, millerStartDate, millerEndDate, millerSort, millerPage, loadMillerOrders]);
 
   const grouped = useMemo(() => groupTransactions(posTransactions), [posTransactions]);
   const contracts = useMemo(
@@ -181,8 +237,20 @@ export default function FarmerTransactionHistory() {
     setSortBy("date-desc");
     setPage(1);
     setContractPage(1);
+    setMillerSearch("");
+    setMillerStartDate("");
+    setMillerEndDate("");
+    setMillerSort("newest");
+    setMillerPage(1);
     clearError();
   };
+
+  const handleOpenMillerOrderDetails = async (item) => {
+    setMillerModalOpen(true);
+    await loadMillerOrderDetail(item.inbound_order_id);
+  };
+
+  const activeError = activeTab === "miller_orders" ? millerOrdersError : error;
 
   return (
     <div className="space-y-6">
@@ -192,57 +260,110 @@ export default function FarmerTransactionHistory() {
         <p className="text-sm text-slate-500">{t.transactionHistory.subtitle}</p>
       </div>
 
-      <Tabs tabs={[{ id: "pos", label: t.transactionHistory.posTransactions }, { id: "contracts", label: t.transactionHistory.contractHistory }]} activeTab={activeTab} onTabChange={setTab} />
+      <Tabs
+        tabs={[
+          { id: "pos", label: t.transactionHistory.posTransactions },
+          { id: "contracts", label: t.transactionHistory.contractHistory },
+          { id: "miller_orders", label: t.transactionHistory.millerOrders || "Miller Orders" },
+        ]}
+        activeTab={activeTab}
+        onTabChange={setTab}
+      />
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
-        <label className="flex-1 text-xs font-medium text-slate-600">
-          {t.transactionHistory.search}
-          <input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-              setContractPage(1);
-            }}
-            placeholder={t.transactionHistory.searchPlaceholder}
-            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+      {/* ── Filters Section ──────────────────────────────────────────────── */}
+      {activeTab === "miller_orders" ? (
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+          <label className="flex-1 text-xs font-medium text-slate-600">
+            {t.transactionHistory.search}
+            <input
+              value={millerSearch}
+              onChange={(e) => {
+                setMillerSearch(e.target.value);
+                setMillerPage(1);
+              }}
+              placeholder="Search product name, batch, miller branch, or address..."
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="text-xs font-medium text-slate-600">
+            {t.transactionHistory.from}
+            <input
+              type="date"
+              value={millerStartDate}
+              onChange={(e) => { setMillerStartDate(e.target.value); setMillerPage(1); }}
+              className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <label className="text-xs font-medium text-slate-600">
+            {t.transactionHistory.to}
+            <input
+              type="date"
+              value={millerEndDate}
+              onChange={(e) => { setMillerEndDate(e.target.value); setMillerPage(1); }}
+              className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </label>
+
+          <SortByDropdown
+            value={millerSort}
+            onChange={(value) => { setMillerSort(value); setMillerPage(1); }}
+            options={MILLER_ORDERS_SORTS}
           />
-        </label>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+          <label className="flex-1 text-xs font-medium text-slate-600">
+            {t.transactionHistory.search}
+            <input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+                setContractPage(1);
+              }}
+              placeholder={t.transactionHistory.searchPlaceholder}
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </label>
 
-        {activeTab === "pos" && (
-          <>
-            <label className="text-xs font-medium text-slate-600">
-              {t.transactionHistory.from}
-              <input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1); }} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-            </label>
-            <label className="text-xs font-medium text-slate-600">
-              {t.transactionHistory.to}
-              <input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1); }} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-            </label>
-            <label className="text-xs font-medium text-slate-600">
-              {t.transactionHistory.paymentMethod}
-              <select value={paymentMethod} onChange={(e) => { setPaymentMethod(e.target.value); setPage(1); }} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                {PAYMENT_METHODS.map((method) =>
-                  typeof method === "string" ? (
-                    <option key={method} value={method}>{method}</option>
-                  ) : (
-                    <option key={method.value} value={method.value}>{method.label}</option>
-                  )
-                )}
-              </select>
-            </label>
-            <SortByDropdown value={sortBy} onChange={(value) => { setSortBy(value); setPage(1); }} options={SORTS} />
-          </>
-        )}
-      </div>
+          {activeTab === "pos" && (
+            <>
+              <label className="text-xs font-medium text-slate-600">
+                {t.transactionHistory.from}
+                <input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1); }} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs font-medium text-slate-600">
+                {t.transactionHistory.to}
+                <input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1); }} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs font-medium text-slate-600">
+                {t.transactionHistory.paymentMethod}
+                <select value={paymentMethod} onChange={(e) => { setPaymentMethod(e.target.value); setPage(1); }} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                  {PAYMENT_METHODS.map((method) =>
+                    typeof method === "string" ? (
+                      <option key={method} value={method}>{method}</option>
+                    ) : (
+                      <option key={method.value} value={method.value}>{method.label}</option>
+                    )
+                  )}
+                </select>
+              </label>
+              <SortByDropdown value={sortBy} onChange={(value) => { setSortBy(value); setPage(1); }} options={SORTS} />
+            </>
+          )}
+        </div>
+      )}
 
-      {error && (
+      {activeError && (
         <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          <AlertCircle size={17} />{error}
+          <AlertCircle size={17} />{activeError}
           <button type="button" className="ml-auto underline" onClick={() => setTab(activeTab)}>{t.transactionHistory.retry}</button>
         </div>
       )}
 
+      {/* ── Table Sections ──────────────────────────────────────────────── */}
       {activeTab === "pos" ? (
         <section className="w-full overflow-hidden rounded-[14px] border border-slate-200 bg-white shadow-[0_6px_18px_rgba(15,23,42,0.06)]">
           {isLoadingPos ? (
@@ -314,7 +435,7 @@ export default function FarmerTransactionHistory() {
             </>
           )}
         </section>
-      ) : (
+      ) : activeTab === "contracts" ? (
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           {isLoadingContracts ? (
             <State><Loader2 className="animate-spin" /></State>
@@ -365,10 +486,243 @@ export default function FarmerTransactionHistory() {
             </>
           )}
         </section>
+      ) : (
+        /* ── MILLER ORDERS HISTORY TAB ──────────────────────────────────── */
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          {isLoadingMillerOrders ? (
+            <State>
+              <Loader2 className="animate-spin" size={20} />
+              <span className="ml-2">Loading Miller Orders history…</span>
+            </State>
+          ) : millerOrders.length === 0 ? (
+            <State>
+              <div>
+                <p className="font-semibold text-slate-700">No Miller Orders History Found</p>
+                <p className="mt-1 text-sm text-slate-500">Confirmed and declined miller orders will appear here.</p>
+              </div>
+            </State>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-[13px]">
+                  <colgroup>
+                    <col className="w-[22%]" />
+                    <col className="w-[30%]" />
+                    <col className="w-[24%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[12%]" />
+                  </colgroup>
+                  <thead className="bg-[#EDEDED] text-left text-[11px] font-bold tracking-[0.03em] text-slate-600">
+                    <tr>
+                      <th className="whitespace-nowrap px-4 py-3">Miller Branch Name</th>
+                      <th className="px-4 py-3">Address</th>
+                      <th className="px-4 py-3">Product Name Ordered</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-center">Quantity (kg)</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-center">{t.transactionHistory.action}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {millerOrders.map((item) => (
+                      <tr key={item.inbound_order_id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
+                        <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">
+                          <div className="font-semibold text-slate-900">{item.miller_branch_name}</div>
+                          <div className="text-[11px] text-slate-400 font-normal">#{item.batch_no}</div>
+                        </td>
+                        <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-600">
+                          <div className="line-clamp-2" title={item.miller_address}>
+                            {item.miller_address}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">
+                          <div className="line-clamp-2" title={item.product_name}>
+                            {item.product_name}
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-center align-middle text-[13px] font-medium text-slate-700">
+                          {item.ordered_quantity_formatted || `${Number(item.ordered_quantity || 0).toLocaleString()} kg`}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-center align-middle">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenMillerOrderDetails(item)}
+                            className="cursor-pointer rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700"
+                          >
+                            {t.transactionHistory.viewDetails}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pager pagination={millerPagination} page={millerPage} onChange={setMillerPage} t={t} />
+            </>
+          )}
+        </section>
       )}
 
+      {/* POS Receipt Modal */}
       <POSSalesReceiptModal isOpen={Boolean(receipt) && !receiptLoading && !receipt?.error} receiptData={receipt} onClose={() => setReceipt(null)} receiptContextLabel="GrainRise Farmer POS" />
+
+      {/* Contract Details Modal */}
       <FarmerContractHistoryDetailsModal open={contractOpen} contract={selectedContract} isLoading={isLoadingContractDetails} onClose={() => { setContractOpen(false); clearSelectedContract(); }} />
+
+      {/* ── MILLER ORDERS VIEW DETAILS MODAL (STRICTLY READ-ONLY) ──────── */}
+      {millerModalOpen && selectedMillerOrder && createPortal(
+        <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div
+            className="relative w-full max-w-md sm:max-w-xl bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header: Batch Number & Status Indicator & Top X Only */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+                    {selectedMillerOrder.batch_no || "Order Details"}
+                  </h2>
+                  {selectedMillerOrder.status === "farmer_confirmed" ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      Farmer Confirmed
+                    </span>
+                  ) : selectedMillerOrder.status === "farmer_declined" ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                      Farmer Declined
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+                      {selectedMillerOrder.status}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  Inbound Order Details
+                </p>
+              </div>
+
+              {/* Top X button: Only way to dismiss modal */}
+              <button
+                type="button"
+                onClick={() => {
+                  setMillerModalOpen(false);
+                  clearSelectedMillerOrder();
+                }}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                aria-label="Close"
+                title="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Body: Scrollable, Read-Only */}
+            <div className="px-6 py-4 overflow-y-auto max-h-[calc(90vh-90px)] space-y-4">
+              {isLoadingMillerOrderDetails ? (
+                <div className="flex flex-col items-center justify-center py-16 text-slate-400">
+                  <Loader2 size={32} className="animate-spin text-emerald-600 mb-2" />
+                  <p className="text-sm font-medium text-slate-600">Loading order details...</p>
+                </div>
+              ) : (
+                <>
+                  {/* Declined Order Reason Banner if available */}
+                  {selectedMillerOrder.status === "farmer_declined" && (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 text-xs text-rose-800">
+                      <div className="font-bold text-rose-900 mb-1 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-rose-600" />
+                        Declined Order
+                      </div>
+                      {selectedMillerOrder.rejection_reason ? (
+                        <p className="text-rose-700">
+                          <span className="font-semibold">Reason:</span> {selectedMillerOrder.rejection_reason}
+                        </p>
+                      ) : (
+                        <p className="text-rose-600 italic">
+                          This order was declined by the farmer.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* ── SECTION 1 — ORDER INFORMATION ─────────────────── */}
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2">
+                      Order Information
+                    </div>
+
+                    {/* Product Photo */}
+                    <div className="flex items-center justify-between gap-3 py-1.5 text-xs sm:text-sm">
+                      <span className="text-slate-500 font-medium shrink-0">Product Photo:</span>
+                      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center">
+                        {selectedMillerOrder.product_photo ? (
+                          <img
+                            src={selectedMillerOrder.product_photo}
+                            alt={selectedMillerOrder.product_name || "Product photo"}
+                            className="h-full w-full object-cover"
+                            onError={(e) => { e.currentTarget.style.display = "none"; }}
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center text-slate-300">
+                            <ImageIcon size={18} />
+                            <span className="text-[8px] font-extrabold uppercase tracking-wider text-slate-400">IMG</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Product Name */}
+                    <ModalDetailRow label="Product Name" value={selectedMillerOrder.product_name} />
+
+                    {/* Quantity (kg) */}
+                    <ModalDetailRow
+                      label="Quantity (kg)"
+                      value={selectedMillerOrder.ordered_quantity_formatted || `${selectedMillerOrder.ordered_quantity} kg`}
+                    />
+
+                    {/* Selling Price per KG */}
+                    <ModalDetailRow
+                      label="Selling Price per KG"
+                      value={
+                        selectedMillerOrder.farmer_selling_price_per_kg
+                          ? `₱${Number(selectedMillerOrder.farmer_selling_price_per_kg).toFixed(2)}/kg`
+                          : "N/A"
+                      }
+                    />
+
+                    {/* Terms & Conditions */}
+                    <ModalDetailRow
+                      label="Terms & Conditions"
+                      value={selectedMillerOrder.farmer_terms || "N/A"}
+                    />
+
+                    {/* Target Arrival Date */}
+                    <ModalDetailRow label="Target Arrival Date" value={selectedMillerOrder.target_arrival_date} />
+
+                    {/* Required By Date */}
+                    <ModalDetailRow label="Required By Date" value={selectedMillerOrder.required_by_date} />
+                  </div>
+
+                  {/* Divider */}
+                  <div className="border-t border-slate-100 pt-2" />
+
+                  {/* ── SECTION 2 — MILLER INFORMATION ───────────────── */}
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2">
+                      Miller Information
+                    </div>
+
+                    <ModalDetailRow label="Miller Branch Name" value={selectedMillerOrder.miller_branch_name} />
+                    <ModalDetailRow label="Complete Address" value={selectedMillerOrder.miller_address} />
+                    <ModalDetailRow label="Miller Owner" value={selectedMillerOrder.miller_owner_name} />
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }

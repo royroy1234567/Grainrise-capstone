@@ -1264,6 +1264,11 @@ export const getUserSidebarConfig = (role = "admin") => {
               path: "/farmer/contracts",
             },
             {
+              label: "Miller Orders",
+              icon: PackageCheck,
+              path: "/farmer/miller-orders",
+            },
+            {
               label: "Messages",
               icon: MessagesSquare,
               path: "/farmer/messages",
@@ -1349,6 +1354,7 @@ const UserSidebar = ({
               item.path === "/farmer/farm-management" ? t.sidebar.farmManagement :
               item.path === "/farmer/forecasting" ? t.sidebar.forecasting :
               item.path === "/farmer/contracts" ? t.sidebar.contracts :
+              item.path === "/farmer/miller-orders" ? (t.sidebar.millerOrders || "Miller Orders") :
               item.path === "/farmer/messages" ? t.sidebar.messages :
               item.path === "/farmer/point-of-sale" ? t.sidebar.pointOfSale :
               item.path === "/farmer/transaction-history" ? t.sidebar.transactionHistory :

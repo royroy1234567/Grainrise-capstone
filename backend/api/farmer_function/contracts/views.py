@@ -24,6 +24,7 @@ from .services import (
     decline_bidding_offer,
     request_void_contract,
     sign_contract,
+    complete_contract,
 )
 
 logger = logging.getLogger(__name__)
@@ -138,13 +139,15 @@ def opportunities_list(request):
 @require_http_methods(["GET"])
 @farmer_required
 def opportunity_detail(request, opportunity_id):
+    farmer = request.farmer
+    farm_profile_id = farmer["farm_profile_id"]
     try:
         opp_id_int = int(opportunity_id)
     except (TypeError, ValueError):
         return JsonResponse({"detail": "Invalid opportunity ID."}, status=400)
 
     try:
-        opp = get_farmer_opportunity_details(opp_id_int)
+        opp = get_farmer_opportunity_details(opp_id_int, farm_profile_id)
         if not opp:
             return JsonResponse({"detail": "Opportunity not found."}, status=404)
         return JsonResponse({"success": True, "data": opp, "opportunity": opp}, status=200)
@@ -301,7 +304,9 @@ def offer_decline(request, offer_id):
     except Exception:
         body = {}
 
-    reason = body.get("reason") or "Declined by Farmer"
+    reason = str(body.get("reason") or "").strip()
+    if not reason:
+        return JsonResponse({"detail": "Reason for rejection is required."}, status=400)
 
     try:
         updated = decline_bidding_offer(farm_profile_id, oid, reason)
@@ -434,3 +439,30 @@ def contract_sign(request, contract_id):
     except Exception as exc:
         logger.error("Error signing contract: %s", exc, exc_info=True)
         return JsonResponse({"detail": "Failed to sign contract."}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@farmer_required
+def contract_complete(request, contract_id):
+    farmer = request.farmer
+    farm_profile_id = farmer["farm_profile_id"]
+
+    try:
+        cid_int = int(contract_id)
+    except (TypeError, ValueError):
+        return JsonResponse({"detail": "Invalid contract ID."}, status=400)
+
+    try:
+        updated = complete_contract(farm_profile_id, cid_int)
+        return JsonResponse({
+            "success": True,
+            "message": "Contract marked as completed successfully.",
+            "data": updated,
+            "contract": updated,
+        }, status=200)
+    except ValueError as val_err:
+        return JsonResponse({"detail": str(val_err)}, status=400)
+    except Exception as exc:
+        logger.error("Error completing contract %s: %s", cid_int, exc, exc_info=True)
+        return JsonResponse({"detail": "An error occurred while marking the contract as completed."}, status=500)

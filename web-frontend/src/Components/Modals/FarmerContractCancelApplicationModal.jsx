@@ -105,6 +105,21 @@ export default function FarmerContractCancelApplicationModal({
 
 
   // ==========================================================
+  // CLEAR
+  // ==========================================================
+
+  const handleClear = () => {
+    if (isSaving) {
+      return;
+    }
+
+    setCancellationReason("");
+    setCancellationRemarks("");
+    setValidationError("");
+  };
+
+
+  // ==========================================================
   // CONFIRM
   // ==========================================================
 
@@ -164,6 +179,7 @@ export default function FarmerContractCancelApplicationModal({
         aria-modal="true"
         aria-labelledby="farmer-cancel-application-title"
         onSubmit={handleSubmit}
+        onClick={(event) => event.stopPropagation()}
         className="
           w-full
           max-w-lg
@@ -555,7 +571,7 @@ export default function FarmerContractCancelApplicationModal({
           className="
             flex
             items-center
-            justify-end
+            justify-between
             gap-3
             border-t
             border-slate-200
@@ -568,7 +584,7 @@ export default function FarmerContractCancelApplicationModal({
           <button
             type="button"
             disabled={isSaving}
-            onClick={handleClose}
+            onClick={handleClear}
             className="
               rounded-lg
               border
@@ -585,7 +601,7 @@ export default function FarmerContractCancelApplicationModal({
               disabled:opacity-50
             "
           >
-            Back
+            Clear
           </button>
 
 

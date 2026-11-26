@@ -1,5 +1,6 @@
 from django.urls import path
 
+from api.farmer_function.miller_orders.views import list_miller_orders_history
 from .views import (
     contract_history,
     contract_history_details,
@@ -86,6 +87,16 @@ urlpatterns = [
         "contracts/<int:contract_id>/",
         contract_history_details,
         name="farmer-transaction-history-contract-details",
+    ),
+
+    # ========================================================
+    # MILLER ORDERS HISTORY
+    # ========================================================
+
+    path(
+        "miller-orders/",
+        list_miller_orders_history,
+        name="farmer-transaction-history-miller-orders",
     ),
 
 ]

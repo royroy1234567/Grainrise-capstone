@@ -85,4 +85,9 @@ urlpatterns = [
         views.contract_sign,
         name="farmer-contracts-sign",
     ),
+    path(
+        "current/<int:contract_id>/complete/",
+        views.contract_complete,
+        name="farmer-contracts-complete",
+    ),
 ]

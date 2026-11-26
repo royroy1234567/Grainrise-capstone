@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useState,
 } from "react";
 
 import {
@@ -7,7 +8,9 @@ import {
 } from "react-dom";
 
 import {
+  AlertCircle,
   Building2,
+  CheckCircle2,
   FileText,
   Loader2,
   Package,
@@ -20,7 +23,8 @@ import {
 // ============================================================
 
 const OFFER_STATUS_LABELS = {
-  submitted: "Submitted",
+  submitted: "Pending",
+  pending: "Pending",
   accepted: "Accepted",
   declined: "Declined",
   withdrawn: "Withdrawn",
@@ -215,6 +219,9 @@ const OfferStatusBadge = ({
     submitted:
       "border-amber-200 bg-amber-50 text-amber-700",
 
+    pending:
+      "border-amber-200 bg-amber-50 text-amber-700",
+
     accepted:
       "border-green-200 bg-green-50 text-green-700",
 
@@ -394,8 +401,43 @@ export default function FarmerContractOfferDetailsModal({
 
   onClose,
   onDecline,
+  onConfirm,
   onAccept,
 }) {
+  const [
+    modalStep,
+    setModalStep,
+  ] = useState("details"); // "details" | "reject" | "confirm"
+
+  const [
+    rejectReason,
+    setRejectReason,
+  ] = useState("");
+
+  const [
+    rejectError,
+    setRejectError,
+  ] = useState("");
+
+  useEffect(
+    () => {
+      if (!open) {
+        setModalStep("details");
+        setRejectReason("");
+        setRejectError("");
+        return;
+      }
+
+      setModalStep("details");
+      setRejectReason("");
+      setRejectError("");
+    },
+    [
+      open,
+      offer?.offer_id,
+    ]
+  );
+
 
   // ==========================================================
   // BODY SCROLL LOCK
@@ -433,24 +475,18 @@ export default function FarmerContractOfferDetailsModal({
   // DERIVED DATA
   // ==========================================================
 
-  const offerStatus =
-    offer?.offer_status;
+  const offerStatus = String(
+    offer?.raw_offer_status || offer?.offer_status || ""
+  ).trim().toLowerCase();
 
-
-  const biddingStatus =
-    offer?.bidding_status;
-
-
-  const canRespond =
-    offerStatus === "submitted" &&
-    biddingStatus === "open";
-
+  const isPending =
+    offerStatus === "pending" ||
+    offerStatus === "submitted";
 
   const millerBusinessName =
     offer?.business_name ||
     offer?.organization_name ||
     "—";
-
 
   const millerAddress =
     buildAddress({
@@ -472,7 +508,7 @@ export default function FarmerContractOfferDetailsModal({
 
 
   // ==========================================================
-  // CLOSE
+  // HANDLERS
   // ==========================================================
 
   const handleClose = () => {
@@ -480,7 +516,31 @@ export default function FarmerContractOfferDetailsModal({
       return;
     }
 
+    setModalStep("details");
     onClose?.();
+  };
+
+  const handleConfirmReject = async () => {
+    const trimmed = rejectReason.trim();
+    if (!trimmed) {
+      setRejectError("Reason for rejection is required.");
+      return;
+    }
+
+    setRejectError("");
+    try {
+      await onDecline?.(trimmed);
+    } catch {
+      // Handled by parent
+    }
+  };
+
+  const handleFinalConfirm = async () => {
+    try {
+      await (onConfirm || onAccept)?.();
+    } catch {
+      // Handled by parent
+    }
   };
 
 
@@ -502,24 +562,542 @@ export default function FarmerContractOfferDetailsModal({
         sm:p-4
       "
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="farmer-contract-offer-details-title"
-        className="
-          flex
-          max-h-[92vh]
-          w-full
-          max-w-4xl
-          flex-col
-          overflow-hidden
-          rounded-2xl
-          border
-          border-slate-200
-          bg-white
-          shadow-2xl
-        "
-      >
+      {modalStep === "reject" ? (
+        /* ==================================================
+            REJECT OFFER MODAL
+        ================================================== */
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="farmer-reject-offer-title"
+          onClick={(e) => e.stopPropagation()}
+          className="
+            flex
+            max-h-[92vh]
+            w-full
+            max-w-xl
+            flex-col
+            overflow-hidden
+            rounded-2xl
+            border
+            border-slate-200
+            bg-white
+            shadow-2xl
+            animate-in
+            fade-in
+            zoom-in
+            duration-150
+          "
+        >
+          {/* Header */}
+          <div
+            className="
+              flex
+              shrink-0
+              items-start
+              justify-between
+              gap-4
+              border-b
+              border-slate-200
+              px-5
+              py-5
+              sm:px-6
+            "
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className="
+                  flex
+                  h-10
+                  w-10
+                  shrink-0
+                  items-center
+                  justify-center
+                  rounded-xl
+                  bg-red-50
+                  text-red-600
+                "
+              >
+                <AlertCircle size={20} />
+              </div>
+
+              <div>
+                <h3
+                  id="farmer-reject-offer-title"
+                  className="
+                    text-xl
+                    font-bold
+                    text-slate-900
+                  "
+                >
+                  Reject Offer
+                </h3>
+
+                <p
+                  className="
+                    mt-1
+                    text-sm
+                    leading-5
+                    text-slate-500
+                  "
+                >
+                  Provide a reason for rejecting this Miller offer.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => {
+                setModalStep("details");
+                setRejectError("");
+              }}
+              aria-label="Return to Offer Details"
+              className="
+                rounded-lg
+                p-2
+                text-slate-500
+                transition
+                hover:bg-slate-100
+                disabled:cursor-not-allowed
+                disabled:opacity-50
+                cursor-pointer
+              "
+            >
+              <X size={20} />
+            </button>
+          </div>
+
+          {/* Body */}
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50/30 px-5 py-5 sm:px-6">
+            {(rejectError || error) && (
+              <div
+                className="
+                  rounded-lg
+                  border
+                  border-red-200
+                  bg-red-50
+                  px-4
+                  py-3
+                  text-sm
+                  text-red-700
+                "
+              >
+                {rejectError || error}
+              </div>
+            )}
+
+            {/* Offer Summary Box */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <span className="block text-xs text-slate-500">Miller / Buyer</span>
+                  <span className="font-semibold text-slate-800">
+                    {offer?.business_name || offer?.organization_name || offer?.miller_name || "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Offer ID</span>
+                  <span className="font-semibold text-slate-800">
+                    {offer?.offer_code || (offer?.offer_id ? `OFF-${offer.offer_id}` : "—")}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Offered Quantity</span>
+                  <span className="font-semibold text-slate-800">
+                    {formatQuantity(offer?.offered_quantity_kg)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Offered Price</span>
+                  <span className="font-semibold text-slate-800">
+                    {formatPeso(offer?.offered_price_per_kg || offer?.offered_buying_price_per_kg)} / kg
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Reason Field */}
+            <div>
+              <label
+                className="
+                  mb-1.5
+                  block
+                  text-sm
+                  font-semibold
+                  text-slate-700
+                "
+              >
+                Reason for Rejection
+                <span className="ml-1 text-red-500">*</span>
+              </label>
+
+              <textarea
+                rows={4}
+                maxLength={1000}
+                disabled={isSaving}
+                value={rejectReason}
+                onChange={(e) => {
+                  setRejectReason(e.target.value);
+                  if (rejectError) setRejectError("");
+                }}
+                placeholder="Enter the reason for rejecting this offer..."
+                className="
+                  w-full
+                  resize-none
+                  rounded-lg
+                  border
+                  border-slate-300
+                  px-3
+                  py-2.5
+                  text-sm
+                  outline-none
+                  focus:border-red-600
+                  focus:ring-1
+                  focus:ring-red-600
+                "
+              />
+
+              <div className="mt-1.5 flex items-center justify-between text-xs text-slate-400">
+                <span>Required for buyer notification</span>
+                <span>{rejectReason.length}/1000 characters</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div
+            className="
+              flex
+              shrink-0
+              items-center
+              justify-end
+              border-t
+              border-slate-200
+              bg-white
+              px-5
+              py-4
+              sm:px-6
+            "
+          >
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleConfirmReject}
+              className="
+                inline-flex
+                min-w-[140px]
+                items-center
+                justify-center
+                gap-2
+                rounded-lg
+                bg-red-600
+                px-5
+                py-2.5
+                text-sm
+                font-semibold
+                text-white
+                transition
+                hover:bg-red-700
+                disabled:cursor-not-allowed
+                disabled:opacity-50
+                cursor-pointer
+                shadow-xs
+              "
+            >
+              {isSaving ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  Rejecting...
+                </>
+              ) : (
+                "Confirm Reject"
+              )}
+            </button>
+          </div>
+        </div>
+      ) : modalStep === "confirm" ? (
+        /* ==================================================
+            CONFIRM MILLER OFFER MODAL
+        ================================================== */
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-miller-offer-title"
+          onClick={(e) => e.stopPropagation()}
+          className="
+            flex
+            max-h-[92vh]
+            w-full
+            max-w-2xl
+            flex-col
+            overflow-hidden
+            rounded-2xl
+            border
+            border-slate-200
+            bg-white
+            shadow-2xl
+            animate-in
+            fade-in
+            zoom-in
+            duration-150
+          "
+        >
+          {/* Header */}
+          <div
+            className="
+              flex
+              shrink-0
+              items-start
+              justify-between
+              gap-4
+              border-b
+              border-slate-200
+              px-5
+              py-5
+              sm:px-6
+            "
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className="
+                  flex
+                  h-10
+                  w-10
+                  shrink-0
+                  items-center
+                  justify-center
+                  rounded-xl
+                  bg-green-50
+                  text-green-700
+                "
+              >
+                <CheckCircle2 size={20} />
+              </div>
+
+              <div>
+                <h3
+                  id="confirm-miller-offer-title"
+                  className="
+                    text-xl
+                    font-bold
+                    text-slate-900
+                  "
+                >
+                  Confirm Miller Offer
+                </h3>
+
+                <p
+                  className="
+                    mt-1
+                    text-sm
+                    leading-5
+                    text-slate-500
+                  "
+                >
+                  Are you sure you want to accept this Miller offer? Please review the information before proceeding.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => setModalStep("details")}
+              aria-label="Return to Offer Details"
+              className="
+                rounded-lg
+                p-2
+                text-slate-500
+                transition
+                hover:bg-slate-100
+                disabled:cursor-not-allowed
+                disabled:opacity-50
+                cursor-pointer
+              "
+            >
+              <X size={20} />
+            </button>
+          </div>
+
+          {/* Body */}
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50/30 px-5 py-5 sm:px-6">
+            {error && (
+              <div
+                className="
+                  rounded-lg
+                  border
+                  border-red-200
+                  bg-red-50
+                  px-4
+                  py-3
+                  text-sm
+                  text-red-700
+                "
+              >
+                {error}
+              </div>
+            )}
+
+            {/* Offer Summary */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">
+                Offer Summary
+              </h4>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-sm">
+                <div>
+                  <span className="block text-xs text-slate-500">Miller / Buyer Name</span>
+                  <span className="font-semibold text-slate-800">
+                    {offer?.business_name || offer?.organization_name || offer?.miller_name || "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Offer ID</span>
+                  <span className="font-semibold text-slate-800">
+                    {offer?.offer_code || (offer?.offer_id ? `OFF-${offer.offer_id}` : "—")}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Rice Product</span>
+                  <span className="font-semibold text-slate-800">
+                    {offer?.rice_variety || offer?.product_name || "—"}{offer?.product_grade ? ` (${offer.product_grade})` : ""}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Offered Quantity</span>
+                  <span className="font-semibold text-slate-800">
+                    {formatQuantity(offer?.offered_quantity_kg)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Offered Price per KG</span>
+                  <span className="font-semibold text-slate-800">
+                    {formatPeso(offer?.offered_price_per_kg || offer?.offered_buying_price_per_kg)} / kg
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Total Offer Value</span>
+                  <span className="text-base font-bold text-green-700">
+                    {formatPeso(
+                      offer?.estimated_offer_value ||
+                        (Number(offer?.offered_quantity_kg || 0) *
+                          Number(offer?.offered_price_per_kg || offer?.offered_buying_price_per_kg || 0))
+                    )}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Proposed Fulfillment Date</span>
+                  <span className="font-semibold text-slate-800">
+                    {formatDate(offer?.proposed_fulfillment_date)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Fulfillment Method</span>
+                  <span className="font-semibold text-slate-800">
+                    {displayValue(offer?.fulfillment_method)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Proposed Terms */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                Proposed Terms
+              </h4>
+              <p className="text-sm text-slate-700 whitespace-pre-wrap">
+                {displayValue(offer?.proposed_terms, "Standard GrainRise Terms")}
+              </p>
+            </div>
+
+            {/* Additional Notes (if any) */}
+            {offer?.additional_notes && (
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Additional Notes
+                </h4>
+                <p className="text-sm text-slate-700 whitespace-pre-wrap">
+                  {offer.additional_notes}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          <div
+            className="
+              flex
+              shrink-0
+              items-center
+              justify-end
+              border-t
+              border-slate-200
+              bg-white
+              px-5
+              py-4
+              sm:px-6
+            "
+          >
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleFinalConfirm}
+              className="
+                inline-flex
+                min-w-[150px]
+                items-center
+                justify-center
+                gap-2
+                rounded-lg
+                bg-green-700
+                px-5
+                py-2.5
+                text-sm
+                font-semibold
+                text-white
+                transition
+                hover:bg-green-800
+                disabled:cursor-not-allowed
+                disabled:opacity-50
+                cursor-pointer
+                shadow-xs
+              "
+            >
+              {isSaving ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  Confirming...
+                </>
+              ) : (
+                "Confirm Offer"
+              )}
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* ==================================================
+            OFFER DETAILS MODAL (ORIGINAL)
+        ================================================== */
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="farmer-contract-offer-details-title"
+          onClick={(e) => e.stopPropagation()}
+          className="
+            flex
+            max-h-[92vh]
+            w-full
+            max-w-4xl
+            flex-col
+            overflow-hidden
+            rounded-2xl
+            border
+            border-slate-200
+            bg-white
+            shadow-2xl
+          "
+        >
 
         {/* ==================================================
             HEADER
@@ -1174,101 +1752,76 @@ export default function FarmerContractOfferDetailsModal({
             FOOTER
         ================================================== */}
 
-        <div
-          className="
-            flex
-            shrink-0
-            flex-wrap
-            items-center
-            justify-end
-            gap-3
-            border-t
-            border-slate-200
-            bg-white
-            px-5
-            py-4
-            sm:px-6
-          "
-        >
-
-
-
-          {canRespond && (
-            <>
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={onDecline}
-                className="
-                  rounded-lg
-                  border
-                  border-red-300
-                  bg-white
-                  px-4
-                  py-2.5
-                  text-sm
-                  font-semibold
-                  text-red-600
-                  transition
-                  hover:bg-red-50
-                  disabled:cursor-not-allowed
-                  disabled:opacity-50
-                "
-              >
-                Decline Offer
-              </button>
-
-
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={onAccept}
-                className="
-                  rounded-lg
-                  bg-green-700
-                  px-5
-                  py-2.5
-                  text-sm
-                  font-semibold
-                  text-white
-                  transition
-                  hover:bg-green-800
-                  disabled:cursor-not-allowed
-                  disabled:opacity-50
-                "
-              >
-                Accept Offer
-              </button>
-            </>
-          )}
-
-
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={handleClose}
+        {isPending && (
+          <div
             className="
-              rounded-lg
-              border
-              border-slate-300
+              flex
+              shrink-0
+              items-center
+              justify-between
+              gap-3
+              border-t
+              border-slate-200
               bg-white
-              px-4
-              py-2.5
-              text-sm
-              font-semibold
-              text-slate-700
-              transition
-              hover:bg-slate-50
-              disabled:cursor-not-allowed
-              disabled:opacity-50
+              px-5
+              py-4
+              sm:px-6
             "
           >
-            Close
-          </button>
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => {
+                setRejectReason("");
+                setRejectError("");
+                setModalStep("reject");
+              }}
+              className="
+                rounded-lg
+                border
+                border-red-300
+                bg-white
+                px-5
+                py-2.5
+                text-sm
+                font-semibold
+                text-red-600
+                transition
+                hover:bg-red-50
+                disabled:cursor-not-allowed
+                disabled:opacity-50
+                cursor-pointer
+              "
+            >
+              Reject
+            </button>
 
-        </div>
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => setModalStep("confirm")}
+              className="
+                rounded-lg
+                bg-green-700
+                px-5
+                py-2.5
+                text-sm
+                font-semibold
+                text-white
+                transition
+                hover:bg-green-800
+                disabled:cursor-not-allowed
+                disabled:opacity-50
+                cursor-pointer
+              "
+            >
+              Confirm Offer
+            </button>
+          </div>
+        )}
 
       </div>
+      )}
     </div>,
     document.body
   );

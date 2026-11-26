@@ -103,8 +103,8 @@ def submit_farmer_application(farm_profile_id, data):
     quantity = data.get("quantity_to_commit_kg") or data.get("committed_quantity_kg")
     price = data.get("proposed_selling_price_per_kg") or data.get("offered_price_per_kg")
     avail_date = data.get("expected_availability_date")
-    notes = str(data.get("additional_notes") or data.get("remarks") or "").strip()
-    signature = str(data.get("farmer_signature") or "").strip()
+    notes = str(data.get("additional_notes") or data.get("remarks") or data.get("additional_notes_to_miller") or "").strip()
+    signature = str(data.get("farmer_signature") or data.get("farmer_signature_path") or "").strip()
 
     if not opportunity_id:
         raise ValueError("Opportunity ID is required.")
@@ -124,7 +124,8 @@ def submit_farmer_application(farm_profile_id, data):
                 """
                 SELECT opportunity_id, opportunity_code, opportunity_status,
                        required_quantity_kg, buying_price_per_kg,
-                       partial_quantity_allowed, price_negotiation_allowed
+                       partial_quantity_allowed, price_negotiation_allowed,
+                       application_deadline
                 FROM existing_grainrise_farmer_contract_opportunities
                 WHERE opportunity_id = %s
                 FOR UPDATE
@@ -135,7 +136,21 @@ def submit_farmer_application(farm_profile_id, data):
             if not opp_row:
                 raise ValueError("Purchasing opportunity not found.")
             if opp_row[2] != "open":
-                raise ValueError("This opportunity is no longer open for applications.")
+                raise ValueError(f"This opportunity is {opp_row[2]} and no longer open for applications.")
+
+            app_deadline = opp_row[7]
+            if app_deadline:
+                if isinstance(app_deadline, datetime):
+                    deadline_dt = app_deadline
+                elif isinstance(app_deadline, date):
+                    deadline_dt = datetime.combine(app_deadline, datetime.max.time())
+                else:
+                    try:
+                        deadline_dt = datetime.fromisoformat(str(app_deadline))
+                    except Exception:
+                        deadline_dt = None
+                if deadline_dt and deadline_dt < datetime.now():
+                    raise ValueError("The application deadline for this procurement opportunity has passed.")
 
             req_qty = Decimal(str(opp_row[3]))
             opp_price = Decimal(str(opp_row[4]))
@@ -184,7 +199,7 @@ def submit_farmer_application(farm_profile_id, data):
                 SELECT application_id
                 FROM existing_grainrise_farmer_contract_applications
                 WHERE farm_profile_id = %s AND opportunity_id = %s
-                  AND application_status IN ('Pending', 'Under Review')
+                  AND application_status IN ('Pending', 'Under Review', 'Approved')
                 LIMIT 1
                 """,
                 [farm_profile_id, opportunity_id],
@@ -215,7 +230,7 @@ def submit_farmer_application(farm_profile_id, data):
                     farm_profile_id, opportunity_id, farm_product_id, app_code,
                     qty_dec, final_price,
                     date_val,
-                    notes, signature or None, datetime.now() if signature else None
+                    notes, signature[:500] if signature else None, datetime.now() if signature else None
                 ],
             )
             app_id = cursor.lastrowid
@@ -483,17 +498,34 @@ def accept_bidding_offer(farm_profile_id, offer_id, signature=None):
                 [farm_profile_id, farm_product_id, contract_id, offered_qty_dec],
             )
 
-            # Check if bidding is now fully exhausted
-            new_remaining = remaining_qty - offered_qty_dec
-            if new_remaining <= 0:
+            # Atomically close the Open Bidding as an offer was accepted
+            cursor.execute(
+                """
+                UPDATE existing_grainrise_farmer_open_biddings
+                SET bidding_status = 'closed', updated_at = CURRENT_TIMESTAMP
+                WHERE bidding_id = %s
+                """,
+                [bidding_id],
+            )
+
+            # Notify Miller Procurement
+            try:
                 cursor.execute(
                     """
-                    UPDATE existing_grainrise_farmer_open_biddings
-                    SET bidding_status = 'closed', updated_at = CURRENT_TIMESTAMP
-                    WHERE bidding_id = %s
+                    INSERT INTO miller_employee_notifications (
+                        supplier_profile_id, employee_type, notification_title,
+                        notification_content, action_url, status, seen_by_employee_id, seen_at
+                    ) VALUES (%s, 'procurement', %s, %s, %s, 'unseen', NULL, NULL)
                     """,
-                    [bidding_id],
+                    [
+                        supplier_id,
+                        "Bidding Offer Accepted",
+                        f"Your offer for bidding #{bidding_id} was accepted by the Farmer. Contract {contract_code} has been created.",
+                        "/miller/contracts?tab=contracts",
+                    ],
                 )
+            except Exception as exc:
+                logger.warning("Could not insert miller notification for accepted offer: %s", exc)
 
     logger.info("Accepted offer %s -> Created contract %s", offer_id_int, contract_id)
     return get_farmer_contract_details(farm_profile_id, contract_id)
@@ -505,11 +537,16 @@ def decline_bidding_offer(farm_profile_id, offer_id, reason=None):
     except (TypeError, ValueError):
         raise ValueError("Invalid Offer ID.")
 
+    clean_reason = str(reason or "").strip()
+    if not clean_reason:
+        raise ValueError("A reason for rejection is required.")
+
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT o.bidding_offer_id, o.offer_status
+                SELECT o.bidding_offer_id, o.offer_status, o.supplier_profile_id,
+                       b.bidding_id, b.bidding_code
                 FROM existing_grainrise_farmer_bidding_offers o
                 INNER JOIN existing_grainrise_farmer_open_biddings b ON b.bidding_id = o.bidding_id
                 WHERE o.bidding_offer_id = %s AND b.farm_profile_id = %s
@@ -523,6 +560,9 @@ def decline_bidding_offer(farm_profile_id, offer_id, reason=None):
             if row[1] != "Pending":
                 raise ValueError(f"Offer is already '{row[1]}' and cannot be declined.")
 
+            supplier_profile_id = row[2]
+            bidding_code = row[4] or str(row[3])
+
             cursor.execute(
                 """
                 UPDATE existing_grainrise_farmer_bidding_offers
@@ -533,8 +573,27 @@ def decline_bidding_offer(farm_profile_id, offer_id, reason=None):
                     updated_at = CURRENT_TIMESTAMP
                 WHERE bidding_offer_id = %s
                 """,
-                [str(reason or "Declined by Farmer"), offer_id_int],
+                [clean_reason, offer_id_int],
             )
+
+            # Notify the Miller Procurement
+            try:
+                cursor.execute(
+                    """
+                    INSERT INTO miller_employee_notifications (
+                        supplier_profile_id, employee_type, notification_title,
+                        notification_content, action_url, status, seen_by_employee_id, seen_at
+                    ) VALUES (%s, 'procurement', %s, %s, %s, 'unseen', NULL, NULL)
+                    """,
+                    [
+                        supplier_profile_id,
+                        "Bidding Offer Declined",
+                        f"Your offer for bidding #{bidding_code} was declined by the Farmer. Reason: {clean_reason}",
+                        "/miller/contracts?tab=offers",
+                    ],
+                )
+            except Exception as exc:
+                logger.warning("Could not insert miller notification for declined offer: %s", exc)
 
     return get_farmer_offer_details(farm_profile_id, offer_id_int)
 
@@ -609,4 +668,76 @@ def sign_contract(farm_profile_id, contract_id, signature):
                 [sig, cid_int, farm_profile_id],
             )
 
+    return get_farmer_contract_details(farm_profile_id, cid_int)
+
+
+def complete_contract(farm_profile_id, contract_id):
+    try:
+        cid_int = int(contract_id)
+    except (TypeError, ValueError):
+        raise ValueError("Invalid Contract ID.")
+
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            # 1. Lock contract and verify ownership & status
+            cursor.execute(
+                """
+                SELECT contract_id, contract_status, farm_product_id, contracted_quantity_kg
+                FROM existing_grainrise_farmer_contracts
+                WHERE contract_id = %s AND farm_profile_id = %s
+                FOR UPDATE
+                """,
+                [cid_int, farm_profile_id],
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError("Contract not found or does not belong to your account.")
+
+            c_id, status, product_id, contracted_qty = row
+            status_clean = str(status or "").strip().lower()
+
+            if status_clean == "completed":
+                raise ValueError("Contract is already marked as Completed.")
+            if status_clean != "active":
+                raise ValueError(f"Contract cannot be marked as completed in its current state ({status}).")
+
+            contracted_qty_dec = Decimal(str(contracted_qty or 0))
+
+            # 2. Update contract_status to 'Completed'
+            cursor.execute(
+                """
+                UPDATE existing_grainrise_farmer_contracts
+                SET contract_status = 'Completed',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE contract_id = %s AND farm_profile_id = %s
+                """,
+                [cid_int, farm_profile_id],
+            )
+
+            # 3. Handle commitment and inventory stock
+            if product_id and contracted_qty_dec > 0:
+                # Update active commitment to 'Fulfilled'
+                cursor.execute(
+                    """
+                    UPDATE existing_grainrise_farmer_inventory_commitments
+                    SET commitment_status = 'Fulfilled',
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE contract_id = %s
+                      AND commitment_status = 'Active'
+                    """,
+                    [cid_int],
+                )
+
+                # Deduct fulfilled quantity from physical stock
+                cursor.execute(
+                    """
+                    UPDATE existing_grainrise_farmer_products
+                    SET stock_quantity_kg = GREATEST(stock_quantity_kg - %s, 0),
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE farm_product_id = %s AND farm_profile_id = %s
+                    """,
+                    [contracted_qty_dec, product_id, farm_profile_id],
+                )
+
+    logger.info("Successfully completed contract %s for farm_profile %s", cid_int, farm_profile_id)
     return get_farmer_contract_details(farm_profile_id, cid_int)

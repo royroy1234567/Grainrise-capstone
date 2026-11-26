@@ -350,11 +350,6 @@ export default function FarmerContractOpportunityDetailsModal({
   );
 
 
-  if (!open) {
-    return null;
-  }
-
-
   // ==========================================================
   // DERIVED
   // ==========================================================
@@ -408,16 +403,35 @@ export default function FarmerContractOpportunityDetailsModal({
       opportunity?.has_active_application
     );
 
+  const rawStatus = (
+    opportunity?.opportunity_status ||
+    opportunity?.posting_status ||
+    "open"
+  ).toLowerCase();
+
+  const isDeadlinePassed = Boolean(
+    opportunity?.application_deadline &&
+    !Number.isNaN(new Date(opportunity.application_deadline).getTime()) &&
+    new Date(opportunity.application_deadline).getTime() < Date.now()
+  );
+
+  const isClosed = rawStatus === "closed";
+  const isCancelled = rawStatus === "cancelled";
+  const isExpired = rawStatus === "expired" || isDeadlinePassed;
 
   const canApply =
-    opportunity?.posting_status ===
-      "open" &&
+    rawStatus === "open" &&
+    !isDeadlinePassed &&
     !hasActiveApplication;
 
 
   // ==========================================================
   // RENDER
   // ==========================================================
+
+  if (!open) {
+    return null;
+  }
 
   return createPortal(
     <div
@@ -524,21 +538,35 @@ export default function FarmerContractOpportunityDetailsModal({
 
                 {opportunity && (
                   <span
-                    className="
+                    className={`
                       rounded-full
                       border
-                      border-green-200
-                      bg-green-50
                       px-2.5
                       py-1
                       text-xs
                       font-bold
-                      text-green-700
-                    "
+                      ${
+                        isCancelled
+                          ? "border-red-200 bg-red-50 text-red-700"
+                          : isClosed
+                          ? "border-slate-200 bg-slate-100 text-slate-700"
+                          : isExpired
+                          ? "border-amber-200 bg-amber-50 text-amber-700"
+                          : "border-green-200 bg-green-50 text-green-700"
+                      }
+                    `}
                   >
-                    {humanize(
-                      opportunity.posting_status
-                    )}
+                    {isCancelled
+                      ? "Cancelled"
+                      : isClosed
+                      ? "Closed"
+                      : isExpired
+                      ? "Expired"
+                      : humanize(
+                          opportunity.posting_status ||
+                          opportunity.opportunity_status ||
+                          "Open"
+                        )}
                   </span>
                 )}
 
@@ -1111,7 +1139,7 @@ export default function FarmerContractOpportunityDetailsModal({
 
 
                 {/* ==========================================
-                    ALREADY APPLIED
+                    ELIGIBILITY FEEDBACK (READ-ONLY)
                 ========================================== */}
 
                 {hasActiveApplication && (
@@ -1122,7 +1150,7 @@ export default function FarmerContractOpportunityDetailsModal({
                       border-blue-200
                       bg-blue-50
                       px-4
-                      py-3
+                      py-3.5
                     "
                   >
                     <p
@@ -1132,7 +1160,7 @@ export default function FarmerContractOpportunityDetailsModal({
                         text-blue-800
                       "
                     >
-                      You already have an active application for this opportunity.
+                      Active Application Submitted
                     </p>
 
                     <p
@@ -1143,7 +1171,109 @@ export default function FarmerContractOpportunityDetailsModal({
                         text-blue-700
                       "
                     >
-                      You can review its progress from the Applications tab.
+                      You already have an active application submitted for this opportunity. You can review its progress and status from the Applications tab.
+                    </p>
+                  </div>
+                )}
+
+                {!hasActiveApplication && isCancelled && (
+                  <div
+                    className="
+                      rounded-xl
+                      border
+                      border-red-200
+                      bg-red-50
+                      px-4
+                      py-3.5
+                    "
+                  >
+                    <p
+                      className="
+                        text-sm
+                        font-semibold
+                        text-red-800
+                      "
+                    >
+                      Procurement Opportunity Cancelled
+                    </p>
+
+                    <p
+                      className="
+                        mt-1
+                        text-xs
+                        leading-5
+                        text-red-700
+                      "
+                    >
+                      This procurement opportunity has been cancelled by the Miller and is no longer accepting applications.
+                    </p>
+                  </div>
+                )}
+
+                {!hasActiveApplication && !isCancelled && isClosed && (
+                  <div
+                    className="
+                      rounded-xl
+                      border
+                      border-slate-200
+                      bg-slate-100
+                      px-4
+                      py-3.5
+                    "
+                  >
+                    <p
+                      className="
+                        text-sm
+                        font-semibold
+                        text-slate-800
+                      "
+                    >
+                      Procurement Opportunity Closed
+                    </p>
+
+                    <p
+                      className="
+                        mt-1
+                        text-xs
+                        leading-5
+                        text-slate-600
+                      "
+                    >
+                      This procurement opportunity is closed and is no longer accepting applications.
+                    </p>
+                  </div>
+                )}
+
+                {!hasActiveApplication && !isCancelled && !isClosed && isExpired && (
+                  <div
+                    className="
+                      rounded-xl
+                      border
+                      border-amber-200
+                      bg-amber-50
+                      px-4
+                      py-3.5
+                    "
+                  >
+                    <p
+                      className="
+                        text-sm
+                        font-semibold
+                        text-amber-800
+                      "
+                    >
+                      Application Deadline Expired
+                    </p>
+
+                    <p
+                      className="
+                        mt-1
+                        text-xs
+                        leading-5
+                        text-amber-700
+                      "
+                    >
+                      The application deadline for this procurement opportunity has passed ({formatDate(opportunity.application_deadline)}). Applications are no longer accepted.
                     </p>
                   </div>
                 )}
@@ -1158,26 +1288,22 @@ export default function FarmerContractOpportunityDetailsModal({
             FOOTER
         ================================================== */}
 
-        <div
-          className="
-            flex
-            shrink-0
-            flex-wrap
-            items-center
-            justify-end
-            gap-3
-            border-t
-            border-slate-200
-            bg-white
-            px-5
-            py-4
-            sm:px-6
-          "
-        >
-
-
-
-          {canApply && (
+        {canApply && (
+          <div
+            className="
+              flex
+              shrink-0
+              items-center
+              justify-end
+              gap-3
+              border-t
+              border-slate-200
+              bg-white
+              px-5
+              py-4
+              sm:px-6
+            "
+          >
             <button
               type="button"
               onClick={onApply}
@@ -1195,36 +1321,15 @@ export default function FarmerContractOpportunityDetailsModal({
                 text-white
                 transition
                 hover:bg-green-800
+                cursor-pointer
               "
             >
               <Send size={16} />
 
-              Apply
+              Apply Now
             </button>
-          )}
-
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="
-              rounded-lg
-              border
-              border-slate-300
-              bg-white
-              px-4
-              py-2.5
-              text-sm
-              font-semibold
-              text-slate-700
-              transition
-              hover:bg-slate-50
-            "
-          >
-            Close
-          </button>
-
-        </div>
+          </div>
+        )}
 
       </div>
     </div>,

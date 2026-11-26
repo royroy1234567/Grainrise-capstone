@@ -114,8 +114,8 @@ def farmer_required(view_func):
     """
     @wraps(view_func)
     def wrapped_view(request, *args, **kwargs):
-        farmer = get_authenticated_farmer(request)
-        if not farmer:
+        payload = authorization_payload(request)
+        if not payload:
             return JsonResponse(
                 {
                     "success": False,
@@ -123,6 +123,27 @@ def farmer_required(view_func):
                     "detail": "Authentication credentials were not provided or are invalid.",
                 },
                 status=401,
+            )
+
+        if payload.get("role") and payload.get("role") != "farmer":
+            return JsonResponse(
+                {
+                    "success": False,
+                    "message": "Access denied. Only registered Farmer accounts can access this resource.",
+                    "detail": f"User role '{payload.get('role')}' is not authorized for farmer operations.",
+                },
+                status=403,
+            )
+
+        farmer = get_authenticated_farmer(request)
+        if not farmer:
+            return JsonResponse(
+                {
+                    "success": False,
+                    "message": "Farmer account not found or is currently inactive.",
+                    "detail": "Your account may be suspended or lacks active farmer permissions.",
+                },
+                status=403,
             )
 
         # Contracts module endpoints require a registered farm profile

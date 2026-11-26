@@ -595,8 +595,8 @@ export default function useFarmerContracts() {
           quantity_to_commit_kg: payload.quantity_to_commit_kg,
           proposed_selling_price_per_kg: payload.proposed_selling_price_per_kg || payload.offered_price_per_kg,
           expected_availability_date: payload.expected_availability_date,
-          additional_notes: payload.additional_notes || payload.remarks,
-          farmer_signature: payload.farmer_signature,
+          additional_notes: payload.additional_notes || payload.remarks || payload.additional_notes_to_miller,
+          farmer_signature: payload.farmer_signature || payload.farmer_signature_path,
         };
         const res = await request("/farmer/contracts/opportunities/apply/", {
           method: "POST",
@@ -712,6 +712,27 @@ export default function useFarmerContracts() {
         return { success: true, data: res?.contract || res?.data };
       } catch (err) {
         const msg = err?.message || "Failed to submit void request.";
+        setError(msg);
+        throw err;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [request, loadContracts]
+  );
+
+  const markContractCompleted = useCallback(
+    async (contractId) => {
+      setIsSaving(true);
+      setError("");
+      try {
+        const res = await request(`/farmer/contracts/current/${contractId}/complete/`, {
+          method: "POST",
+        });
+        await loadContracts();
+        return { success: true, data: res?.contract || res?.data };
+      } catch (err) {
+        const msg = err?.message || "Failed to mark contract as completed.";
         setError(msg);
         throw err;
       } finally {
@@ -865,6 +886,7 @@ export default function useFarmerContracts() {
     loadContractDetails,
     signContract,
     requestVoid,
+    markContractCompleted,
 
     loadMessageThreads,
     loadMessages,
