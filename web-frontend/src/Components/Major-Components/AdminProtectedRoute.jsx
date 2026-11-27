@@ -12,12 +12,114 @@ import {
   clearAuthSession,
   isEmployeeAccount,
   hasRequiredEmployeeFields,
+  getStoredSession,
+  getAuthBroadcastChannel,
 } from "../hooks/useAuth";
 import { resolvePostLoginDashboard } from "../../Login/UserLogin";
 
+/**
+ * Resolves the appropriate destination dashboard for an authenticated user.
+ */
+export const getAuthenticatedDashboardDestination = (user, payload = null) => {
+  if (!user && !payload) return "/login";
+
+  const effectiveRole = String(
+    user?.role || payload?.role || ""
+  ).trim().toLowerCase();
+
+  if (effectiveRole === "admin") {
+    return "/admin/dashboard";
+  }
+
+  // Employee required profile check
+  if (
+    isEmployeeAccount(user, payload) &&
+    !hasRequiredEmployeeFields(user)
+  ) {
+    return "/complete-profile";
+  }
+
+  // Mandatory password change or incomplete profile check
+  if (user?.must_change_password || user?.profile_incomplete) {
+    return "/complete-profile";
+  }
+
+  const combined = { ...(payload || {}), ...(user || {}) };
+  return resolvePostLoginDashboard(combined) || "/farmer/dashboard";
+};
+
+// ============================================================
+// PUBLIC AUTH ROUTE GUARD
+// Protects: LandingPage, /login, /admin-login, /register, /forgot-password, etc.
+// Ensures:
+// 1. Authenticated users are never allowed on public auth routes.
+// 2. Automatic recognition and redirect when opening new tabs in the same profile.
+// 3. Browser Back button returns them to their dashboard boundary, never login.
+// 4. Synchronous evaluation prevents login page flashes.
+// ============================================================
+
+export const PublicAuthRoute = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const { token, user } = getStoredSession();
+  const payload = parseJwt(token);
+
+  const isAuthenticated =
+    Boolean(token) &&
+    Boolean(user) &&
+    isTokenValid(token);
+
+  useEffect(() => {
+    const handleSessionChange = () => {
+      const { token: curToken, user: curUser } = getStoredSession();
+      if (curToken && curUser && isTokenValid(curToken)) {
+        const curPayload = parseJwt(curToken);
+        const destination = getAuthenticatedDashboardDestination(curUser, curPayload);
+        navigate(destination, { replace: true });
+      }
+    };
+
+    const handleBroadcast = (event) => {
+      if (!event || !event.data) return;
+      if (event.data.type === "LOGIN") {
+        handleSessionChange();
+      }
+    };
+
+    const channel = getAuthBroadcastChannel();
+    if (channel) {
+      channel.addEventListener("message", handleBroadcast);
+    }
+
+    // Handles browser bfcache restoration and back/forward navigation
+    window.addEventListener("pageshow", handleSessionChange);
+    window.addEventListener("popstate", handleSessionChange);
+    window.addEventListener("storage", handleSessionChange);
+    window.addEventListener("grainrise_login", handleSessionChange);
+
+    return () => {
+      if (channel) {
+        channel.removeEventListener("message", handleBroadcast);
+      }
+      window.removeEventListener("pageshow", handleSessionChange);
+      window.removeEventListener("popstate", handleSessionChange);
+      window.removeEventListener("storage", handleSessionChange);
+      window.removeEventListener("grainrise_login", handleSessionChange);
+    };
+  }, [navigate]);
+
+  if (isAuthenticated) {
+    const destination = getAuthenticatedDashboardDestination(user, payload);
+    return <Navigate to={destination} replace />;
+  }
+
+  return <Outlet />;
+};
+
 // ============================================================
 // USER & EMPLOYEE PROTECTED ROUTE
-// Protects: Miller, Warehouse, Retailer, and Employees
+// Protects: Miller, Warehouse, Retailer, Farmer, and Employees
 // ============================================================
 
 export const ProtectedRoute = () => {
@@ -37,8 +139,6 @@ export const ProtectedRoute = () => {
   const [sessionActive, setSessionActive] = useState(() => isValidUser);
 
   useEffect(() => {
-    let isMounted = true;
-
     const checkSession = () => {
       const curToken = localStorage.getItem("grainrise_token");
       const curUser = localStorage.getItem("grainrise_user");
@@ -61,6 +161,26 @@ export const ProtectedRoute = () => {
       navigate("/login", { replace: true });
     };
 
+    const handleBroadcast = (event) => {
+      if (!event || !event.data) return;
+      if (event.data.type === "LOGOUT") {
+        handleUnauthorized();
+      } else if (event.data.type === "LOGIN") {
+        const { user: newUser } = event.data;
+        if (newUser && String(newUser.id || newUser.user_id) !== String(payload?.id || payload?.user_id)) {
+          // Account switched in another tab - redirect to new role dashboard
+          const destination = getAuthenticatedDashboardDestination(newUser, parseJwt(event.data.token));
+          navigate(destination || "/login", { replace: true });
+        }
+      }
+    };
+
+    const channel = getAuthBroadcastChannel();
+    if (channel) {
+      channel.addEventListener("message", handleBroadcast);
+    }
+
+    // Strict bfcache and navigation boundary protection
     window.addEventListener("pageshow", checkSession);
     window.addEventListener("popstate", checkSession);
     window.addEventListener("storage", checkSession);
@@ -80,20 +200,22 @@ export const ProtectedRoute = () => {
         isEmployeeAccount(parsedUser, curPayload) &&
         hasRequiredEmployeeFields(parsedUser)
       ) {
-        const combinedUser = { ...curPayload, ...(parsedUser || {}) };
-        const destination = resolvePostLoginDashboard(combinedUser);
+        const destination = getAuthenticatedDashboardDestination(parsedUser, curPayload);
         navigate(destination || "/login", { replace: true });
       }
     }
 
     return () => {
+      if (channel) {
+        channel.removeEventListener("message", handleBroadcast);
+      }
       window.removeEventListener("pageshow", checkSession);
       window.removeEventListener("popstate", checkSession);
       window.removeEventListener("storage", checkSession);
       window.removeEventListener("grainrise_unauthorized", handleUnauthorized);
       window.removeEventListener("grainrise_logout", handleUnauthorized);
     };
-  }, [navigate, location.pathname, isValidUser, token, user]);
+  }, [navigate, location.pathname, isValidUser, token, user, payload]);
 
   if (!isValidUser || !sessionActive) {
     clearAuthSession();
@@ -160,6 +282,18 @@ export const AdminProtectedRoute = () => {
       navigate("/admin-login", { replace: true });
     };
 
+    const handleBroadcast = (event) => {
+      if (!event || !event.data) return;
+      if (event.data.type === "LOGOUT") {
+        handleUnauthorized();
+      }
+    };
+
+    const channel = getAuthBroadcastChannel();
+    if (channel) {
+      channel.addEventListener("message", handleBroadcast);
+    }
+
     window.addEventListener("pageshow", checkAdminSession);
     window.addEventListener("popstate", checkAdminSession);
     window.addEventListener("storage", checkAdminSession);
@@ -189,6 +323,9 @@ export const AdminProtectedRoute = () => {
 
     return () => {
       isMounted = false;
+      if (channel) {
+        channel.removeEventListener("message", handleBroadcast);
+      }
       window.removeEventListener("pageshow", checkAdminSession);
       window.removeEventListener("popstate", checkAdminSession);
       window.removeEventListener("storage", checkAdminSession);

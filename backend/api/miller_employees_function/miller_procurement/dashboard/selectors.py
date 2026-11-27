@@ -22,11 +22,27 @@ def _row_to_dict(cursor):
     return dict(zip(columns, row))
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE Farmers
+    and Non-GRAINRISE farmer_contacts.
     """
+    if farm_profile_id is not None:
+        farm_lot = str(farm_lot_name or "").strip()
+        if farm_lot:
+            return farm_lot
+        farmer = str(farmer_name or "").strip()
+        if farmer:
+            return farmer
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -80,9 +96,20 @@ def get_procurement_dashboard_kpis(supplier_profile_id):
             ) AS suppliers_count,
             (
                 SELECT COUNT(*)
-                FROM inbound_order
-                WHERE supplier_profile_id = %s
-                  AND LOWER(TRIM(status)) IN ('ordered', 'partially_received', 'partially received')
+                FROM inbound_order io
+                LEFT JOIN (
+                    SELECT order_id, SUM(received_good) AS total_good_received
+                    FROM inbound_purchase_history
+                    WHERE supplier_profile_id = %s
+                    GROUP BY order_id
+                ) rec ON rec.order_id = io.inbound_order_id
+                WHERE io.supplier_profile_id = %s
+                  AND (
+                      (io.farm_profile_id IS NOT NULL AND LOWER(TRIM(io.status)) IN ('farmer_confirmed', 'partially_received', 'partially received'))
+                      OR
+                      (io.farm_profile_id IS NULL AND io.farmer_contact_id IS NOT NULL AND LOWER(TRIM(io.status)) IN ('ordered', 'partially_received', 'partially received'))
+                  )
+                  AND (io.ordered_quantity - COALESCE(rec.total_good_received, 0)) > 0
             ) AS receiving_orders_count,
             (
                 SELECT COUNT(*)
@@ -98,7 +125,16 @@ def get_procurement_dashboard_kpis(supplier_profile_id):
             ) AS pending_payables_count
     """
     with connection.cursor() as cursor:
-        cursor.execute(sql, [supplier_profile_id, supplier_profile_id, supplier_profile_id, supplier_profile_id])
+        cursor.execute(
+            sql,
+            [
+                supplier_profile_id,
+                supplier_profile_id,
+                supplier_profile_id,
+                supplier_profile_id,
+                supplier_profile_id,
+            ],
+        )
         row = _row_to_dict(cursor)
 
     suppliers_val = int(row.get("suppliers_count") or 0) if row else 0
@@ -138,24 +174,42 @@ def get_receiving_orders_preview(supplier_profile_id, limit=5):
     sql = """
         SELECT
             io.inbound_order_id,
+            io.farm_profile_id,
             io.batch_no,
             io.product_name,
             io.expected_arrival_date,
             io.status,
             fc.organization,
             fc.supplier_farm,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM inbound_order io
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
            AND fc.supplier_profile_id = io.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
+        LEFT JOIN (
+            SELECT order_id, SUM(received_good) AS total_good_received
+            FROM inbound_purchase_history
+            WHERE supplier_profile_id = %s
+            GROUP BY order_id
+        ) rec ON rec.order_id = io.inbound_order_id
         WHERE io.supplier_profile_id = %s
-          AND LOWER(TRIM(io.status)) IN ('ordered', 'partially_received', 'partially received')
+          AND (
+              (io.farm_profile_id IS NOT NULL AND LOWER(TRIM(io.status)) IN ('farmer_confirmed', 'partially_received', 'partially received'))
+              OR
+              (io.farm_profile_id IS NULL AND io.farmer_contact_id IS NOT NULL AND LOWER(TRIM(io.status)) IN ('ordered', 'partially_received', 'partially received'))
+          )
+          AND (io.ordered_quantity - COALESCE(rec.total_good_received, 0)) > 0
         ORDER BY io.inbound_order_id DESC
         LIMIT %s
     """
     with connection.cursor() as cursor:
-        cursor.execute(sql, [supplier_profile_id, limit])
+        cursor.execute(sql, [supplier_profile_id, supplier_profile_id, limit])
         rows = _rows_to_dicts(cursor)
 
     preview = []
@@ -163,10 +217,18 @@ def get_receiving_orders_preview(supplier_profile_id, limit=5):
         supplier_name = _compute_supplier_display_name(
             r.get("organization"),
             r.get("supplier_farm"),
-            r.get("contact_person")
+            r.get("contact_person"),
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=r.get("farm_profile_id"),
         )
         status_raw = str(r.get("status") or "").lower().strip()
-        display_status = "Partially Received" if "partially" in status_raw else "Ordered"
+        if "partially" in status_raw:
+            display_status = "Partially Received"
+        elif status_raw == "farmer_confirmed":
+            display_status = "Ready to Receive"
+        else:
+            display_status = "Ordered"
 
         preview.append({
             "id": r["inbound_order_id"],
@@ -185,18 +247,25 @@ def get_pending_payables_preview(supplier_profile_id, limit=5):
     sql = """
         SELECT
             iph.receiving_id,
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
             io.batch_no,
             iph.total_price,
             iph.status,
             fc.organization,
             fc.supplier_farm,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM inbound_purchase_history iph
         LEFT JOIN inbound_order io
             ON io.inbound_order_id = iph.order_id
         LEFT JOIN farmer_contacts fc
-            ON fc.farmer_contact_id = iph.farmer_contact_id
+            ON fc.farmer_contact_id = COALESCE(iph.farmer_contact_id, io.farmer_contact_id)
            AND fc.supplier_profile_id = iph.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE iph.supplier_profile_id = %s
           AND iph.status = 'request_to_pay'
         ORDER BY iph.receiving_id DESC
@@ -211,7 +280,10 @@ def get_pending_payables_preview(supplier_profile_id, limit=5):
         supplier_name = _compute_supplier_display_name(
             r.get("organization"),
             r.get("supplier_farm"),
-            r.get("contact_person")
+            r.get("contact_person"),
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=r.get("farm_profile_id"),
         )
         amount_val = float(r.get("total_price") or 0.0)
         preview.append({
@@ -233,16 +305,36 @@ def get_supplier_performance_summary(supplier_profile_id):
     """
     sql_top = """
         SELECT
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
+            COALESCE(iph.farmer_contact_id, io.farmer_contact_id) AS farmer_contact_id,
             fc.organization,
             fc.supplier_farm,
             fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
             COUNT(iph.receiving_id) AS delivery_count
         FROM inbound_purchase_history iph
-        INNER JOIN farmer_contacts fc
-            ON fc.farmer_contact_id = iph.farmer_contact_id
+        LEFT JOIN inbound_order io
+            ON io.inbound_order_id = iph.order_id
+        LEFT JOIN farmer_contacts fc
+            ON fc.farmer_contact_id = COALESCE(iph.farmer_contact_id, io.farmer_contact_id)
            AND fc.supplier_profile_id = iph.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE iph.supplier_profile_id = %s
-        GROUP BY fc.farmer_contact_id, fc.organization, fc.supplier_farm, fc.contact_person
+          AND (COALESCE(iph.farm_profile_id, io.farm_profile_id) IS NOT NULL
+               OR COALESCE(iph.farmer_contact_id, io.farmer_contact_id) IS NOT NULL)
+        GROUP BY
+            COALESCE(iph.farm_profile_id, io.farm_profile_id),
+            COALESCE(iph.farmer_contact_id, io.farmer_contact_id),
+            fc.organization,
+            fc.supplier_farm,
+            fc.contact_person,
+            fp.farm_lot_name,
+            fu.first_name,
+            fu.last_name
         ORDER BY delivery_count DESC
         LIMIT 1
     """
@@ -264,7 +356,10 @@ def get_supplier_performance_summary(supplier_profile_id):
         top_supplier_name = _compute_supplier_display_name(
             top_row.get("organization"),
             top_row.get("supplier_farm"),
-            top_row.get("contact_person")
+            top_row.get("contact_person"),
+            farm_lot_name=top_row.get("farm_lot_name"),
+            farmer_name=top_row.get("farmer_name"),
+            farm_profile_id=top_row.get("farm_profile_id"),
         )
     else:
         top_supplier_name = "None Yet"
@@ -341,6 +436,7 @@ def get_recent_procurement_activity(supplier_profile_id, limit=8):
         SELECT
             'receipt' AS act_type,
             iph.receiving_id AS id,
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
             io.batch_no,
             iph.receiving_reference_no,
             iph.received_good,
@@ -349,13 +445,19 @@ def get_recent_procurement_activity(supplier_profile_id, limit=8):
             iph.received_at AS act_time,
             fc.organization,
             fc.supplier_farm,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM inbound_purchase_history iph
         LEFT JOIN inbound_order io
             ON io.inbound_order_id = iph.order_id
         LEFT JOIN farmer_contacts fc
-            ON fc.farmer_contact_id = iph.farmer_contact_id
+            ON fc.farmer_contact_id = COALESCE(iph.farmer_contact_id, io.farmer_contact_id)
            AND fc.supplier_profile_id = iph.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE iph.supplier_profile_id = %s
           AND iph.received_at IS NOT NULL
         ORDER BY iph.received_at DESC
@@ -365,6 +467,7 @@ def get_recent_procurement_activity(supplier_profile_id, limit=8):
         SELECT
             'return' AS act_type,
             mr.return_id AS id,
+            io.farm_profile_id,
             io.batch_no,
             mr.return_reference_no,
             mr.quantity_kg,
@@ -372,13 +475,19 @@ def get_recent_procurement_activity(supplier_profile_id, limit=8):
             mr.created_at AS act_time,
             fc.organization,
             fc.supplier_farm,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM miller_returns mr
         JOIN inbound_order io
             ON io.inbound_order_id = mr.inbound_order_id
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
            AND fc.supplier_profile_id = mr.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE mr.supplier_profile_id = %s
         ORDER BY mr.created_at DESC
         LIMIT %s
@@ -394,7 +503,10 @@ def get_recent_procurement_activity(supplier_profile_id, limit=8):
         supplier_name = _compute_supplier_display_name(
             r.get("organization"),
             r.get("supplier_farm"),
-            r.get("contact_person")
+            r.get("contact_person"),
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=r.get("farm_profile_id"),
         )
         batch = r.get("batch_no") or "Batch"
         ref = r.get("receiving_reference_no") or "Receipt"

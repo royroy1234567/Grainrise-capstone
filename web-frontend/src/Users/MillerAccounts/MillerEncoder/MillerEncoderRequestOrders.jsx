@@ -467,6 +467,7 @@ function CDSClimateForecastCards({ climateData }) {
 export default function MillerEncoderRequestOrders() {
   const {
     fetchEligibleProducts,
+    fetchFarmerInventoryProducts,
     fetchDemandForecast,
     submitRequestOrder,
     loading: submitLoading,
@@ -485,6 +486,12 @@ export default function MillerEncoderRequestOrders() {
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [productImage, setProductImage] = useState(null);
   const [imageError, setImageError] = useState(false);
+
+  // Registered GRAINRISE Farmer Inventory Product selection
+  const [farmerProducts, setFarmerProducts] = useState([]);
+  const [farmerProductsLoading, setFarmerProductsLoading] = useState(false);
+  const [farmerProductsError, setFarmerProductsError] = useState(null);
+  const [selectedFarmProductId, setSelectedFarmProductId] = useState("");
 
   // Quantities & Dates
   const [stockQty, setStockQty] = useState("");
@@ -550,16 +557,33 @@ export default function MillerEncoderRequestOrders() {
     });
   }, [eligibleProducts]);
 
+  const getItemSupplierKey = (item) => {
+    if (!item) return "";
+    if (item.supplier_key) return String(item.supplier_key);
+    if (item.farm_profile_id != null) return `farm:${item.farm_profile_id}`;
+    if (item.farmer_contact_id != null) return `contact:${item.farmer_contact_id}`;
+    return "";
+  };
+
   // 3. Filtered Suppliers for the Selected Product Variant
   const availableSuppliers = useMemo(() => {
     if (!selectedVariant) return [];
     const matching = eligibleProducts.filter((p) => p.product_name === selectedVariant);
-    return matching.map((item) => ({
-      label: item.supplier_display_name || `Supplier #${item.farmer_contact_id}`,
-      value: item.farmer_contact_id,
-      productId: item.product_id,
-      item,
-    }));
+    return matching.map((item) => {
+      const key = getItemSupplierKey(item);
+      const isGrainrise =
+        item.supplier_source === "grainrise" || item.farm_profile_id != null;
+      const baseName =
+        item.supplier_display_name ||
+        item.farm_lot_name ||
+        `Supplier #${item.farm_profile_id ?? item.farmer_contact_id}`;
+      return {
+        label: `${baseName} (${isGrainrise ? "GRAINRISE Farmer" : "Non-GRAINRISE"})`,
+        value: key,
+        productId: item.product_id,
+        item,
+      };
+    });
   }, [eligibleProducts, selectedVariant]);
 
   const supplierDropdownOptions = useMemo(() => {
@@ -582,7 +606,7 @@ export default function MillerEncoderRequestOrders() {
     if (matches.length === 1) {
       // Single eligible supplier -> Auto-select
       const only = matches[0];
-      setSelectedSupplier(only.farmer_contact_id);
+      setSelectedSupplier(getItemSupplierKey(only));
       setSelectedProductId(only.product_id);
       setSelectedProduct(only);
       setProductImage(only.product_image);
@@ -598,8 +622,8 @@ export default function MillerEncoderRequestOrders() {
   };
 
   // 5. Handle Supplier Selection
-  const handleSupplierChange = (supplierId) => {
-    setSelectedSupplier(supplierId);
+  const handleSupplierChange = (supplierKey) => {
+    setSelectedSupplier(supplierKey);
     setImageError(false);
     // Invalidate stale forecast immediately on supplier change
     setForecastData(null);
@@ -607,7 +631,9 @@ export default function MillerEncoderRequestOrders() {
     setForecastError(null);
 
     const match = eligibleProducts.find(
-      (p) => p.product_name === selectedVariant && p.farmer_contact_id === Number(supplierId)
+      (p) =>
+        p.product_name === selectedVariant &&
+        getItemSupplierKey(p) === String(supplierKey)
     );
 
     if (match) {
@@ -625,9 +651,9 @@ export default function MillerEncoderRequestOrders() {
 
   // 6. Trigger Demand Forecasting Pipeline on Exact Product/Supplier Resolution
   const triggerForecast = useCallback(
-    async (prodId, suppId) => {
-      if (!prodId) return;
-      const forecastKey = `${prodId}_${suppId}`;
+    async (prodId, supplierKey) => {
+      if (!prodId || !supplierKey) return;
+      const forecastKey = `${prodId}_${supplierKey}`;
       if (lastRequestedKeyRef.current === forecastKey && forecastData) {
         return; // Already fetched for this exact product/source
       }
@@ -636,12 +662,19 @@ export default function MillerEncoderRequestOrders() {
       setForecastError(null);
       setForecastData(null); // Invalidate any previous forecast during loading
 
+      const keyStr = String(supplierKey);
+      const supplierTarget = keyStr.startsWith("farm:")
+        ? { supplierKey: keyStr, farmProfileId: Number(keyStr.slice(5)) }
+        : keyStr.startsWith("contact:")
+        ? { supplierKey: keyStr, supplierId: Number(keyStr.slice(8)) }
+        : { supplierId: Number(keyStr) };
+
       try {
-        const data = await fetchDemandForecast(prodId, suppId);
+        const data = await fetchDemandForecast(prodId, supplierTarget);
         setForecastData({
           ...data,
           targetProductId: prodId,
-          targetSupplierId: suppId,
+          targetSupplierKey: keyStr,
         });
       } catch (err) {
         setForecastError(err?.message || "Failed to generate demand forecast.");
@@ -659,6 +692,79 @@ export default function MillerEncoderRequestOrders() {
       lastRequestedKeyRef.current = "";
     }
   }, [selectedProductId, selectedSupplier, triggerForecast]);
+
+  // 6b. Load active Farmer Inventory Products when a registered GRAINRISE Farmer is selected
+  const isGrainriseFarmer = String(selectedSupplier || "").startsWith("farm:");
+  const selectedFarmProfileId = isGrainriseFarmer
+    ? Number(String(selectedSupplier).slice(5))
+    : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    setSelectedFarmProductId("");
+    setFarmerProductsError(null);
+
+    if (!selectedFarmProfileId) {
+      setFarmerProducts([]);
+      setFarmerProductsLoading(false);
+      return;
+    }
+
+    setFarmerProductsLoading(true);
+    fetchFarmerInventoryProducts(selectedFarmProfileId)
+      .then((items) => {
+        if (cancelled) return;
+        setFarmerProducts(items);
+
+        // Auto-select ONLY if exactly ONE active product strictly matches the requested product identity
+        const normTarget = String(selectedVariant || "").trim().toLowerCase();
+        if (normTarget && items.length > 0) {
+          const exactMatches = items.filter((fp) => {
+            const normDisplay = String(fp.display_name || "").trim().toLowerCase();
+            const normVariety = String(fp.rice_variety || "").trim().toLowerCase();
+            return normDisplay === normTarget || normVariety === normTarget;
+          });
+          if (exactMatches.length === 1) {
+            setSelectedFarmProductId(String(exactMatches[0].farm_product_id));
+          }
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setFarmerProducts([]);
+        setFarmerProductsError(
+          err?.message || "Failed to load Farmer Inventory products."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setFarmerProductsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFarmProfileId, selectedVariant, fetchFarmerInventoryProducts]);
+
+  const farmerProductDropdownOptions = useMemo(() => {
+    return farmerProducts.map((fp) => {
+      const variety = fp.rice_variety || "Rice Product";
+      const typeLabel = fp.product_type ? ` — ${fp.product_type}` : "";
+      const qtyLabel = `${Number(fp.stock_quantity_kg || 0).toLocaleString()} kg available`;
+      return {
+        label: `${variety}${typeLabel} (${qtyLabel})`,
+        value: String(fp.farm_product_id),
+      };
+    });
+  }, [farmerProducts]);
+
+  const selectedFarmerProduct = useMemo(() => {
+    if (!selectedFarmProductId) return null;
+    return (
+      farmerProducts.find(
+        (fp) => String(fp.farm_product_id) === String(selectedFarmProductId)
+      ) || null
+    );
+  }, [farmerProducts, selectedFarmProductId]);
 
   // 7. Computed Batch Number Preview
   const batchNumberPreview = useMemo(() => {
@@ -736,7 +842,7 @@ export default function MillerEncoderRequestOrders() {
 
     // Must match the exact active selected product variant + supplier
     if (forecastData.targetProductId !== selectedProductId) return false;
-    if (String(forecastData.targetSupplierId) !== String(selectedSupplier)) return false;
+    if (String(forecastData.targetSupplierKey) !== String(selectedSupplier)) return false;
 
     const f = forecastData.forecast;
     const recQty = Number(f.recommended_quantity);
@@ -757,6 +863,16 @@ export default function MillerEncoderRequestOrders() {
         type: "error",
         title: "Selection Required",
         message: "Please select an eligible product variant and supplier.",
+      });
+      return;
+    }
+
+    if (isGrainriseFarmer && !selectedFarmProductId) {
+      setToast({
+        type: "error",
+        title: "Farmer Product Required",
+        message:
+          "Please select a matching active Farmer Inventory Product before submitting a request to a registered GRAINRISE Farmer.",
       });
       return;
     }
@@ -811,9 +927,19 @@ export default function MillerEncoderRequestOrders() {
     }
 
     try {
+      const keyStr = String(selectedSupplier || "");
+      const isFarm = keyStr.startsWith("farm:");
+      const farmProfileId = isFarm ? Number(keyStr.slice(5)) : null;
+      const contactSupplierId = !isFarm
+        ? Number(keyStr.startsWith("contact:") ? keyStr.slice(8) : keyStr)
+        : null;
+
       const res = await submitRequestOrder({
         productId: selectedProductId,
-        supplierId: selectedSupplier,
+        supplierId: contactSupplierId,
+        farmProfileId,
+        farmProductId: isFarm && selectedFarmProductId ? Number(selectedFarmProductId) : null,
+        supplierKey: keyStr,
         orderQuantity: orderNum,
         stockQuantity: Number(stockQty) || 0,
         targetArrivalDate: arrivalDate,
@@ -823,7 +949,9 @@ export default function MillerEncoderRequestOrders() {
         forecastData: {
           ...forecastData.forecast,
           product_id: selectedProductId,
-          supplier_id: selectedSupplier,
+          ...(farmProfileId != null
+            ? { farm_profile_id: farmProfileId }
+            : { supplier_id: contactSupplierId }),
           climate_snapshot: forecastData.forecast.climate_snapshot || forecastData.cds_climate,
           cds_climate: forecastData.cds_climate,
         },
@@ -839,6 +967,8 @@ export default function MillerEncoderRequestOrders() {
       // Reset form fields
       setSelectedVariant("");
       setSelectedSupplier("");
+      setSelectedFarmProductId("");
+      setFarmerProducts([]);
       setSelectedProductId(null);
       setSelectedProduct(null);
       setProductImage(null);
@@ -934,9 +1064,96 @@ export default function MillerEncoderRequestOrders() {
                   />
                 </div>
 
+                {/* Registered GRAINRISE Farmer Inventory Product Dropdown */}
+                {isGrainriseFarmer && (
+                  <div className="space-y-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3.5">
+                    <Dropdown
+                      label="Farmer Inventory Product *"
+                      placeholder={
+                        farmerProductsLoading
+                          ? "Loading Farmer Inventory products..."
+                          : farmerProductDropdownOptions.length === 0
+                          ? "No active Farmer Inventory products available"
+                          : "Select Farmer Inventory Product"
+                      }
+                      options={farmerProductDropdownOptions}
+                      value={selectedFarmProductId}
+                      onChange={(val) => setSelectedFarmProductId(String(val))}
+                      disabled={farmerProductsLoading || farmerProductDropdownOptions.length === 0}
+                    />
+
+                    {farmerProductsError && (
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-rose-600">
+                        <AlertCircle size={13} className="shrink-0" />
+                        <span>{farmerProductsError}</span>
+                      </div>
+                    )}
+
+                    {!farmerProductsLoading && !farmerProductsError && farmerProducts.length === 0 && (
+                      <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                        <AlertCircle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+                        <span>
+                          This registered Farmer has no active, available products in Farmer Inventory. Request submission is disabled until an active product is available.
+                        </span>
+                      </div>
+                    )}
+
+                    {!farmerProductsLoading &&
+                      !farmerProductsError &&
+                      farmerProducts.length > 0 &&
+                      !selectedFarmProductId && (
+                        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                          <AlertCircle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+                          <span>
+                            No single exact variety match was found automatically. Please manually select the matching Farmer Inventory Product before submitting.
+                          </span>
+                        </div>
+                      )}
+
+                    {selectedFarmerProduct && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-emerald-800">
+                        <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
+                        <span>
+                          Selected:{" "}
+                          <strong className="font-bold">
+                            {selectedFarmerProduct.rice_variety}
+                            {selectedFarmerProduct.product_type
+                              ? ` — ${selectedFarmerProduct.product_type}`
+                              : ""}
+                          </strong>
+                        </span>
+                        <span className="text-emerald-300 select-none">·</span>
+                        <span>
+                          Farmer Available Stock:{" "}
+                          <strong className="font-bold">
+                            {Number(selectedFarmerProduct.stock_quantity_kg || 0).toLocaleString()} kg
+                          </strong>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Compact Horizontal Metadata Row */}
                 {selectedProduct && (
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-slate-600 pt-1">
+                    {/* 0. Supplier Source Badge */}
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        selectedProduct.supplier_source === "grainrise" ||
+                        selectedProduct.farm_profile_id != null
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      {selectedProduct.supplier_source === "grainrise" ||
+                      selectedProduct.farm_profile_id != null
+                        ? "GRAINRISE Farmer"
+                        : "Non-GRAINRISE"}
+                    </span>
+
+                    <span className="text-slate-300 select-none">·</span>
+
                     {/* 1. Current Stock */}
                     <span className="font-bold text-slate-900">
                       {Number(selectedProduct.stock_quantity ?? 0).toLocaleString()} kg
@@ -1179,6 +1396,7 @@ export default function MillerEncoderRequestOrders() {
               forecastLoading ||
               !selectedProductId ||
               !selectedSupplier ||
+              (isGrainriseFarmer && (!selectedFarmProductId || farmerProductsLoading)) ||
               !orderQty ||
               Number(orderQty) <= 0 ||
               !arrivalDate ||

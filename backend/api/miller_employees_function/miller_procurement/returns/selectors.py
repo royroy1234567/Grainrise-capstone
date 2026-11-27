@@ -21,11 +21,27 @@ def _row_to_dict(cursor):
     return dict(zip(columns, row))
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE Farmers
+    and Non-GRAINRISE farmer_contacts.
     """
+    if farm_profile_id is not None:
+        farm_lot = str(farm_lot_name or "").strip()
+        if farm_lot:
+            return farm_lot
+        farmer = str(farmer_name or "").strip()
+        if farmer:
+            return farmer
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -155,7 +171,10 @@ def get_miller_returns(
             fc.farmer_contact_id,
             fc.contact_person,
             fc.supplier_farm,
-            fc.organization
+            fc.organization,
+            io.farm_profile_id,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM miller_returns mr
         INNER JOIN inbound_order io
             ON io.inbound_order_id = mr.inbound_order_id
@@ -163,6 +182,10 @@ def get_miller_returns(
             ON iph.receiving_id = mr.receiving_id
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE mr.supplier_profile_id = %s
     """
     params = [supplier_profile_id]
@@ -228,7 +251,12 @@ def get_miller_returns(
     results = []
     for r in rows:
         supplier_name = _compute_supplier_display_name(
-            r["organization"], r["supplier_farm"], r["contact_person"]
+            r["organization"],
+            r["supplier_farm"],
+            r["contact_person"],
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=r.get("farm_profile_id"),
         )
         status_val = str(r["status"] or "pending").strip().lower()
         results.append({
@@ -291,7 +319,10 @@ def get_return_detail(supplier_profile_id, return_id):
             fc.farmer_contact_id,
             fc.contact_person,
             fc.supplier_farm,
-            fc.organization
+            fc.organization,
+            io.farm_profile_id,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM miller_returns mr
         INNER JOIN inbound_order io
             ON io.inbound_order_id = mr.inbound_order_id
@@ -299,6 +330,10 @@ def get_return_detail(supplier_profile_id, return_id):
             ON iph.receiving_id = mr.receiving_id
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE mr.supplier_profile_id = %s
           AND mr.return_id = %s
         LIMIT 1
@@ -312,7 +347,12 @@ def get_return_detail(supplier_profile_id, return_id):
         return None
 
     supplier_name = _compute_supplier_display_name(
-        r["organization"], r["supplier_farm"], r["contact_person"]
+        r["organization"],
+        r["supplier_farm"],
+        r["contact_person"],
+        farm_lot_name=r.get("farm_lot_name"),
+        farmer_name=r.get("farmer_name"),
+        farm_profile_id=r.get("farm_profile_id"),
     )
     status_val = str(r["status"] or "pending").strip().lower()
 

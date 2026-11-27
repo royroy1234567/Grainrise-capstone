@@ -21,11 +21,27 @@ def _row_to_dict(cursor):
     return dict(zip(columns, row))
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE Farmers
+    and Non-GRAINRISE farmer_contacts.
     """
+    if farm_profile_id is not None:
+        farm_lot = str(farm_lot_name or "").strip()
+        if farm_lot:
+            return farm_lot
+        farmer = str(farmer_name or "").strip()
+        if farmer:
+            return farmer
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -180,12 +196,15 @@ def get_pending_goods_receipts(supplier_profile_id, search=None, sort_by=None):
                 LOWER(io.batch_no) LIKE %s
                 OR LOWER(iph.receiving_reference_no) LIKE %s
                 OR LOWER(io.product_name) LIKE %s
-                OR LOWER(fc.organization) LIKE %s
-                OR LOWER(fc.supplier_farm) LIKE %s
-                OR LOWER(fc.contact_person) LIKE %s
+                OR LOWER(COALESCE(fc.organization, '')) LIKE %s
+                OR LOWER(COALESCE(fc.supplier_farm, '')) LIKE %s
+                OR LOWER(COALESCE(fc.contact_person, '')) LIKE %s
+                OR LOWER(COALESCE(fp.farm_lot_name, '')) LIKE %s
+                OR LOWER(COALESCE(fu.first_name, '')) LIKE %s
+                OR LOWER(COALESCE(fu.last_name, '')) LIKE %s
             )"""
         )
-        params.extend([term, term, term, term, term, term])
+        params.extend([term] * 9)
 
     # Sort orders: default Oldest -> Newest
     sort_key = (sort_by or "oldest").strip().lower()
@@ -205,6 +224,7 @@ def get_pending_goods_receipts(supplier_profile_id, search=None, sort_by=None):
             iph.order_id,
             iph.supplier_profile_id,
             iph.farmer_contact_id,
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
             iph.receiving_reference_no,
             iph.total_received,
             iph.received_good,
@@ -221,14 +241,20 @@ def get_pending_goods_receipts(supplier_profile_id, search=None, sort_by=None):
             io.status AS order_procurement_status,
             fc.organization,
             fc.supplier_farm,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM inbound_purchase_history iph
         INNER JOIN inbound_order io
             ON io.inbound_order_id = iph.order_id
            AND io.supplier_profile_id = iph.supplier_profile_id
         LEFT JOIN farmer_contacts fc
-            ON fc.farmer_contact_id = iph.farmer_contact_id
+            ON fc.farmer_contact_id = COALESCE(iph.farmer_contact_id, io.farmer_contact_id)
            AND fc.supplier_profile_id = iph.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE {where_sql}
         {order_clause}
     """
@@ -239,10 +265,14 @@ def get_pending_goods_receipts(supplier_profile_id, search=None, sort_by=None):
 
     results = []
     for row in rows:
+        is_grainrise = row.get("farm_profile_id") is not None
         supplier_display = _compute_supplier_display_name(
             row.get("organization"),
             row.get("supplier_farm"),
             row.get("contact_person"),
+            farm_lot_name=row.get("farm_lot_name"),
+            farmer_name=row.get("farmer_name"),
+            farm_profile_id=row.get("farm_profile_id"),
         )
 
         total_received = float(row.get("total_received") or 0.0)
@@ -260,6 +290,9 @@ def get_pending_goods_receipts(supplier_profile_id, search=None, sort_by=None):
             "reference_no": row["receiving_reference_no"],
             "receiving_reference_no": row["receiving_reference_no"],
             "supplier": supplier_display,
+            "farm_profile_id": row.get("farm_profile_id"),
+            "farmer_contact_id": row.get("farmer_contact_id"),
+            "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
             "variant": row["product_name"] or "—",
             "total_received": total_received,
             "received_good": received_good,
@@ -295,6 +328,7 @@ def get_goods_receipt_detail(supplier_profile_id, receiving_id):
             iph.order_id,
             iph.supplier_profile_id,
             iph.farmer_contact_id,
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
             iph.receiving_reference_no,
             iph.total_received,
             iph.received_good,
@@ -316,6 +350,8 @@ def get_goods_receipt_detail(supplier_profile_id, receiving_id):
             fc.supplier_farm,
             fc.contact_person,
             fc.contact_number AS farmer_contact_number,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
             sp.business_name,
             sp.street_address,
             sp.barangay,
@@ -329,8 +365,12 @@ def get_goods_receipt_detail(supplier_profile_id, receiving_id):
             ON io.inbound_order_id = iph.order_id
            AND io.supplier_profile_id = iph.supplier_profile_id
         LEFT JOIN farmer_contacts fc
-            ON fc.farmer_contact_id = iph.farmer_contact_id
+            ON fc.farmer_contact_id = COALESCE(iph.farmer_contact_id, io.farmer_contact_id)
            AND fc.supplier_profile_id = iph.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         LEFT JOIN supplier_profiles sp
             ON sp.supplier_profile_id = iph.supplier_profile_id
         WHERE iph.supplier_profile_id = %s
@@ -345,10 +385,14 @@ def get_goods_receipt_detail(supplier_profile_id, receiving_id):
     if not row:
         return None
 
+    is_grainrise = row.get("farm_profile_id") is not None
     supplier_display = _compute_supplier_display_name(
         row.get("organization"),
         row.get("supplier_farm"),
         row.get("contact_person"),
+        farm_lot_name=row.get("farm_lot_name"),
+        farmer_name=row.get("farmer_name"),
+        farm_profile_id=row.get("farm_profile_id"),
     )
 
     total_received = float(row.get("total_received") or 0.0)
@@ -387,6 +431,9 @@ def get_goods_receipt_detail(supplier_profile_id, receiving_id):
         # Inbound Order Details
         "variant": row["product_name"] or "—",
         "supplier": supplier_display,
+        "farm_profile_id": row.get("farm_profile_id"),
+        "farmer_contact_id": row.get("farmer_contact_id"),
+        "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
         "original_order_quantity": format_readable_qty(ordered_quantity),
         "raw_ordered_quantity": ordered_quantity,
         "expected_arrival_date": format_readable_date(row.get("expected_arrival_date")),

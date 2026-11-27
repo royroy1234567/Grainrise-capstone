@@ -23,11 +23,27 @@ def normalize_product_name(name):
     return str(name or "").strip().lower()
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE Farmers
+    and Non-GRAINRISE farmer_contacts.
     """
+    if farm_profile_id is not None:
+        farm_lot = str(farm_lot_name or "").strip()
+        if farm_lot:
+            return farm_lot
+        farmer = str(farmer_name or "").strip()
+        if farmer:
+            return farmer
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -38,6 +54,20 @@ def _compute_supplier_display_name(organization, supplier_farm, contact_person):
     if contact:
         return contact
     return "Unknown Supplier"
+
+
+def _resolve_supplier_identity(farm_profile_id, farmer_contact_id):
+    """
+    Return a deterministic supplier tuple (kind, id), composite key, and source label
+    so registered GRAINRISE farmers and Non-GRAINRISE contacts never collide.
+    """
+    if farm_profile_id is not None:
+        fid = int(farm_profile_id)
+        return ("farm", fid), f"farm:{fid}", "grainrise"
+    if farmer_contact_id is not None:
+        cid = int(farmer_contact_id)
+        return ("contact", cid), f"contact:{cid}", "non_grainrise"
+    return ("unknown", None), "", "non_grainrise"
 
 
 def format_display_expiry_date(expiry_date):
@@ -200,19 +230,26 @@ def list_eligible_request_products(supplier_profile_id):
     """
     today = timezone.localdate()
 
-    # Step 1: Query pending non-received inbound orders
+    # Step 1: Query pending non-received inbound orders (both registered & external suppliers)
     sql_pending = """
         SELECT DISTINCT
             TRIM(LOWER(product_name)) AS norm_name,
-            farmer_contact_id
+            farmer_contact_id,
+            farm_profile_id
         FROM inbound_order
         WHERE supplier_profile_id = %s
-          AND TRIM(LOWER(status)) != 'received'
+          AND TRIM(LOWER(status)) NOT IN ('received', 'declined', 'farmer_declined')
     """
     with connection.cursor() as cursor:
         cursor.execute(sql_pending, [supplier_profile_id])
         pending_rows = cursor.fetchall()
-        blocked_pairs = set((row[0], row[1]) for row in pending_rows)
+        blocked_pairs = set()
+        for row in pending_rows:
+            norm_name = row[0]
+            contact_id = row[1]
+            fp_id = row[2]
+            ident, _, _ = _resolve_supplier_identity(fp_id, contact_id)
+            blocked_pairs.add((norm_name, ident[0], ident[1]))
 
     # Step 2: Query all active and archived stock for this branch
     sql_products = """
@@ -220,6 +257,7 @@ def list_eligible_request_products(supplier_profile_id):
             mp.product_id,
             mp.supplier_profile_id,
             mp.farmer_contact_id,
+            mp.farm_profile_id,
             mp.product_code,
             mp.product_name,
             mp.product_description,
@@ -233,11 +271,17 @@ def list_eligible_request_products(supplier_profile_id):
             mp.status,
             fc.supplier_farm,
             fc.organization,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM miller_products mp
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = mp.farmer_contact_id
            AND fc.supplier_profile_id = mp.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = mp.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE mp.supplier_profile_id = %s
           AND LOWER(mp.status) IN ('active', 'archived')
         ORDER BY mp.product_name ASC, mp.product_id ASC
@@ -246,10 +290,11 @@ def list_eligible_request_products(supplier_profile_id):
         cursor.execute(sql_products, [supplier_profile_id])
         rows = _rows_to_dicts(cursor)
 
-    # Step 3: Group rows by (normalized_product_name, farmer_contact_id)
+    # Step 3: Group rows by (normalized_product_name, supplier_kind, supplier_id)
     grouped = {}
     for r in rows:
-        pair_key = (normalize_product_name(r["product_name"]), r["farmer_contact_id"])
+        ident, _, _ = _resolve_supplier_identity(r.get("farm_profile_id"), r.get("farmer_contact_id"))
+        pair_key = (normalize_product_name(r["product_name"]), ident[0], ident[1])
         if pair_key not in grouped:
             grouped[pair_key] = []
         grouped[pair_key].append(r)
@@ -257,10 +302,10 @@ def list_eligible_request_products(supplier_profile_id):
     eligible_options = []
 
     for pair_key, group_rows in grouped.items():
-        norm_name, farmer_id = pair_key
+        norm_name, supplier_kind, supplier_ident_id = pair_key
 
         # Rule A: Check pending non-received inbound order exclusion
-        if (norm_name, farmer_id) in blocked_pairs:
+        if (norm_name, supplier_kind, supplier_ident_id) in blocked_pairs:
             continue
 
         # Rule B: Check if ANY row in this group is healthy -> exclude entire pair
@@ -296,10 +341,17 @@ def list_eligible_request_products(supplier_profile_id):
         exp_date_raw = winner.get("expiry_date")
         exp_date_display = format_display_expiry_date(exp_date_raw)
 
+        _, supplier_key, supplier_source = _resolve_supplier_identity(
+            winner.get("farm_profile_id"),
+            winner.get("farmer_contact_id"),
+        )
         supplier_display = _compute_supplier_display_name(
             winner.get("organization"),
             winner.get("supplier_farm"),
             winner.get("contact_person"),
+            farm_lot_name=winner.get("farm_lot_name"),
+            farmer_name=winner.get("farmer_name"),
+            farm_profile_id=winner.get("farm_profile_id"),
         )
 
         eligible_options.append({
@@ -307,6 +359,11 @@ def list_eligible_request_products(supplier_profile_id):
             "id": winner["product_id"],
             "supplier_profile_id": winner["supplier_profile_id"],
             "farmer_contact_id": winner["farmer_contact_id"],
+            "farm_profile_id": winner.get("farm_profile_id"),
+            "supplier_source": supplier_source,
+            "supplier_key": supplier_key,
+            "farmer_name": winner.get("farmer_name") or None,
+            "farm_lot_name": winner.get("farm_lot_name") or None,
             "product_name": winner["product_name"],
             "normalized_product_name": norm_name,
             "product_code": winner["product_code"],
@@ -331,31 +388,55 @@ def list_eligible_request_products(supplier_profile_id):
     return eligible_options
 
 
-def get_all_matching_product_ids_for_pair(supplier_profile_id, product_name, farmer_contact_id):
+def get_all_matching_product_ids_for_pair(
+    supplier_profile_id,
+    product_name,
+    farmer_contact_id=None,
+    farm_profile_id=None,
+):
     """
     Retrieve all historical product IDs belonging to the same Product Variant + Supplier pair.
     """
-    sql = """
+    params = [supplier_profile_id, normalize_product_name(product_name)]
+    if farm_profile_id is not None:
+        supplier_clause = "AND farm_profile_id = %s"
+        params.append(farm_profile_id)
+    elif farmer_contact_id is not None:
+        supplier_clause = "AND farmer_contact_id = %s"
+        params.append(farmer_contact_id)
+    else:
+        supplier_clause = "AND farmer_contact_id IS NULL AND farm_profile_id IS NULL"
+
+    sql = f"""
         SELECT product_id
         FROM miller_products
         WHERE supplier_profile_id = %s
           AND TRIM(LOWER(product_name)) = %s
-          AND farmer_contact_id = %s
+          {supplier_clause}
     """
     with connection.cursor() as cursor:
-        cursor.execute(sql, [supplier_profile_id, normalize_product_name(product_name), farmer_contact_id])
+        cursor.execute(sql, params)
         rows = cursor.fetchall()
         return [row[0] for row in rows]
 
 
-def get_product_for_request(supplier_profile_id, product_id, supplier_id=None):
+def get_product_for_request(
+    supplier_profile_id,
+    product_id,
+    supplier_id=None,
+    farm_profile_id=None,
+):
     """
     Retrieve and validate the specific product row for request order creation.
     Confirms product belongs to branch and is part of an eligible pair.
+    Supports both registered GRAINRISE Farmers (farm_profile_id) and Non-GRAINRISE contacts (supplier_id).
     """
     params = [product_id, supplier_profile_id]
     supplier_clause = ""
-    if supplier_id is not None:
+    if farm_profile_id is not None:
+        supplier_clause = " AND mp.farm_profile_id = %s"
+        params.append(farm_profile_id)
+    elif supplier_id is not None:
         supplier_clause = " AND mp.farmer_contact_id = %s"
         params.append(supplier_id)
 
@@ -364,6 +445,7 @@ def get_product_for_request(supplier_profile_id, product_id, supplier_id=None):
             mp.product_id,
             mp.supplier_profile_id,
             mp.farmer_contact_id,
+            mp.farm_profile_id,
             mp.product_code,
             mp.product_name,
             mp.product_description,
@@ -375,11 +457,17 @@ def get_product_for_request(supplier_profile_id, product_id, supplier_id=None):
             mp.status,
             fc.supplier_farm,
             fc.organization,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM miller_products mp
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = mp.farmer_contact_id
            AND fc.supplier_profile_id = mp.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = mp.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE mp.product_id = %s
           AND mp.supplier_profile_id = %s
           AND LOWER(mp.status) IN ('active', 'archived')
@@ -395,34 +483,45 @@ def get_product_for_request(supplier_profile_id, product_id, supplier_id=None):
 
     today = timezone.localdate()
     norm_name = normalize_product_name(row["product_name"])
-    farmer_id = row["farmer_contact_id"]
+    row_farm_profile_id = row.get("farm_profile_id")
+    row_farmer_contact_id = row.get("farmer_contact_id")
+
+    if row_farm_profile_id is not None:
+        pair_where = "farm_profile_id = %s"
+        pair_params = [supplier_profile_id, norm_name, row_farm_profile_id]
+    elif row_farmer_contact_id is not None:
+        pair_where = "farmer_contact_id = %s"
+        pair_params = [supplier_profile_id, norm_name, row_farmer_contact_id]
+    else:
+        pair_where = "farmer_contact_id IS NULL AND farm_profile_id IS NULL"
+        pair_params = [supplier_profile_id, norm_name]
 
     # Check pending non-received inbound orders
-    sql_pending = """
+    sql_pending = f"""
         SELECT 1
         FROM inbound_order
         WHERE supplier_profile_id = %s
           AND TRIM(LOWER(product_name)) = %s
-          AND farmer_contact_id = %s
-          AND TRIM(LOWER(status)) != 'received'
+          AND {pair_where}
+          AND TRIM(LOWER(status)) NOT IN ('received', 'declined', 'farmer_declined')
         LIMIT 1
     """
     with connection.cursor() as cursor:
-        cursor.execute(sql_pending, [supplier_profile_id, norm_name, farmer_id])
+        cursor.execute(sql_pending, pair_params)
         if cursor.fetchone():
             return None  # Blocked by non-received inbound order
 
     # Check if ANY row for this pair is healthy
-    sql_check_healthy = """
+    sql_check_healthy = f"""
         SELECT product_id, stock_quantity, expiry_date
         FROM miller_products
         WHERE supplier_profile_id = %s
           AND TRIM(LOWER(product_name)) = %s
-          AND farmer_contact_id = %s
+          AND {pair_where}
           AND LOWER(status) IN ('active', 'archived')
     """
     with connection.cursor() as cursor:
-        cursor.execute(sql_check_healthy, [supplier_profile_id, norm_name, farmer_id])
+        cursor.execute(sql_check_healthy, pair_params)
         pair_rows = _rows_to_dicts(cursor)
         for pr in pair_rows:
             if is_row_healthy(pr["stock_quantity"], pr["expiry_date"], today=today):
@@ -430,6 +529,7 @@ def get_product_for_request(supplier_profile_id, product_id, supplier_id=None):
 
     all_matching_ids = [pr["product_id"] for pr in pair_rows]
     cond_info = evaluate_product_row_condition(row["stock_quantity"], row["expiry_date"], today=today)
+    _, supplier_key, supplier_source = _resolve_supplier_identity(row_farm_profile_id, row_farmer_contact_id)
 
     row["id"] = row["product_id"]
     row["stock_quantity"] = float(row.get("stock_quantity") or 0.0)
@@ -439,10 +539,15 @@ def get_product_for_request(supplier_profile_id, product_id, supplier_id=None):
     row["expiry_status"] = cond_info["expiry_status"]
     row["stock_condition"] = cond_info["primary_reason"]
     row["eligibility_reason"] = cond_info["primary_reason"]
+    row["supplier_source"] = supplier_source
+    row["supplier_key"] = supplier_key
     row["supplier_display_name"] = _compute_supplier_display_name(
         row.get("organization"),
         row.get("supplier_farm"),
         row.get("contact_person"),
+        farm_lot_name=row.get("farm_lot_name"),
+        farmer_name=row.get("farmer_name"),
+        farm_profile_id=row_farm_profile_id,
     )
     row["all_matching_product_ids"] = all_matching_ids
     row["is_eligible"] = True
@@ -594,3 +699,96 @@ def get_current_month_sales(supplier_profile_id, product_ids):
     return {
         "total_actual_sales": round(total_actual, 2),
     }
+
+
+def list_active_farmer_inventory_products(farm_profile_id):
+    """
+    Retrieve real active, available products from existing_grainrise_farmer_products
+    strictly scoped to the given registered GRAINRISE farm_profile_id.
+    Excludes inactive/archived products, zero-stock products, and products from other farms.
+    """
+    if not farm_profile_id:
+        return []
+
+    sql = """
+        SELECT
+            egfp.farm_product_id,
+            egfp.farm_profile_id,
+            egfp.product_code,
+            egfp.product_type,
+            egfp.rice_variety,
+            egfp.product_grade,
+            egfp.stock_quantity_kg,
+            egfp.selling_price_per_kg,
+            egfp.product_status
+        FROM existing_grainrise_farmer_products egfp
+        INNER JOIN farm_profile fp
+            ON fp.farm_profile_id = egfp.farm_profile_id
+        INNER JOIN users u
+            ON u.user_id = fp.user_id
+        WHERE egfp.farm_profile_id = %s
+          AND LOWER(TRIM(u.user_role)) = 'farmer'
+          AND LOWER(TRIM(u.status)) = 'active'
+          AND LOWER(TRIM(egfp.product_status)) = 'active'
+          AND egfp.stock_quantity_kg > 0
+        ORDER BY egfp.rice_variety ASC, egfp.product_type ASC, egfp.farm_product_id ASC
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(sql, [farm_profile_id])
+        rows = _rows_to_dicts(cursor)
+
+    results = []
+    for r in rows:
+        variety = str(r.get("rice_variety") or "").strip()
+        p_type = str(r.get("product_type") or "").strip()
+        display_name = f"{variety} - {p_type}".strip(" -") if (variety or p_type) else f"Product #{r['farm_product_id']}"
+        results.append({
+            "farm_product_id": r["farm_product_id"],
+            "farm_profile_id": r["farm_profile_id"],
+            "product_code": r.get("product_code") or "",
+            "rice_variety": variety,
+            "product_type": p_type,
+            "product_grade": r.get("product_grade") or "",
+            "display_name": display_name,
+            "stock_quantity_kg": float(r.get("stock_quantity_kg") or 0.0),
+            "selling_price_per_kg": (
+                float(r["selling_price_per_kg"])
+                if r.get("selling_price_per_kg") is not None
+                else None
+            ),
+            "product_status": str(r.get("product_status") or "").strip().lower(),
+        })
+    return results
+
+
+def get_farmer_inventory_product_for_validation(farm_product_id):
+    """
+    Fetch a specific existing_grainrise_farmer_products record with its owning farm
+    and Farmer account status for strict server-side validation.
+    """
+    if not farm_product_id:
+        return None
+
+    sql = """
+        SELECT
+            egfp.farm_product_id,
+            egfp.farm_profile_id,
+            egfp.product_code,
+            egfp.product_type,
+            egfp.rice_variety,
+            egfp.product_grade,
+            egfp.stock_quantity_kg,
+            egfp.product_status,
+            u.user_role AS farmer_user_role,
+            u.status AS farmer_user_status
+        FROM existing_grainrise_farmer_products egfp
+        INNER JOIN farm_profile fp
+            ON fp.farm_profile_id = egfp.farm_profile_id
+        INNER JOIN users u
+            ON u.user_id = fp.user_id
+        WHERE egfp.farm_product_id = %s
+        LIMIT 1
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(sql, [farm_product_id])
+        return _row_to_dict(cursor)

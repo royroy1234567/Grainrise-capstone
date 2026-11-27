@@ -505,16 +505,9 @@ def receive_inbound_order(
     if good_dec < Decimal("0.00"):
         raise ReceivingValidationError("Calculated accepted good quantity cannot be negative.")
 
-    # Price per kg
-    price_dec = _parse_decimal(
-        price_per_kg,
-        field_name="Price per kilogram",
-        required=True,
-        strictly_positive=True,
-    )
-
-    # Total Payables = good_dec * price_dec (rejected goods excluded)
-    total_payables = (good_dec * price_dec).quantize(Decimal("0.01"))
+    # Note: Price per kg is validated inside the transaction after locking the order
+    # so registered GRAINRISE Farmers strictly use inbound_order.farmer_selling_price_per_kg
+    # while Non-GRAINRISE Farmers strictly validate the manually submitted price_per_kg.
 
     # Farmer Rating
     try:
@@ -583,12 +576,20 @@ def receive_inbound_order(
                         sp.business_name,
                         fc.contact_person,
                         fc.supplier_farm,
-                        fc.organization
+                        fc.organization,
+                        io.farm_profile_id,
+                        fp.farm_lot_name,
+                        CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
+                        io.farmer_selling_price_per_kg
                     FROM inbound_order io
                     INNER JOIN supplier_profiles sp
                         ON sp.supplier_profile_id = io.supplier_profile_id
                     LEFT JOIN farmer_contacts fc
                         ON fc.farmer_contact_id = io.farmer_contact_id
+                    LEFT JOIN farm_profile fp
+                        ON fp.farm_profile_id = io.farm_profile_id
+                    LEFT JOIN users fu
+                        ON fu.user_id = fp.user_id
                     WHERE io.inbound_order_id = %s
                       AND io.supplier_profile_id = %s
                     FOR UPDATE
@@ -601,19 +602,72 @@ def receive_inbound_order(
                     raise OrderNotFoundError("Inbound order not found or does not belong to your business.")
 
                 db_status = str(order_row[8] or "").strip().lower()
-                if db_status not in ("ordered", "partially_received", "partially received"):
+                farm_profile_id = order_row[14]
+                # Enforce mutually exclusive supplier identifiers
+                farmer_contact_id = None if farm_profile_id is not None else order_row[2]
+
+                # Source-specific receiving eligibility rules:
+                # - Registered GRAINRISE Farmer (farm_profile_id IS NOT NULL): requires farmer_confirmed or partially_received
+                # - Non-GRAINRISE Farmer (farmer_contact_id IS NOT NULL AND farm_profile_id IS NULL): ordered or partially_received
+                if farm_profile_id is not None:
+                    if db_status == "ordered":
+                        raise InvalidOrderStateError(
+                            f"Order #{inbound_order_id} is awaiting registered Farmer confirmation and cannot be received yet."
+                        )
+                    if db_status == "farmer_declined":
+                        raise InvalidOrderStateError(
+                            f"Order #{inbound_order_id} was declined by the registered Farmer and is not eligible for receiving."
+                        )
+                    if db_status not in ("farmer_confirmed", "partially_received", "partially received"):
+                        raise InvalidOrderStateError(
+                            f"Order #{inbound_order_id} has status '{order_row[8]}' and is not eligible for receiving."
+                        )
+                elif farmer_contact_id is not None:
+                    if db_status not in ("ordered", "partially_received", "partially received"):
+                        raise InvalidOrderStateError(
+                            f"Order #{inbound_order_id} has status '{order_row[8]}' and is not eligible for receiving."
+                        )
+                else:
                     raise InvalidOrderStateError(
-                        f"Order #{inbound_order_id} has status '{order_row[8]}' and is not eligible for receiving."
+                        f"Order #{inbound_order_id} does not have a valid supplier reference and cannot be received."
                     )
 
                 batch_no = order_row[3]
                 product_name = order_row[4]
                 product_desc = order_row[5]
                 ordered_quantity = Decimal(str(order_row[6] or 0))
-                farmer_contact_id = order_row[2]
                 order_created_at = order_row[9]
                 business_name = order_row[10]
-                contact_person = order_row[11] or order_row[12] or order_row[13] or "Supplier"
+                if farm_profile_id is not None:
+                    contact_person = order_row[16] or order_row[15] or "Farmer"
+                    # Authoritative Farmer-confirmed selling price per kg (cannot be overridden by client)
+                    db_confirmed_price = order_row[17]
+                    if db_confirmed_price is None or str(db_confirmed_price).strip() == "":
+                        raise ReceivingValidationError(
+                            "This registered GRAINRISE Farmer order does not have a confirmed selling price per kilogram and cannot be received."
+                        )
+                    try:
+                        price_dec = Decimal(str(db_confirmed_price)).quantize(Decimal("0.01"))
+                    except (InvalidOperation, TypeError, ValueError):
+                        raise ReceivingValidationError(
+                            "The Farmer-confirmed selling price per kilogram on this order is invalid."
+                        )
+                    if price_dec <= Decimal("0.00"):
+                        raise ReceivingValidationError(
+                            "The Farmer-confirmed selling price per kilogram on this order must be greater than zero."
+                        )
+                else:
+                    contact_person = order_row[11] or order_row[12] or order_row[13] or "Supplier"
+                    # Non-GRAINRISE Farmers: preserve manual price_per_kg validation
+                    price_dec = _parse_decimal(
+                        price_per_kg,
+                        field_name="Price per kilogram",
+                        required=True,
+                        strictly_positive=True,
+                    )
+
+                # Total Payables = good_dec * price_dec (rejected goods excluded)
+                total_payables = (good_dec * price_dec).quantize(Decimal("0.01"))
 
                 # 2B. Recompute remaining receivable quantity from current database records
                 cursor.execute(
@@ -668,13 +722,14 @@ def receive_inbound_order(
                     )
                     saved_files.append(returns_proof_path)
 
-                # 2E. Insert inbound_purchase_history
+                # 2E. Insert inbound_purchase_history (mutually exclusive farmer_contact_id vs farm_profile_id)
                 cursor.execute(
                     """
                     INSERT INTO inbound_purchase_history (
                         order_id,
                         supplier_profile_id,
                         farmer_contact_id,
+                        farm_profile_id,
                         receiving_reference_no,
                         total_received,
                         received_good,
@@ -687,13 +742,14 @@ def receive_inbound_order(
                         received_at,
                         receiving_proof_photo
                     ) VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                     )
                     """,
                     [
                         inbound_order_id,
                         supplier_profile_id,
                         farmer_contact_id,
+                        farm_profile_id,
                         receiving_ref,
                         total_rec_dec,
                         good_dec,
@@ -738,6 +794,7 @@ def receive_inbound_order(
                         INSERT INTO miller_products (
                             supplier_profile_id,
                             farmer_contact_id,
+                            farm_profile_id,
                             inbound_purchase_history_id,
                             product_code,
                             product_name,
@@ -752,12 +809,13 @@ def receive_inbound_order(
                             archive_reason,
                             status
                         ) VALUES (
-                            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                         )
                         """,
                         [
                             supplier_profile_id,
                             farmer_contact_id,
+                            farm_profile_id,
                             receiving_id,
                             generated_prod_code,
                             product_name,
@@ -823,20 +881,22 @@ def receive_inbound_order(
                     )
                     created_return_id = cursor.lastrowid
 
-                # 2H. Insert farmer_performance rating linked to receiving_id
+                # 2H. Insert farmer_performance rating linked to receiving_id (mutually exclusive FKs)
                 cursor.execute(
                     """
                     INSERT INTO farmer_performance (
                         farmer_contact_id,
+                        farm_profile_id,
                         farmer_rating,
                         rated_by_employee_id,
                         receiving_id
                     ) VALUES (
-                        %s, %s, %s, %s
+                        %s, %s, %s, %s, %s
                     )
                     """,
                     [
                         farmer_contact_id,
+                        farm_profile_id,
                         rating_int,
                         supplier_employee_id,
                         receiving_id,

@@ -14,7 +14,7 @@ import adminBackgroundImage from "../assets/adminloginBG.png";
 import userBackgroundImage from "../assets/UserloginBG.png";
 
 import useApi from "../Components/hooks/useApi";
-import useAuth, { isEmployeeAccount, hasRequiredEmployeeFields } from "../Components/hooks/useAuth";
+import useAuth, { isEmployeeAccount, hasRequiredEmployeeFields, getStoredSession } from "../Components/hooks/useAuth";
 
 const features = [
   "Real-time Inventory Monitoring",
@@ -205,6 +205,14 @@ const UserLogin = () => {
       return;
     }
 
+    // Check if an authenticated session already exists in this browser profile
+    const { token: currentToken, user: currentUser } = getStoredSession();
+    if (currentToken && currentUser) {
+      const destination = resolvePostLoginDashboard(currentUser);
+      navigate(destination || "/farmer/dashboard", { replace: true });
+      return;
+    }
+
     if (!email.trim()) {
       setLoginError(text.emailRequired);
       return;
@@ -230,6 +238,18 @@ const UserLogin = () => {
         throwOnError: true,
       });
 
+      // Prevent concurrent session replacement from another account
+      const { token: concurrentToken, user: concurrentUser } = getStoredSession();
+      if (concurrentToken && concurrentUser) {
+        const currentUserId = String(concurrentUser.id || concurrentUser.user_id || "");
+        const newUserId = String(response.user?.id || response.user?.user_id || "");
+        if (currentUserId && newUserId && currentUserId !== newUserId) {
+          const destination = resolvePostLoginDashboard(concurrentUser);
+          navigate(destination || "/farmer/dashboard", { replace: true });
+          return;
+        }
+      }
+
       login(
         response.access_token,
         response.user
@@ -247,18 +267,18 @@ const UserLogin = () => {
             return;
           }
 
-          navigate(destination);
+          navigate(destination, { replace: true });
           return;
         }
 
-        navigate("/complete-profile");
+        navigate("/complete-profile", { replace: true });
         return;
       }
 
       // Main accounts (users): STRICTLY PRESERVE existing required-field validation,
       // mandatory password change, and Complete Profile redirects.
       if (response.user?.must_change_password || response.user?.profile_incomplete) {
-        navigate("/complete-profile");
+        navigate("/complete-profile", { replace: true });
         return;
       }
 
@@ -269,7 +289,7 @@ const UserLogin = () => {
         return;
       }
 
-      navigate(destination);
+      navigate(destination, { replace: true });
 
     } catch (error) {
       setLoginError(

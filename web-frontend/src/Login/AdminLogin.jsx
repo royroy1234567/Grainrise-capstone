@@ -11,7 +11,7 @@ import Logo from "../assets/Logo.png";
 import backgroundImage from "../assets/adminloginBG.png";
 
 import useApi from "../Components/hooks/useApi";
-import useAuth from "../Components/hooks/useAuth";
+import useAuth, { getStoredSession } from "../Components/hooks/useAuth";
 
 const AdminLogin = () => {
   const [email, setEmail] = useState("");
@@ -32,6 +32,13 @@ const AdminLogin = () => {
     e.preventDefault();
 
     if (isLoggingIn) {
+      return;
+    }
+
+    // Check if an authenticated admin session already exists
+    const { token: currentToken, user: currentUser } = getStoredSession();
+    if (currentToken && currentUser && currentUser.role === "admin") {
+      navigate("/admin/retailers", { replace: true });
       return;
     }
 
@@ -58,9 +65,20 @@ const AdminLogin = () => {
         throwOnError: true,
       });
 
+      // Prevent concurrent replacement from another account
+      const { token: concurrentToken, user: concurrentUser } = getStoredSession();
+      if (concurrentToken && concurrentUser) {
+        const currentUserId = String(concurrentUser.id || concurrentUser.user_id || "");
+        const newUserId = String(response.user?.id || response.user?.user_id || "");
+        if (currentUserId && newUserId && currentUserId !== newUserId) {
+          navigate("/admin/retailers", { replace: true });
+          return;
+        }
+      }
+
       login(response.access_token, response.user);
 
-      navigate("/admin/retailers");
+      navigate("/admin/retailers", { replace: true });
     } catch (error) {
       setLoginError(
         error?.message ||

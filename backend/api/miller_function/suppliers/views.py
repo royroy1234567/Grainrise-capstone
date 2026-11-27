@@ -7,6 +7,9 @@ from rest_framework.response import Response
 
 from ..miller_auth import miller_manager_required
 from .selectors import (
+    get_grainrise_farmer_detail,
+    get_grainrise_farmer_receiving_detail,
+    list_grainrise_farmers,
     get_miller_supplier_by_id,
     list_miller_suppliers,
     list_supplier_active_orders,
@@ -339,3 +342,94 @@ def supplier_purchase_history_view(request, supplier_id):
         if settings.DEBUG:
             payload["debug"] = f"{exc.__class__.__name__}: {exc}"
         return Response(payload, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+
+# ==============================================================================
+# REGISTERED (GRAINRISE) FARMERS — READ-ONLY ENDPOINTS
+# ==============================================================================
+
+def _resolve_miller_or_401(request):
+    miller_user_id = getattr(request, "grainrise_miller_id", None)
+    if miller_user_id is None:
+        return None, Response(
+            {
+                "success": False,
+                "message": "Authenticated Miller account was not resolved.",
+            },
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    return miller_user_id, None
+
+
+def _server_error(message, exc):
+    payload = {"success": False, "message": message}
+    if settings.DEBUG:
+        payload["debug"] = f"{exc.__class__.__name__}: {exc}"
+    return Response(payload, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(["GET"])
+@miller_manager_required
+def grainrise_farmers_list_view(request):
+    """
+    GET /api/miller/suppliers/grainrise/
+    List active registered GRAINRISE farms (farm_profile + active Farmer account).
+    Ratings and last receiving are limited to the authenticated Miller's branches.
+    """
+    miller_user_id, error = _resolve_miller_or_401(request)
+    if error:
+        return error
+    try:
+        farmers = list_grainrise_farmers(miller_user_id)
+        return Response({"success": True, "data": farmers}, status=status.HTTP_200_OK)
+    except Exception as exc:
+        logger.exception("Error listing registered farmers: %s", exc)
+        return _server_error("Failed to load registered farmers.", exc)
+
+
+@api_view(["GET"])
+@miller_manager_required
+def grainrise_farmer_detail_view(request, farm_profile_id):
+    """
+    GET /api/miller/suppliers/grainrise/<farm_profile_id>/
+    Farm + Farmer profile, Active Purchases, and Purchase History for the
+    authenticated Miller's branches only.
+    """
+    miller_user_id, error = _resolve_miller_or_401(request)
+    if error:
+        return error
+    try:
+        detail = get_grainrise_farmer_detail(miller_user_id, farm_profile_id)
+        if not detail:
+            return Response(
+                {"success": False, "message": "Registered farmer was not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response({"success": True, "data": detail}, status=status.HTTP_200_OK)
+    except Exception as exc:
+        logger.exception("Error retrieving registered farmer detail: %s", exc)
+        return _server_error("Failed to load registered farmer details.", exc)
+
+
+@api_view(["GET"])
+@miller_manager_required
+def grainrise_farmer_receiving_detail_view(request, receiving_id):
+    """
+    GET /api/miller/suppliers/grainrise/receiving-history/<receiving_id>/
+    Receiving detail for a registered-farmer purchase (ownership scoped).
+    """
+    miller_user_id, error = _resolve_miller_or_401(request)
+    if error:
+        return error
+    try:
+        detail = get_grainrise_farmer_receiving_detail(miller_user_id, receiving_id)
+        if not detail:
+            return Response(
+                {"success": False, "message": "Receiving record was not found or access denied."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response({"success": True, "data": detail}, status=status.HTTP_200_OK)
+    except Exception as exc:
+        logger.exception("Error retrieving registered farmer receiving detail: %s", exc)
+        return _server_error("Failed to load receiving details.", exc)

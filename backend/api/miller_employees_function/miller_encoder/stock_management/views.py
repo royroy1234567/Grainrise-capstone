@@ -99,6 +99,7 @@ def _create_product(request, supplier_profile_id):
             product_image = data.get("product_image")
 
         farmer_contact_id = data.get("farmer_contact_id")
+        farm_profile_id = data.get("farm_profile_id")
         product_name = data.get("product_name")
         stock_quantity = data.get("stock_quantity")
         product_description = data.get("product_description")
@@ -111,6 +112,7 @@ def _create_product(request, supplier_profile_id):
         created = create_manual_product(
             supplier_profile_id=supplier_profile_id,
             farmer_contact_id=farmer_contact_id,
+            farm_profile_id=farm_profile_id,
             product_name=product_name,
             stock_quantity=stock_quantity,
             product_description=product_description,

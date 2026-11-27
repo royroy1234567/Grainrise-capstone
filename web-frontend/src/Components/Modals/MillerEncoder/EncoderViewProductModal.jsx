@@ -169,10 +169,17 @@ export default function EncoderViewProductModal({
     if (product && isOpen) {
       const rawImagePath =
         product.product_image || product.productImage || product.image || "";
+      const resolvedSupplierKey =
+        product.supplier_key ||
+        (product.farm_profile_id != null
+          ? `farm:${product.farm_profile_id}`
+          : product.farmer_contact_id != null || product.farmerContactId != null
+          ? `contact:${product.farmer_contact_id ?? product.farmerContactId}`
+          : "");
       const data = {
         variant: product.product_name || product.variant || "",
         productCode: product.product_code || product.productCode || "",
-        supplierId: product.farmer_contact_id || product.farmerContactId || "",
+        supplierId: resolvedSupplierKey,
         image: null,
         imageName: rawImagePath,
         imagePath: rawImagePath,
@@ -315,10 +322,26 @@ export default function EncoderViewProductModal({
       ? formData.descriptionHtml.trim()
       : null;
 
+    // Parse mutually exclusive supplier selection ("farm:<id>" vs "contact:<id>")
+    const rawSupplier = String(formData.supplierId || "").trim();
+    let farmProfileId = null;
+    let farmerContactId = null;
+    if (rawSupplier.startsWith("farm:")) {
+      farmProfileId = Number(rawSupplier.slice(5));
+    } else if (rawSupplier.startsWith("contact:")) {
+      farmerContactId = Number(rawSupplier.slice(8));
+    } else if (rawSupplier) {
+      farmerContactId = Number(rawSupplier);
+    }
+
     if (formData.image instanceof File) {
       const fd = new FormData();
       fd.append("product_name", formData.variant.trim());
-      if (formData.supplierId) fd.append("farmer_contact_id", formData.supplierId);
+      if (farmProfileId != null) {
+        fd.append("farm_profile_id", String(farmProfileId));
+      } else if (farmerContactId != null) {
+        fd.append("farmer_contact_id", String(farmerContactId));
+      }
       fd.append("stock_quantity", formData.stockQuantity);
       if (formData.unitCost !== "") fd.append("unit_cost", formData.unitCost);
       if (formData.shelfLocation.trim()) fd.append("shelf_location", formData.shelfLocation.trim());
@@ -340,8 +363,10 @@ export default function EncoderViewProductModal({
         product_description: desc,
       };
 
-      if (formData.supplierId) {
-        jsonPayload.farmer_contact_id = Number(formData.supplierId);
+      if (farmProfileId != null) {
+        jsonPayload.farm_profile_id = farmProfileId;
+      } else if (farmerContactId != null) {
+        jsonPayload.farmer_contact_id = farmerContactId;
       }
 
       onSave?.(productId, jsonPayload, () => {
@@ -350,18 +375,40 @@ export default function EncoderViewProductModal({
     }
   };
 
-  const supplierOptions = suppliers.map((s) => ({
-    label: s.supplier_display_name || s.contact_person || `Supplier #${s.farmer_contact_id}`,
-    value: s.farmer_contact_id,
-  }));
+  const supplierOptions = suppliers.map((s) => {
+    const key =
+      s.supplier_key ||
+      (s.farm_profile_id != null
+        ? `farm:${s.farm_profile_id}`
+        : `contact:${s.farmer_contact_id}`);
+    const baseName =
+      s.supplier_display_name ||
+      s.farm_lot_name ||
+      s.contact_person ||
+      `Supplier #${s.farm_profile_id ?? s.farmer_contact_id}`;
+    const sourceTag =
+      s.supplier_source === "grainrise" || s.farm_profile_id != null
+        ? "GRAINRISE Farmer"
+        : "Non-GRAINRISE";
+    return {
+      label: `${baseName} (${sourceTag})`,
+      value: key,
+    };
+  });
 
   // Resolve current supplier label in View Mode
+  const matchedSupplierOption = supplierOptions.find(
+    (opt) => opt.value === formData.supplierId
+  );
   const currentSupplierLabel =
-    suppliers.find((s) => s.farmer_contact_id === formData.supplierId)
-      ?.supplier_display_name ||
-    product?.supplier_display_name ||
-    product?.supplier ||
-    "Not specified";
+    matchedSupplierOption?.label ||
+    (product?.supplier_display_name
+      ? `${product.supplier_display_name} (${
+          product.supplier_source === "grainrise" || product.farm_profile_id != null
+            ? "GRAINRISE Farmer"
+            : "Non-GRAINRISE"
+        })`
+      : product?.supplier || "Not specified");
 
   const activeImageUrl =
     previewUrl || resolveProductImageUrl(formData.imagePath || initialData.imagePath);

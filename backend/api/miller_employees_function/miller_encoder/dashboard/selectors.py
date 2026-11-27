@@ -20,11 +20,21 @@ def _row_to_dict(cursor):
     return dict(zip(columns, row))
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(organization, supplier_farm, contact_person, farm_lot_name=None, farmer_name=None, farm_profile_id=None):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE farmers
+    (farm_profile_id -> farm_lot_name -> farmer_name) and external farmer_contacts
+    (organization -> supplier_farm -> contact_person).
     """
+    if farm_profile_id is not None:
+        lot = str(farm_lot_name or "").strip()
+        if lot:
+            return lot
+        fn = str(farmer_name or "").strip()
+        if fn:
+            return fn
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -227,7 +237,7 @@ def get_low_stock_distribution(supplier_profile_id):
 def get_recent_inventory_activity(supplier_profile_id, limit=5):
     """
     Recent inventory/procurement activity for the authenticated supplier_profile_id.
-    Joined with farmer_contacts.
+    Supports both registered GRAINRISE farmers (farm_profile) and external farmer_contacts.
     """
     sql = """
         SELECT
@@ -238,13 +248,21 @@ def get_recent_inventory_activity(supplier_profile_id, limit=5):
             io.status,
             io.created_at,
             io.updated_at,
+            io.farm_profile_id,
+            io.farmer_contact_id,
             fc.organization,
             fc.supplier_farm,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', fu.first_name, NULLIF(fu.middle_initial, ''), fu.last_name, NULLIF(fu.suffix, '')) AS farmer_name
         FROM inbound_order io
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
            AND fc.supplier_profile_id = io.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE io.supplier_profile_id = %s
         ORDER BY io.created_at DESC
         LIMIT %s
@@ -259,7 +277,11 @@ def get_recent_inventory_activity(supplier_profile_id, limit=5):
             r.get("organization"),
             r.get("supplier_farm"),
             r.get("contact_person"),
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=r.get("farm_profile_id"),
         )
+        supplier_source = "grainrise" if r.get("farm_profile_id") is not None else "non_grainrise"
         status_key = str(r.get("status") or "").strip().lower()
 
         if status_key == "received":
@@ -268,17 +290,17 @@ def get_recent_inventory_activity(supplier_profile_id, limit=5):
         elif status_key == "requested":
             title = "Order Requested"
             color = "#E0AC1C"
-        elif status_key == "approved":
-            title = "Order Approved"
+        elif status_key in ("approved", "farmer_confirmed"):
+            title = "Farmer Confirmed" if status_key == "farmer_confirmed" else "Order Approved"
             color = "#0B7A2A"
         elif status_key in ("in transit", "transit"):
             title = "Order In Transit"
             color = "#F97316"
-        elif status_key == "declined":
-            title = "Order Declined"
+        elif status_key in ("declined", "farmer_declined"):
+            title = "Farmer Declined" if status_key == "farmer_declined" else "Order Declined"
             color = "#E25E3E"
         else:
-            title = f"Order {status_key.capitalize()}"
+            title = f"Order {status_key.replace('_', ' ').title()}"
             color = "#2563EB"
 
         qty = float(r.get("ordered_quantity") or 0.0)
@@ -295,6 +317,7 @@ def get_recent_inventory_activity(supplier_profile_id, limit=5):
             "time": time_display,
             "color": color,
             "status": r.get("status"),
+            "supplier_source": supplier_source,
         })
 
     return activity_items
@@ -302,13 +325,14 @@ def get_recent_inventory_activity(supplier_profile_id, limit=5):
 
 def get_pending_order_requests(supplier_profile_id, limit=5):
     """
-    Pending order requests for this supplier_profile_id where status is not received/completed.
+    Pending order requests for this supplier_profile_id where status is not received/completed/declined.
+    Supports both registered GRAINRISE farmers and external farmer_contacts.
     """
     sql_count = """
         SELECT COUNT(*) AS pending_total
         FROM inbound_order
         WHERE supplier_profile_id = %s
-          AND LOWER(status) NOT IN ('received', 'completed', 'declined', 'cancelled')
+          AND LOWER(status) NOT IN ('received', 'completed', 'declined', 'farmer_declined', 'cancelled')
     """
     sql_items = """
         SELECT
@@ -318,15 +342,23 @@ def get_pending_order_requests(supplier_profile_id, limit=5):
             io.ordered_quantity,
             io.status,
             io.created_at,
+            io.farm_profile_id,
+            io.farmer_contact_id,
             fc.organization,
             fc.supplier_farm,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', fu.first_name, NULLIF(fu.middle_initial, ''), fu.last_name, NULLIF(fu.suffix, '')) AS farmer_name
         FROM inbound_order io
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
            AND fc.supplier_profile_id = io.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE io.supplier_profile_id = %s
-          AND LOWER(io.status) NOT IN ('received', 'completed', 'declined', 'cancelled')
+          AND LOWER(io.status) NOT IN ('received', 'completed', 'declined', 'farmer_declined', 'cancelled')
         ORDER BY io.created_at DESC
         LIMIT %s
     """
@@ -345,7 +377,11 @@ def get_pending_order_requests(supplier_profile_id, limit=5):
             r.get("organization"),
             r.get("supplier_farm"),
             r.get("contact_person"),
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=r.get("farm_profile_id"),
         )
+        supplier_source = "grainrise" if r.get("farm_profile_id") is not None else "non_grainrise"
         initials = (supplier_display[:2] if len(supplier_display) >= 2 else "GR").upper()
 
         dt = r.get("created_at")
@@ -363,6 +399,7 @@ def get_pending_order_requests(supplier_profile_id, limit=5):
             "date": date_str,
             "color": "#0B7A2A",
             "status": r.get("status"),
+            "supplier_source": supplier_source,
             "detailsLabel": "Details",
         })
 

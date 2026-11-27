@@ -217,11 +217,27 @@ export default function EncoderAddProductModal({
       ? formData.descriptionHtml.trim()
       : null;
 
+    // Parse mutually exclusive supplier selection ("farm:<id>" vs "contact:<id>")
+    const rawSupplier = String(formData.supplierId || "").trim();
+    let farmProfileId = null;
+    let farmerContactId = null;
+    if (rawSupplier.startsWith("farm:")) {
+      farmProfileId = Number(rawSupplier.slice(5));
+    } else if (rawSupplier.startsWith("contact:")) {
+      farmerContactId = Number(rawSupplier.slice(8));
+    } else if (rawSupplier) {
+      farmerContactId = Number(rawSupplier);
+    }
+
     // Build payload
     if (formData.image instanceof File) {
       const fd = new FormData();
       fd.append("product_name", formData.variant.trim());
-      fd.append("farmer_contact_id", formData.supplierId);
+      if (farmProfileId != null) {
+        fd.append("farm_profile_id", String(farmProfileId));
+      } else if (farmerContactId != null) {
+        fd.append("farmer_contact_id", String(farmerContactId));
+      }
       fd.append("stock_quantity", formData.stockQuantity);
       fd.append("unit_cost", formData.unitCost);
       fd.append("shelf_location", formData.shelfLocation.trim());
@@ -235,7 +251,9 @@ export default function EncoderAddProductModal({
     } else {
       const jsonPayload = {
         product_name: formData.variant.trim(),
-        farmer_contact_id: Number(formData.supplierId),
+        ...(farmProfileId != null
+          ? { farm_profile_id: farmProfileId }
+          : { farmer_contact_id: farmerContactId }),
         stock_quantity: Number(formData.stockQuantity),
         unit_cost: Number(formData.unitCost),
         shelf_location: formData.shelfLocation.trim(),
@@ -249,10 +267,26 @@ export default function EncoderAddProductModal({
     }
   };
 
-  const supplierOptions = suppliers.map((s) => ({
-    label: s.supplier_display_name || s.contact_person || `Supplier #${s.farmer_contact_id}`,
-    value: s.farmer_contact_id,
-  }));
+  const supplierOptions = suppliers.map((s) => {
+    const key =
+      s.supplier_key ||
+      (s.farm_profile_id != null
+        ? `farm:${s.farm_profile_id}`
+        : `contact:${s.farmer_contact_id}`);
+    const baseName =
+      s.supplier_display_name ||
+      s.farm_lot_name ||
+      s.contact_person ||
+      `Supplier #${s.farm_profile_id ?? s.farmer_contact_id}`;
+    const sourceTag =
+      s.supplier_source === "grainrise" || s.farm_profile_id != null
+        ? "GRAINRISE Farmer"
+        : "Non-GRAINRISE";
+    return {
+      label: `${baseName} (${sourceTag})`,
+      value: key,
+    };
+  });
 
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">

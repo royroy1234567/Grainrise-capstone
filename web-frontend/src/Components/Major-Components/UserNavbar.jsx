@@ -26,6 +26,7 @@ import { translations, useLanguagePreference } from "../../lib/translations";
 import useAuth from "../hooks/useAuth";
 import useToast from "../hooks/useToast";
 import Toast from "../Modals/Toast";
+import { openLogoutModal } from "../Modals/LogoutConfirmModal";
 import useAdminNotifications from "../hooks/AccountAdmin/useAdminNotifications";
 import useFarmerNotifications from "../hooks/Farmer/UseFarmerNotifications";
 import useEncoderNotifications from "../hooks/MillerEncoder/useEncoderNotifications";
@@ -62,7 +63,7 @@ export const getUserNavbarMenuItems = (
           return;
         }
 
-        navigate("/login");
+        openLogoutModal();
       },
     },
   ];
@@ -1152,37 +1153,9 @@ const UserNavbar = ({
   // =========================================================
 
   const handleLogout = () => {
-    const confirmed =
-      window.confirm(
-        "Are you sure you want to log out of GrainRise?"
-      );
-
-
-    if (!confirmed) {
-      return;
-    }
-
-
-    setMenuOpen(
-      false
-    );
-
-    setNotificationOpen(
-      false
-    );
-
-
-    logout();
-
-
-    navigate(
-      isAdmin
-        ? "/admin-login"
-        : "/login",
-      {
-        replace: true,
-      }
-    );
+    setMenuOpen(false);
+    setNotificationOpen(false);
+    openLogoutModal();
   };
 
 

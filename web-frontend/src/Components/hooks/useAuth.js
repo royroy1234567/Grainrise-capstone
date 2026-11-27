@@ -59,6 +59,63 @@ export const clearAuthSession = () => {
   }
 };
 
+export const AUTH_CHANNEL_NAME = "grainrise_auth_channel";
+
+let authBroadcastChannel = null;
+export const getAuthBroadcastChannel = () => {
+  if (typeof window === "undefined" || !("BroadcastChannel" in window)) {
+    return null;
+  }
+  if (!authBroadcastChannel) {
+    try {
+      authBroadcastChannel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    } catch (e) {
+      console.warn("BroadcastChannel not supported or failed to initialize:", e);
+      return null;
+    }
+  }
+  return authBroadcastChannel;
+};
+
+export const broadcastAuthMessage = (message) => {
+  try {
+    const channel = getAuthBroadcastChannel();
+    if (channel) {
+      channel.postMessage(message);
+    }
+  } catch (e) {
+    console.warn("Failed to broadcast auth message:", e);
+  }
+};
+
+export const getStoredSession = () => {
+  try {
+    const storedToken =
+      localStorage.getItem(TOKEN_KEY) ||
+      localStorage.getItem("access_token") ||
+      "";
+    const storedUser = localStorage.getItem(USER_KEY) || "";
+
+    if (storedToken && isTokenValid(storedToken)) {
+      let parsedUser = null;
+      if (storedUser) {
+        try {
+          parsedUser = JSON.parse(storedUser);
+        } catch {
+          parsedUser = null;
+        }
+      }
+      if (!parsedUser) {
+        parsedUser = parseJwt(storedToken);
+      }
+      return { token: storedToken, user: parsedUser };
+    }
+  } catch (err) {
+    console.error("Failed to read stored session:", err);
+  }
+  return { token: null, user: null };
+};
+
 export const isEmployeeAccount = (user, payload = null) => {
   if (!user && !payload) return false;
   const accountType = String(
@@ -163,77 +220,11 @@ export const hasRequiredEmployeeFields = (user) => {
 // ============================================================
 
 const useAuth = () => {
+  const initialSession = getStoredSession();
 
-  const [user, setUser] =
-    useState(null);
-
-  const [token, setToken] =
-    useState(null);
-
-  const [loading, setLoading] =
-    useState(true);
-
-
-  // ==========================================================
-  // RESTORE SAVED SESSION
-  // ==========================================================
-
-  useEffect(() => {
-
-    try {
-
-      const storedToken =
-        localStorage.getItem(
-          TOKEN_KEY
-        );
-
-      const storedUser =
-        localStorage.getItem(
-          USER_KEY
-        );
-
-
-      if (
-        storedToken &&
-        storedUser &&
-        isTokenValid(storedToken)
-      ) {
-
-        setToken(
-          storedToken
-        );
-
-        setUser(
-          JSON.parse(
-            storedUser
-          )
-        );
-
-      } else if (storedToken || storedUser) {
-        clearAuthSession();
-        setToken(null);
-        setUser(null);
-      }
-
-    } catch (error) {
-
-      console.error(
-        "Failed to restore authentication session:",
-        error
-      );
-
-      clearAuthSession();
-      setToken(null);
-      setUser(null);
-
-    } finally {
-
-      setLoading(false);
-
-    }
-
-  }, []);
-
+  const [user, setUser] = useState(() => initialSession.user);
+  const [token, setToken] = useState(() => initialSession.token);
+  const [loading, setLoading] = useState(false);
 
   // ==========================================================
   // CROSS-TAB & GLOBAL SESSION SYNCHRONIZATION
@@ -241,32 +232,43 @@ const useAuth = () => {
 
   useEffect(() => {
     const handleSync = () => {
-      const storedToken = localStorage.getItem(TOKEN_KEY);
-      const storedUser = localStorage.getItem(USER_KEY);
-      if (!storedToken || !storedUser || !isTokenValid(storedToken)) {
+      const { token: curToken, user: curUser } = getStoredSession();
+      setToken(curToken);
+      setUser(curUser);
+    };
+
+    const handleBroadcast = (event) => {
+      if (!event || !event.data) return;
+      const { type, token: msgToken, user: msgUser } = event.data;
+      if (type === "LOGIN") {
+        setToken(msgToken);
+        setUser(msgUser);
+      } else if (type === "LOGOUT") {
         setToken(null);
         setUser(null);
-      } else {
-        setToken(storedToken);
-        try {
-          setUser(JSON.parse(storedUser));
-        } catch {
-          setUser(null);
-        }
       }
     };
 
+    const channel = getAuthBroadcastChannel();
+    if (channel) {
+      channel.addEventListener("message", handleBroadcast);
+    }
+
     window.addEventListener("storage", handleSync);
     window.addEventListener("grainrise_logout", handleSync);
+    window.addEventListener("grainrise_login", handleSync);
     window.addEventListener("grainrise_unauthorized", handleSync);
 
     return () => {
+      if (channel) {
+        channel.removeEventListener("message", handleBroadcast);
+      }
       window.removeEventListener("storage", handleSync);
       window.removeEventListener("grainrise_logout", handleSync);
+      window.removeEventListener("grainrise_login", handleSync);
       window.removeEventListener("grainrise_unauthorized", handleSync);
     };
   }, []);
-
 
   // ==========================================================
   // LOGIN
@@ -281,11 +283,8 @@ const useAuth = () => {
       !accessToken ||
       !userData
     ) {
-
       return;
-
     }
-
 
     localStorage.setItem(
       TOKEN_KEY,
@@ -299,7 +298,6 @@ const useAuth = () => {
       )
     );
 
-
     setToken(
       accessToken
     );
@@ -308,8 +306,19 @@ const useAuth = () => {
       userData
     );
 
-  };
+    broadcastAuthMessage({
+      type: "LOGIN",
+      token: accessToken,
+      user: userData,
+      timestamp: Date.now(),
+    });
 
+    window.dispatchEvent(
+      new CustomEvent("grainrise_login", {
+        detail: { token: accessToken, user: userData },
+      })
+    );
+  };
 
   // ==========================================================
   // LOGOUT
@@ -322,6 +331,11 @@ const useAuth = () => {
     setToken(null);
 
     setUser(null);
+
+    broadcastAuthMessage({
+      type: "LOGOUT",
+      timestamp: Date.now(),
+    });
 
     window.dispatchEvent(
       new Event("grainrise_logout")

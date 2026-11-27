@@ -47,7 +47,12 @@ const resolveProductImageUrl = (imagePath) => {
 const statusStyles = {
   approved: "bg-emerald-100 text-emerald-700",
   requested: "bg-amber-100 text-amber-700",
+  ordered: "bg-blue-100 text-blue-700",
+  farmer_confirmed: "bg-emerald-100 text-emerald-700",
+  farmer_declined: "bg-rose-100 text-rose-700",
   received: "bg-blue-100 text-blue-700",
+  partially_received: "bg-amber-100 text-amber-700",
+  "partially received": "bg-amber-100 text-amber-700",
   transit: "bg-orange-100 text-orange-700",
   "in transit": "bg-orange-100 text-orange-700",
   "ready to receive": "bg-emerald-100 text-emerald-700",
@@ -62,6 +67,12 @@ const statusStyles = {
   delivered: "bg-emerald-100 text-emerald-700",
   "in process": "bg-slate-100 text-slate-600",
 };
+
+const SOURCE_FILTER_OPTIONS = [
+  { value: "all", label: "All Sources" },
+  { value: "grainrise", label: "GRAINRISE Farmers" },
+  { value: "non_grainrise", label: "Non-GRAINRISE" },
+];
 
 const getStatusBadgeClass = (status) => {
   if (!status) return statusStyles["in process"];
@@ -96,7 +107,18 @@ const COLUMNS = [
     key: "supplier",
     label: "Supplier",
     render: (row) => (
-      <span className="text-[13px] font-medium text-slate-700">{row.supplier || "—"}</span>
+      <div className="flex flex-col items-start gap-0.5">
+        <span className="text-[13px] font-medium text-slate-700">{row.supplier || "—"}</span>
+        <span
+          className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+            row.supplier_source === "grainrise"
+              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+              : "bg-slate-100 text-slate-600 border border-slate-200"
+          }`}
+        >
+          {row.supplier_source === "grainrise" ? "GRAINRISE Farmer" : "Non-GRAINRISE"}
+        </span>
+      </div>
     ),
   },
   { key: "status",      label: "Status" },
@@ -152,8 +174,13 @@ const groupByDate = (rows) => {
     }));
 };
 
-const applyFilters = (rows, { search, dateRange, sortBy }) => {
+const applyFilters = (rows, { search, dateRange, sortBy, sourceFilter }) => {
   let result = [...rows];
+
+  // Supplier source filter
+  if (sourceFilter && sourceFilter !== "all") {
+    result = result.filter((r) => (r.supplier_source || "non_grainrise") === sourceFilter);
+  }
 
   // Search
   if (search.trim()) {
@@ -162,7 +189,8 @@ const applyFilters = (rows, { search, dateRange, sortBy }) => {
       (r) =>
         (r.batchId && r.batchId.toLowerCase().includes(q)) ||
         (r.variant && r.variant.toLowerCase().includes(q)) ||
-        (r.supplier && r.supplier.toLowerCase().includes(q))
+        (r.supplier && r.supplier.toLowerCase().includes(q)) ||
+        (r.farmer_name && r.farmer_name.toLowerCase().includes(q))
     );
   }
 
@@ -221,6 +249,7 @@ export default function MillerEncoderOrderHistory() {
 
   const [orders, setOrders] = useState([]);
   const [search, setSearch] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("all");
   const [dateRange, setDateRange] = useState({ startDate: "", endDate: "" });
   const [sortBy, setSortBy] = useState("date-desc");
   const [currentPage, setCurrentPage] = useState(1);
@@ -249,6 +278,10 @@ export default function MillerEncoderOrderHistory() {
     setSearch(v);
     setCurrentPage(1);
   };
+  const handleSource = (v) => {
+    setSourceFilter(v);
+    setCurrentPage(1);
+  };
   const handleDate = (v) => {
     setDateRange(v);
     setCurrentPage(1);
@@ -259,8 +292,8 @@ export default function MillerEncoderOrderHistory() {
   };
 
   const filtered = useMemo(
-    () => applyFilters(orders, { search, dateRange, sortBy }),
-    [orders, search, dateRange, sortBy]
+    () => applyFilters(orders, { search, dateRange, sortBy, sourceFilter }),
+    [orders, search, dateRange, sortBy, sourceFilter]
   );
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ROWS_PER_PAGE));
@@ -355,6 +388,11 @@ export default function MillerEncoderOrderHistory() {
             placeholder="Search batch ID, variant, or supplier"
           />
         </div>
+        <SortByDropdown
+          value={sourceFilter}
+          onChange={handleSource}
+          options={SOURCE_FILTER_OPTIONS}
+        />
         <DateRangePicker onDateChange={handleDate} />
         <SortByDropdown value={sortBy} onChange={handleSort} options={SORT_OPTIONS} />
       </div>
@@ -453,6 +491,28 @@ export default function MillerEncoderOrderHistory() {
                         label="Supplier"
                         value={orderDetail.supplier_name || "In Process"}
                       />
+
+                      <ModalDetailRow
+                        label="Supplier Source"
+                        value={
+                          orderDetail.supplier_source === "grainrise"
+                            ? "GRAINRISE Farmer"
+                            : "Non-GRAINRISE Farmer"
+                        }
+                        isBadge={true}
+                        badgeStyle={
+                          orderDetail.supplier_source === "grainrise"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-slate-100 text-slate-600"
+                        }
+                      />
+
+                      {orderDetail.supplier_source === "grainrise" && orderDetail.farmer_name && (
+                        <ModalDetailRow
+                          label="Farmer"
+                          value={orderDetail.farmer_name}
+                        />
+                      )}
 
                       {/* Product Photo */}
                       <div className="flex items-center justify-between gap-3 py-1.5 text-xs sm:text-sm">

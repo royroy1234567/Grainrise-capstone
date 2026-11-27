@@ -21,11 +21,27 @@ def _row_to_dict(cursor):
     return dict(zip(columns, row))
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE Farmers
+    and Non-GRAINRISE farmer_contacts.
     """
+    if farm_profile_id is not None:
+        farm_lot = str(farm_lot_name or "").strip()
+        if farm_lot:
+            return farm_lot
+        farmer = str(farmer_name or "").strip()
+        if farmer:
+            return farmer
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -162,6 +178,7 @@ def get_receiving_history(
             iph.order_id,
             iph.supplier_profile_id,
             iph.farmer_contact_id,
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
             iph.receiving_reference_no,
             iph.total_received,
             iph.received_good,
@@ -180,10 +197,11 @@ def get_receiving_history(
             io.ordered_quantity,
             io.expected_arrival_date,
             io.status AS order_status,
-            fc.farmer_contact_id,
             fc.contact_person,
             fc.supplier_farm,
             fc.organization,
+            fprof.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
             se.first_name AS receiver_first_name,
             se.last_name AS receiver_last_name,
             fp.farmer_rating
@@ -191,7 +209,11 @@ def get_receiving_history(
         INNER JOIN inbound_order io
             ON io.inbound_order_id = iph.order_id
         LEFT JOIN farmer_contacts fc
-            ON fc.farmer_contact_id = io.farmer_contact_id
+            ON fc.farmer_contact_id = COALESCE(iph.farmer_contact_id, io.farmer_contact_id)
+        LEFT JOIN farm_profile fprof
+            ON fprof.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fprof.user_id
         LEFT JOIN supplier_employees se
             ON se.supplier_employee_id = iph.received_by_employee_id
         LEFT JOIN (
@@ -210,14 +232,30 @@ def get_receiving_history(
     elif clean_status == "received":
         sql += " AND io.status = 'received'"
 
-    # Supplier filter
+    # Supplier filter (supports "farm:<id>", "contact:<id>", or legacy integer farmer_contact_id)
     if supplier_id and str(supplier_id).lower() != "all":
-        try:
-            s_id = int(supplier_id)
-            sql += " AND io.farmer_contact_id = %s"
-            params.append(s_id)
-        except (ValueError, TypeError):
-            pass
+        sup_str = str(supplier_id).strip()
+        if sup_str.startswith("farm:"):
+            try:
+                f_id = int(sup_str[5:])
+                sql += " AND COALESCE(iph.farm_profile_id, io.farm_profile_id) = %s"
+                params.append(f_id)
+            except (ValueError, TypeError):
+                pass
+        elif sup_str.startswith("contact:"):
+            try:
+                c_id = int(sup_str[8:])
+                sql += " AND COALESCE(iph.farmer_contact_id, io.farmer_contact_id) = %s"
+                params.append(c_id)
+            except (ValueError, TypeError):
+                pass
+        else:
+            try:
+                s_id = int(sup_str)
+                sql += " AND COALESCE(iph.farmer_contact_id, io.farmer_contact_id) = %s"
+                params.append(s_id)
+            except (ValueError, TypeError):
+                pass
 
     # Date Range filter (iph.received_at)
     if start_date:
@@ -249,19 +287,14 @@ def get_receiving_history(
                 OR LOWER(COALESCE(fc.organization, '')) LIKE %s
                 OR LOWER(COALESCE(fc.supplier_farm, '')) LIKE %s
                 OR LOWER(COALESCE(fc.contact_person, '')) LIKE %s
+                OR LOWER(COALESCE(fprof.farm_lot_name, '')) LIKE %s
+                OR LOWER(COALESCE(fu.first_name, '')) LIKE %s
+                OR LOWER(COALESCE(fu.last_name, '')) LIKE %s
                 OR LOWER(iph.receiving_reference_no) LIKE %s
                 OR LOWER(CONCAT(COALESCE(se.first_name, ''), ' ', COALESCE(se.last_name, ''))) LIKE %s
             )
         """
-        params.extend([
-            search_pattern,
-            search_pattern,
-            search_pattern,
-            search_pattern,
-            search_pattern,
-            search_pattern,
-            search_pattern,
-        ])
+        params.extend([search_pattern] * 10)
 
     # Sorting
     clean_sort = str(sort_by or "").strip().lower()
@@ -281,8 +314,14 @@ def get_receiving_history(
 
     results = []
     for r in rows:
+        is_grainrise = r.get("farm_profile_id") is not None
         supplier_name = _compute_supplier_display_name(
-            r["organization"], r["supplier_farm"], r["contact_person"]
+            r["organization"],
+            r["supplier_farm"],
+            r["contact_person"],
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=r.get("farm_profile_id"),
         )
         receiver_name = _compute_receiver_name(
             r["receiver_first_name"], r["receiver_last_name"]
@@ -311,6 +350,8 @@ def get_receiving_history(
             "product_name": r["product_name"],
             "supplier": supplier_name,
             "farmer_contact_id": r["farmer_contact_id"],
+            "farm_profile_id": r.get("farm_profile_id"),
+            "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
             "total_received": format_readable_qty(r["total_received"]),
             "total_received_kg": float(r["total_received"] or 0),
             "received_good": format_readable_qty(r["received_good"]),
@@ -346,6 +387,7 @@ def get_receiving_history_detail(supplier_profile_id, receiving_id):
             iph.order_id,
             iph.supplier_profile_id,
             iph.farmer_contact_id,
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
             iph.receiving_reference_no,
             iph.total_received,
             iph.received_good,
@@ -364,10 +406,11 @@ def get_receiving_history_detail(supplier_profile_id, receiving_id):
             io.ordered_quantity,
             io.expected_arrival_date,
             io.status AS order_status,
-            fc.farmer_contact_id,
             fc.contact_person,
             fc.supplier_farm,
             fc.organization,
+            fprof.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
             se.first_name AS receiver_first_name,
             se.last_name AS receiver_last_name,
             fp.farmer_rating
@@ -375,7 +418,11 @@ def get_receiving_history_detail(supplier_profile_id, receiving_id):
         INNER JOIN inbound_order io
             ON io.inbound_order_id = iph.order_id
         LEFT JOIN farmer_contacts fc
-            ON fc.farmer_contact_id = io.farmer_contact_id
+            ON fc.farmer_contact_id = COALESCE(iph.farmer_contact_id, io.farmer_contact_id)
+        LEFT JOIN farm_profile fprof
+            ON fprof.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fprof.user_id
         LEFT JOIN supplier_employees se
             ON se.supplier_employee_id = iph.received_by_employee_id
         LEFT JOIN (
@@ -395,8 +442,14 @@ def get_receiving_history_detail(supplier_profile_id, receiving_id):
     if not r:
         return None
 
+    is_grainrise = r.get("farm_profile_id") is not None
     supplier_name = _compute_supplier_display_name(
-        r["organization"], r["supplier_farm"], r["contact_person"]
+        r["organization"],
+        r["supplier_farm"],
+        r["contact_person"],
+        farm_lot_name=r.get("farm_lot_name"),
+        farmer_name=r.get("farmer_name"),
+        farm_profile_id=r.get("farm_profile_id"),
     )
     receiver_name = _compute_receiver_name(
         r["receiver_first_name"], r["receiver_last_name"]
@@ -428,6 +481,9 @@ def get_receiving_history_detail(supplier_profile_id, receiving_id):
         "variant": r["product_name"],
         "product_variant": r["product_name"],
         "supplier": supplier_name,
+        "farm_profile_id": r.get("farm_profile_id"),
+        "farmer_contact_id": r.get("farmer_contact_id"),
+        "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
         "product_description": r["product_description"] or "",
         "product_photo": _resolve_photo_url(r["product_photo"]),
         "original_order_quantity": format_readable_qty(r["ordered_quantity"]),
@@ -453,21 +509,28 @@ def get_receiving_history_detail(supplier_profile_id, receiving_id):
 
 def get_distinct_history_suppliers(supplier_profile_id):
     """
-    Fetch distinct active suppliers that have historical receiving records for this miller.
+    Fetch distinct suppliers (both Registered GRAINRISE Farmers and Non-GRAINRISE contacts)
+    that have historical receiving records for this miller branch.
     """
     sql = """
         SELECT DISTINCT
-            fc.farmer_contact_id,
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
+            COALESCE(iph.farmer_contact_id, io.farmer_contact_id) AS farmer_contact_id,
             fc.contact_person,
             fc.supplier_farm,
-            fc.organization
+            fc.organization,
+            fprof.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM inbound_purchase_history iph
         INNER JOIN inbound_order io
             ON io.inbound_order_id = iph.order_id
-        INNER JOIN farmer_contacts fc
-            ON fc.farmer_contact_id = io.farmer_contact_id
+        LEFT JOIN farmer_contacts fc
+            ON fc.farmer_contact_id = COALESCE(iph.farmer_contact_id, io.farmer_contact_id)
+        LEFT JOIN farm_profile fprof
+            ON fprof.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fprof.user_id
         WHERE iph.supplier_profile_id = %s
-        ORDER BY COALESCE(fc.organization, fc.supplier_farm, fc.contact_person) ASC
     """
     with connection.cursor() as cursor:
         cursor.execute(sql, [supplier_profile_id])
@@ -476,16 +539,32 @@ def get_distinct_history_suppliers(supplier_profile_id):
     suppliers = []
     seen = set()
     for r in rows:
-        fc_id = r["farmer_contact_id"]
-        if fc_id in seen:
+        fp_id = r.get("farm_profile_id")
+        fc_id = r.get("farmer_contact_id")
+        if fp_id is not None:
+            key = f"farm:{fp_id}"
+            source = "grainrise"
+        elif fc_id is not None:
+            key = f"contact:{fc_id}"
+            source = "non_grainrise"
+        else:
             continue
-        seen.add(fc_id)
+        if key in seen:
+            continue
+        seen.add(key)
         name = _compute_supplier_display_name(
-            r["organization"], r["supplier_farm"], r["contact_person"]
+            r.get("organization"),
+            r.get("supplier_farm"),
+            r.get("contact_person"),
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=fp_id,
         )
         suppliers.append({
-            "id": fc_id,
+            "id": key,
             "name": name,
+            "supplier_source": source,
         })
+    suppliers.sort(key=lambda x: x["name"].lower())
     return suppliers
 

@@ -21,11 +21,27 @@ def _row_to_dict(cursor):
     return dict(zip(columns, row))
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE Farmers
+    and Non-GRAINRISE farmer_contacts.
     """
+    if farm_profile_id is not None:
+        farm_lot = str(farm_lot_name or "").strip()
+        if farm_lot:
+            return farm_lot
+        farmer = str(farmer_name or "").strip()
+        if farmer:
+            return farmer
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -136,7 +152,11 @@ def get_eligible_receiving_orders(
     """
     where_clauses = [
         "io.supplier_profile_id = %s",
-        "LOWER(TRIM(io.status)) IN ('ordered', 'partially_received', 'partially received')",
+        """(
+            (io.farm_profile_id IS NOT NULL AND LOWER(TRIM(io.status)) IN ('farmer_confirmed', 'partially_received', 'partially received'))
+            OR
+            (io.farm_profile_id IS NULL AND io.farmer_contact_id IS NOT NULL AND LOWER(TRIM(io.status)) IN ('ordered', 'partially_received', 'partially received'))
+        )""",
     ]
     params = [supplier_profile_id]
 
@@ -149,10 +169,13 @@ def get_eligible_receiving_orders(
                 LOWER(io.product_name) LIKE %s OR
                 LOWER(COALESCE(fc.organization, '')) LIKE %s OR
                 LOWER(COALESCE(fc.supplier_farm, '')) LIKE %s OR
-                LOWER(COALESCE(fc.contact_person, '')) LIKE %s
+                LOWER(COALESCE(fc.contact_person, '')) LIKE %s OR
+                LOWER(COALESCE(fp.farm_lot_name, '')) LIKE %s OR
+                LOWER(COALESCE(fu.first_name, '')) LIKE %s OR
+                LOWER(COALESCE(fu.last_name, '')) LIKE %s
             )"""
         )
-        params.extend([search_pattern] * 5)
+        params.extend([search_pattern] * 8)
 
     # Date range filter on expected_arrival_date
     if start_date and str(start_date).strip():
@@ -166,8 +189,14 @@ def get_eligible_receiving_orders(
     # Status filter if specific tab/filter requested
     if status_filter and str(status_filter).strip():
         s_norm = str(status_filter).strip().lower()
-        if s_norm in ("ordered", "ready to receive", "ready_to_receive"):
-            where_clauses.append("LOWER(TRIM(io.status)) = 'ordered'")
+        if s_norm in ("ordered", "ready to receive", "ready_to_receive", "farmer_confirmed"):
+            where_clauses.append(
+                """(
+                    (io.farm_profile_id IS NOT NULL AND LOWER(TRIM(io.status)) = 'farmer_confirmed')
+                    OR
+                    (io.farm_profile_id IS NULL AND io.farmer_contact_id IS NOT NULL AND LOWER(TRIM(io.status)) = 'ordered')
+                )"""
+            )
         elif s_norm in ("partially_received", "partially received"):
             where_clauses.append("LOWER(TRIM(io.status)) IN ('partially_received', 'partially received')")
 
@@ -178,12 +207,15 @@ def get_eligible_receiving_orders(
             io.inbound_order_id,
             io.supplier_profile_id,
             io.farmer_contact_id,
+            io.farm_profile_id,
+            io.farm_product_id,
             io.batch_no,
             io.product_name,
             io.product_description,
             io.product_photo,
             io.ordered_quantity,
             io.expected_arrival_date,
+            io.farmer_selling_price_per_kg,
             io.status,
             io.created_at,
             fc.organization,
@@ -192,11 +224,20 @@ def get_eligible_receiving_orders(
             fc.contact_number,
             fc.email,
             fc.address,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
+            fu.contact_number AS farmer_contact_number,
+            fu.email AS farmer_email,
+            CONCAT_WS(', ', NULLIF(TRIM(fp.street_address), ''), NULLIF(TRIM(fp.municipality), ''), NULLIF(TRIM(fp.province), '')) AS farm_address,
             COALESCE(rec.total_good_received, 0.00) AS total_good_received
         FROM inbound_order io
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
            AND fc.supplier_profile_id = io.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         LEFT JOIN (
             SELECT
                 order_id,
@@ -228,17 +269,27 @@ def get_eligible_receiving_orders(
             continue
 
         raw_status = str(r.get("status") or "").strip().lower()
-        if raw_status == "ordered":
+        if raw_status in ("ordered", "farmer_confirmed"):
             display_status = "Ready to Receive"
         elif raw_status in ("partially_received", "partially received"):
             display_status = "Partially Received"
         else:
             display_status = raw_status.replace("_", " ").title()
 
+        is_grainrise = r.get("farm_profile_id") is not None
+        raw_confirmed_price = r.get("farmer_selling_price_per_kg")
+        confirmed_price_val = (
+            float(raw_confirmed_price)
+            if is_grainrise and raw_confirmed_price is not None
+            else None
+        )
         supplier_display = _compute_supplier_display_name(
             r.get("organization"),
             r.get("supplier_farm"),
             r.get("contact_person"),
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=r.get("farm_profile_id"),
         )
 
         created_at_dt = r.get("created_at")
@@ -255,14 +306,25 @@ def get_eligible_receiving_orders(
             "product_photo": _resolve_photo_url(r.get("product_photo")),
             "supplier": supplier_display,
             "farmer_contact_id": r.get("farmer_contact_id"),
+            "farm_profile_id": r.get("farm_profile_id"),
+            "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
+            "is_price_locked": is_grainrise,
+            "farmer_selling_price_per_kg": confirmed_price_val,
+            "farmer_selling_price_per_kg_formatted": (
+                format_readable_currency(confirmed_price_val)
+                if confirmed_price_val is not None
+                else None
+            ),
             "supplier_info": {
                 "farmer_contact_id": r.get("farmer_contact_id"),
+                "farm_profile_id": r.get("farm_profile_id"),
+                "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
                 "organization": r.get("organization") or "",
-                "supplier_farm": r.get("supplier_farm") or "",
-                "contact_person": r.get("contact_person") or "",
-                "contact_number": r.get("contact_number") or "",
-                "email": r.get("email") or "",
-                "address": r.get("address") or "",
+                "supplier_farm": (r.get("farm_lot_name") if is_grainrise else r.get("supplier_farm")) or "",
+                "contact_person": (r.get("farmer_name") if is_grainrise else r.get("contact_person")) or "",
+                "contact_number": (r.get("farmer_contact_number") if is_grainrise else r.get("contact_number")) or "",
+                "email": (r.get("farmer_email") if is_grainrise else r.get("email")) or "",
+                "address": (r.get("farm_address") if is_grainrise else r.get("address")) or "",
             },
             "ordered_quantity": float(ordered_qty),
             "ordered_quantity_formatted": format_readable_qty(ordered_qty),
@@ -308,12 +370,15 @@ def get_receiving_order_detail(supplier_profile_id, inbound_order_id):
             io.inbound_order_id,
             io.supplier_profile_id,
             io.farmer_contact_id,
+            io.farm_profile_id,
+            io.farm_product_id,
             io.batch_no,
             io.product_name,
             io.product_description,
             io.product_photo,
             io.ordered_quantity,
             io.expected_arrival_date,
+            io.farmer_selling_price_per_kg,
             io.status,
             io.created_at,
             fc.organization,
@@ -322,6 +387,11 @@ def get_receiving_order_detail(supplier_profile_id, inbound_order_id):
             fc.contact_number,
             fc.email,
             fc.address,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
+            fu.contact_number AS farmer_contact_number,
+            fu.email AS farmer_email,
+            CONCAT_WS(', ', NULLIF(TRIM(fp.street_address), ''), NULLIF(TRIM(fp.municipality), ''), NULLIF(TRIM(fp.province), '')) AS farm_address,
             sp.business_name
         FROM inbound_order io
         INNER JOIN supplier_profiles sp
@@ -329,6 +399,10 @@ def get_receiving_order_detail(supplier_profile_id, inbound_order_id):
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
            AND fc.supplier_profile_id = io.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE io.inbound_order_id = %s
           AND io.supplier_profile_id = %s
         LIMIT 1
@@ -434,8 +508,19 @@ def get_receiving_order_detail(supplier_profile_id, inbound_order_id):
         receiving_history.append(history_item)
 
     raw_status = str(order_row.get("status") or "").strip().lower()
-    if raw_status == "ordered":
+    is_grainrise = order_row.get("farm_profile_id") is not None
+    if is_grainrise:
+        is_eligible_status = raw_status in ("farmer_confirmed", "partially_received", "partially received")
+    elif order_row.get("farmer_contact_id") is not None:
+        is_eligible_status = raw_status in ("ordered", "partially_received", "partially received")
+    else:
+        is_eligible_status = False
+    can_receive = is_eligible_status and remaining_receivable > Decimal("0.00")
+
+    if (is_grainrise and raw_status == "farmer_confirmed") or (not is_grainrise and raw_status == "ordered"):
         display_status = "Ready to Receive"
+    elif is_grainrise and raw_status == "ordered":
+        display_status = "Awaiting Farmer Confirmation"
     elif raw_status in ("partially_received", "partially received"):
         display_status = "Partially Received"
     elif raw_status == "received":
@@ -447,10 +532,20 @@ def get_receiving_order_detail(supplier_profile_id, inbound_order_id):
         order_row.get("organization"),
         order_row.get("supplier_farm"),
         order_row.get("contact_person"),
+        farm_lot_name=order_row.get("farm_lot_name"),
+        farmer_name=order_row.get("farmer_name"),
+        farm_profile_id=order_row.get("farm_profile_id"),
     )
 
     created_at_dt = order_row.get("created_at")
     expected_arrival_val = order_row.get("expected_arrival_date")
+
+    raw_confirmed_price = order_row.get("farmer_selling_price_per_kg")
+    confirmed_price_val = (
+        float(raw_confirmed_price)
+        if is_grainrise and raw_confirmed_price is not None
+        else None
+    )
 
     return {
         "inbound_order_id": order_row["inbound_order_id"],
@@ -472,17 +567,30 @@ def get_receiving_order_detail(supplier_profile_id, inbound_order_id):
         "expected_arrival_date_formatted": format_readable_date(expected_arrival_val),
         "raw_status": raw_status,
         "status": display_status,
+        "can_receive": can_receive,
+        "is_price_locked": is_grainrise,
+        "farmer_selling_price_per_kg": confirmed_price_val,
+        "farmer_selling_price_per_kg_formatted": (
+            format_readable_currency(confirmed_price_val)
+            if confirmed_price_val is not None
+            else None
+        ),
         "created_at": created_at_dt.isoformat() if created_at_dt else "",
         "business_name": order_row.get("business_name") or "",
+        "farm_profile_id": order_row.get("farm_profile_id"),
+        "farmer_contact_id": order_row.get("farmer_contact_id"),
+        "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
         "supplier": {
             "farmer_contact_id": order_row.get("farmer_contact_id"),
+            "farm_profile_id": order_row.get("farm_profile_id"),
+            "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
             "name": supplier_display,
             "organization": order_row.get("organization") or "",
-            "supplier_farm": order_row.get("supplier_farm") or "",
-            "contact_person": order_row.get("contact_person") or "",
-            "contact_number": order_row.get("contact_number") or "",
-            "email": order_row.get("email") or "",
-            "address": order_row.get("address") or "",
+            "supplier_farm": (order_row.get("farm_lot_name") if is_grainrise else order_row.get("supplier_farm")) or "",
+            "contact_person": (order_row.get("farmer_name") if is_grainrise else order_row.get("contact_person")) or "",
+            "contact_number": (order_row.get("farmer_contact_number") if is_grainrise else order_row.get("contact_number")) or "",
+            "email": (order_row.get("farmer_email") if is_grainrise else order_row.get("email")) or "",
+            "address": (order_row.get("farm_address") if is_grainrise else order_row.get("address")) or "",
         },
         "receiving_history": receiving_history,
     }

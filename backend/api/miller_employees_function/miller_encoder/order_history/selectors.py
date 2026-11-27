@@ -18,11 +18,28 @@ def _row_to_dict(cursor):
     return dict(zip(columns, row))
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE farmers
+    (farm_profile_id -> farm_lot_name -> farmer_name) and external farmer_contacts
+    (organization -> supplier_farm -> contact_person).
     """
+    if farm_profile_id is not None:
+        lot = str(farm_lot_name or "").strip()
+        if lot:
+            return lot
+        fn = str(farmer_name or "").strip()
+        if fn:
+            return fn
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -128,10 +145,13 @@ def get_order_history_list(supplier_profile_id, search=None, start_date=None, en
                 LOWER(io.product_name) LIKE %s OR
                 LOWER(COALESCE(fc.organization, '')) LIKE %s OR
                 LOWER(COALESCE(fc.supplier_farm, '')) LIKE %s OR
-                LOWER(COALESCE(fc.contact_person, '')) LIKE %s
+                LOWER(COALESCE(fc.contact_person, '')) LIKE %s OR
+                LOWER(COALESCE(fp.farm_lot_name, '')) LIKE %s OR
+                LOWER(COALESCE(fu.first_name, '')) LIKE %s OR
+                LOWER(COALESCE(fu.last_name, '')) LIKE %s
             )"""
         )
-        params.extend([search_pattern] * 5)
+        params.extend([search_pattern] * 8)
 
     if start_date and str(start_date).strip():
         where_clauses.append("DATE(io.created_at) >= %s")
@@ -157,6 +177,8 @@ def get_order_history_list(supplier_profile_id, search=None, start_date=None, en
     sql = f"""
         SELECT
             io.inbound_order_id,
+            io.farm_profile_id,
+            io.farmer_contact_id,
             io.batch_no,
             io.product_name,
             io.ordered_quantity,
@@ -164,11 +186,17 @@ def get_order_history_list(supplier_profile_id, search=None, start_date=None, en
             io.created_at,
             fc.organization,
             fc.supplier_farm,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', fu.first_name, NULLIF(fu.middle_initial, ''), fu.last_name, NULLIF(fu.suffix, '')) AS farmer_name
         FROM inbound_order io
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
            AND fc.supplier_profile_id = io.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE {where_sql}
         ORDER BY {order_by_clause}
     """
@@ -179,10 +207,14 @@ def get_order_history_list(supplier_profile_id, search=None, start_date=None, en
 
     result = []
     for r in rows:
+        is_grainrise = r.get("farm_profile_id") is not None
         supplier_display = _compute_supplier_display_name(
             r.get("organization"),
             r.get("supplier_farm"),
             r.get("contact_person"),
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=r.get("farm_profile_id"),
         )
         created_at_dt = r.get("created_at")
         date_iso = created_at_dt.strftime("%Y-%m-%d") if created_at_dt else ""
@@ -194,6 +226,10 @@ def get_order_history_list(supplier_profile_id, search=None, start_date=None, en
         result.append({
             "id": r["inbound_order_id"],
             "inbound_order_id": r["inbound_order_id"],
+            "farm_profile_id": r.get("farm_profile_id"),
+            "farmer_contact_id": r.get("farmer_contact_id"),
+            "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
+            "farmer_name": (r.get("farmer_name") or "").strip() if is_grainrise else None,
             "batchId": r.get("batch_no") or "",
             "batch_no": r.get("batch_no") or "",
             "variant": r.get("product_name") or "",
@@ -226,6 +262,7 @@ def get_order_history_detail(supplier_profile_id, inbound_order_id):
             io.inbound_order_id,
             io.supplier_profile_id,
             io.farmer_contact_id,
+            io.farm_profile_id,
             io.batch_no,
             io.product_name,
             io.product_description,
@@ -238,6 +275,8 @@ def get_order_history_detail(supplier_profile_id, inbound_order_id):
             fc.organization,
             fc.supplier_farm,
             fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', fu.first_name, NULLIF(fu.middle_initial, ''), fu.last_name, NULLIF(fu.suffix, '')) AS farmer_name,
             dr.target_arrival_date,
             dr.required_by_date,
             se.first_name AS set_by_first_name,
@@ -257,6 +296,10 @@ def get_order_history_detail(supplier_profile_id, inbound_order_id):
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
            AND fc.supplier_profile_id = io.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         LEFT JOIN miller_inbound_date_requirements dr
             ON dr.inbound_order_id = io.inbound_order_id
            AND dr.supplier_profile_id = io.supplier_profile_id
@@ -284,10 +327,14 @@ def get_order_history_detail(supplier_profile_id, inbound_order_id):
         return None
 
     # Supplier name
+    is_grainrise = row.get("farm_profile_id") is not None
     supplier_display = _compute_supplier_display_name(
         row.get("organization"),
         row.get("supplier_farm"),
         row.get("contact_person"),
+        farm_lot_name=row.get("farm_lot_name"),
+        farmer_name=row.get("farmer_name"),
+        farm_profile_id=row.get("farm_profile_id"),
     )
 
     # Date Requirements: Set By
@@ -345,6 +392,10 @@ def get_order_history_detail(supplier_profile_id, inbound_order_id):
 
     return {
         "inbound_order_id": row["inbound_order_id"],
+        "farm_profile_id": row.get("farm_profile_id"),
+        "farmer_contact_id": row.get("farmer_contact_id"),
+        "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
+        "farmer_name": (row.get("farmer_name") or "").strip() if is_grainrise else None,
         "batch_no": row.get("batch_no") or "",
         "supplier_name": supplier_display,
 

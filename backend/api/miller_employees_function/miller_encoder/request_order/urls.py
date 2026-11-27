@@ -6,6 +6,10 @@ urlpatterns = [
     path("eligible-products/", views.eligible_products_view, name="encoder-request-eligible-products"),
     path("eligible-products", views.eligible_products_view, name="encoder-request-eligible-products-noslash"),
 
+    # Registered GRAINRISE Farmer active inventory products
+    path("farmer-products/", views.farmer_products_view, name="encoder-request-farmer-products"),
+    path("farmer-products", views.farmer_products_view, name="encoder-request-farmer-products-noslash"),
+
     # Forecasting & demand intelligence
     path("forecast/", views.generate_forecast_view, name="encoder-request-forecast"),
     path("forecast", views.generate_forecast_view, name="encoder-request-forecast-noslash"),

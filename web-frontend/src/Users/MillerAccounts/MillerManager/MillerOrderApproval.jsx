@@ -37,6 +37,8 @@ const STATUS_OPTIONS = [
 const statusStyleMap = {
   requested: "bg-amber-100/80 text-amber-700 border border-amber-200",
   ordered: "bg-sky-100 text-sky-700 border border-sky-200",
+  farmer_confirmed: "bg-emerald-100 text-emerald-700 border border-emerald-200",
+  farmer_declined: "bg-rose-100 text-rose-700 border border-rose-200",
   partially_received: "bg-purple-100 text-purple-700 border border-purple-200",
   received: "bg-emerald-100 text-emerald-700 border border-emerald-200",
   declined: "bg-rose-100 text-rose-700 border border-rose-200",
@@ -44,6 +46,8 @@ const statusStyleMap = {
 
 const getStatusLabel = (status) => {
   if (status === "partially_received") return "Partially Received";
+  if (status === "farmer_confirmed") return "Farmer Confirmed";
+  if (status === "farmer_declined") return "Farmer Declined";
   if (!status) return "";
   return status.charAt(0).toUpperCase() + status.slice(1);
 };
@@ -1069,9 +1073,47 @@ export default function MillerOrderApproval() {
                       />
 
                       <ModalDetailRow
-                        label="Supplier"
+                        label={orderDetail.supplier_source === "grainrise" ? "Farm / Supplier" : "Supplier"}
                         value={orderDetail.supplier || "—"}
                       />
+
+                      {orderDetail.farmer_name &&
+                        orderDetail.farmer_name !== orderDetail.supplier && (
+                          <ModalDetailRow
+                            label={orderDetail.supplier_source === "grainrise" ? "Farmer Name" : "Contact Person"}
+                            value={orderDetail.farmer_name}
+                          />
+                        )}
+
+                      {orderDetail.supplier_contact_number && (
+                        <ModalDetailRow
+                          label="Contact Number"
+                          value={orderDetail.supplier_contact_number}
+                        />
+                      )}
+
+                      {orderDetail.supplier_email && (
+                        <ModalDetailRow
+                          label="Email"
+                          value={orderDetail.supplier_email}
+                        />
+                      )}
+
+                      {orderDetail.supplier_source === "grainrise" &&
+                        orderDetail.farm_product_id != null && (
+                          <ModalDetailRow
+                            label="Farmer Inventory Product"
+                            value={
+                              orderDetail.farm_product_name
+                                ? `${orderDetail.farm_product_name}${
+                                    orderDetail.farm_product_code
+                                      ? ` (${orderDetail.farm_product_code})`
+                                      : ""
+                                  }`
+                                : `Product #${orderDetail.farm_product_id}`
+                            }
+                          />
+                        )}
 
                       {/* Product Photo */}
                       <div className="flex items-center justify-between gap-3 py-1.5 text-xs sm:text-sm">

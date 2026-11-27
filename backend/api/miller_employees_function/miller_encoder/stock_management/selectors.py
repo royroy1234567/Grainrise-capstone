@@ -16,11 +16,28 @@ def _row_to_dict(cursor):
     return dict(zip(columns, row))
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE farmers
+    (farm_profile_id -> farm_lot_name -> farmer_name) and external farmer_contacts
+    (organization -> supplier_farm -> contact_person).
     """
+    if farm_profile_id is not None:
+        lot = str(farm_lot_name or "").strip()
+        if lot:
+            return lot
+        fn = str(farmer_name or "").strip()
+        if fn:
+            return fn
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -54,20 +71,36 @@ def _format_product_row(row):
         else:
             product[date_field] = None
 
+    is_grainrise = product.get("farm_profile_id") is not None
+    product["supplier_source"] = "grainrise" if is_grainrise else "non_grainrise"
+    if is_grainrise:
+        product["supplier_key"] = f"farm:{product['farm_profile_id']}"
+    elif product.get("farmer_contact_id") is not None:
+        product["supplier_key"] = f"contact:{product['farmer_contact_id']}"
+    else:
+        product["supplier_key"] = ""
+
     product["supplier_display_name"] = _compute_supplier_display_name(
         product.get("organization"),
         product.get("supplier_farm"),
         product.get("contact_person"),
+        farm_lot_name=product.get("farm_lot_name"),
+        farmer_name=product.get("farmer_name"),
+        farm_profile_id=product.get("farm_profile_id"),
     )
     return product
 
 
 def _format_supplier_row(row):
-    """Format farmer_contacts row with computed display name."""
+    """Format farmer_contacts row with computed display name and composite supplier_key."""
     if not row:
         return None
     supplier = dict(row)
-    supplier["id"] = supplier.get("farmer_contact_id")
+    fc_id = supplier.get("farmer_contact_id")
+    supplier["id"] = fc_id
+    supplier["farm_profile_id"] = None
+    supplier["supplier_source"] = "non_grainrise"
+    supplier["supplier_key"] = f"contact:{fc_id}"
     supplier["supplier_display_name"] = _compute_supplier_display_name(
         supplier.get("organization"),
         supplier.get("supplier_farm"),
@@ -76,12 +109,36 @@ def _format_supplier_row(row):
     return supplier
 
 
+def _format_registered_farmer_row(row):
+    """Format active registered GRAINRISE farm_profile row with composite supplier_key."""
+    if not row:
+        return None
+    fp_id = row.get("farm_profile_id")
+    farm_name = str(row.get("farm_lot_name") or "").strip() or "Registered Farmer"
+    farmer_name = str(row.get("farmer_name") or "").strip()
+    display = f"{farm_name} — {farmer_name}" if farmer_name else farm_name
+    return {
+        "id": fp_id,
+        "farm_profile_id": fp_id,
+        "farmer_contact_id": None,
+        "supplier_source": "grainrise",
+        "supplier_key": f"farm:{fp_id}",
+        "farm_lot_name": farm_name,
+        "farmer_name": farmer_name,
+        "contact_person": farmer_name,
+        "contact_number": row.get("contact_number") or "",
+        "email": row.get("email") or "",
+        "status": "active",
+        "supplier_display_name": display,
+    }
+
+
 def list_encoder_products(supplier_profile_id, status_filter=None):
     """
     Retrieve products belonging strictly to the authenticated supplier_profile_id.
 
     Optional status_filter: 'unmilled', 'active', 'archived'.
-    Joins farmer_contacts for supplier details and supplier_display_name.
+    Joins both farmer_contacts (Non-GRAINRISE) and farm_profile/users (GRAINRISE Farmers).
     Ordered by product_id DESC.
     """
     params = [supplier_profile_id]
@@ -96,6 +153,7 @@ def list_encoder_products(supplier_profile_id, status_filter=None):
             mp.product_id,
             mp.supplier_profile_id,
             mp.farmer_contact_id,
+            mp.farm_profile_id,
             mp.inbound_purchase_history_id,
             mp.product_code,
             mp.product_name,
@@ -111,11 +169,17 @@ def list_encoder_products(supplier_profile_id, status_filter=None):
             mp.status,
             fc.supplier_farm,
             fc.organization,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', fu.first_name, NULLIF(fu.middle_initial, ''), fu.last_name, NULLIF(fu.suffix, '')) AS farmer_name
         FROM miller_products mp
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = mp.farmer_contact_id
            AND fc.supplier_profile_id = mp.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = mp.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE mp.supplier_profile_id = %s{status_clause}
         ORDER BY mp.product_id DESC
     """
@@ -134,6 +198,7 @@ def get_encoder_product(supplier_profile_id, product_id):
             mp.product_id,
             mp.supplier_profile_id,
             mp.farmer_contact_id,
+            mp.farm_profile_id,
             mp.inbound_purchase_history_id,
             mp.product_code,
             mp.product_name,
@@ -149,11 +214,17 @@ def get_encoder_product(supplier_profile_id, product_id):
             mp.status,
             fc.supplier_farm,
             fc.organization,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', fu.first_name, NULLIF(fu.middle_initial, ''), fu.last_name, NULLIF(fu.suffix, '')) AS farmer_name
         FROM miller_products mp
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = mp.farmer_contact_id
            AND fc.supplier_profile_id = mp.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = mp.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE mp.product_id = %s
           AND mp.supplier_profile_id = %s
         LIMIT 1
@@ -166,9 +237,26 @@ def get_encoder_product(supplier_profile_id, product_id):
 
 def list_encoder_suppliers(supplier_profile_id):
     """
-    Retrieve active farmer_contacts records belonging to the authenticated supplier_profile_id.
+    Retrieve BOTH:
+    1. Active registered GRAINRISE Farmers (farm_profile + active farmer user)
+    2. Active Non-GRAINRISE Farmer contacts (farmer_contacts scoped to supplier_profile_id)
+    Each record carries distinct supplier_source and composite supplier_key so IDs never mix.
     """
-    sql = """
+    sql_registered = """
+        SELECT
+            fp.farm_profile_id,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', u.first_name, NULLIF(u.middle_initial, ''), u.last_name, NULLIF(u.suffix, '')) AS farmer_name,
+            u.contact_number,
+            u.email
+        FROM farm_profile fp
+        INNER JOIN users u
+            ON u.user_id = fp.user_id
+        WHERE u.status = 'active'
+          AND u.user_role = 'farmer'
+        ORDER BY fp.farm_lot_name ASC, fp.farm_profile_id ASC
+    """
+    sql_contacts = """
         SELECT
             fc.farmer_contact_id,
             fc.supplier_profile_id,
@@ -185,7 +273,14 @@ def list_encoder_suppliers(supplier_profile_id):
         ORDER BY fc.farmer_contact_id DESC
     """
     with connection.cursor() as cursor:
-        cursor.execute(sql, [supplier_profile_id])
-        rows = _rows_to_dicts(cursor)
-        return [_format_supplier_row(row) for row in rows]
+        cursor.execute(sql_registered)
+        registered_rows = _rows_to_dicts(cursor)
+
+        cursor.execute(sql_contacts, [supplier_profile_id])
+        contact_rows = _rows_to_dicts(cursor)
+
+    return (
+        [_format_registered_farmer_row(r) for r in registered_rows]
+        + [_format_supplier_row(r) for r in contact_rows]
+    )
 

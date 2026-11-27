@@ -4,7 +4,12 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from api.miller_employees_function.employee_auth import miller_procurement_required
-from .selectors import list_procurement_suppliers, get_procurement_supplier_detail
+from .selectors import (
+    list_procurement_suppliers,
+    get_procurement_supplier_detail,
+    list_procurement_grainrise_farmers,
+    get_procurement_grainrise_farmer_detail,
+)
 from .services import update_procurement_supplier
 
 logger = logging.getLogger(__name__)
@@ -99,6 +104,61 @@ def procurement_supplier_detail_view(request, supplier_id):
         logger.exception("Error updating procurement supplier %s: %s", supplier_id, exc)
         return Response(
             {"success": False, "error": "Failed to update supplier."},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+@api_view(["GET"])
+@miller_procurement_required
+def procurement_grainrise_farmers_list_view(request):
+    """
+    GET /api/miller-employees/procurement/suppliers/grainrise/
+    Strictly read-only list of active registered GRAINRISE Farmers with branch-scoped
+    ratings and last receiving date.
+    """
+    supplier_profile_id = request.grainrise_supplier_profile_id
+    try:
+        farmers = list_procurement_grainrise_farmers(supplier_profile_id)
+        return Response(
+            {
+                "success": True,
+                "data": farmers,
+                "count": len(farmers),
+            },
+            status=status.HTTP_200_OK,
+        )
+    except Exception as exc:
+        logger.exception("Error listing procurement GRAINRISE farmers: %s", exc)
+        return Response(
+            {"success": False, "error": "Failed to retrieve GRAINRISE farmers."},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+@api_view(["GET"])
+@miller_procurement_required
+def procurement_grainrise_farmer_detail_view(request, farm_profile_id):
+    """
+    GET /api/miller-employees/procurement/suppliers/grainrise/<farm_profile_id>/
+    Strictly read-only detail for a registered GRAINRISE Farmer with Active Purchase
+    and Procurement History scoped to the employee's assigned branch.
+    """
+    supplier_profile_id = request.grainrise_supplier_profile_id
+    try:
+        farmer = get_procurement_grainrise_farmer_detail(supplier_profile_id, farm_profile_id)
+        if not farmer:
+            return Response(
+                {"success": False, "error": "Registered farmer not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(
+            {"success": True, "data": farmer},
+            status=status.HTTP_200_OK,
+        )
+    except Exception as exc:
+        logger.exception("Error retrieving procurement GRAINRISE farmer %s: %s", farm_profile_id, exc)
+        return Response(
+            {"success": False, "error": "Failed to retrieve registered farmer details."},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 

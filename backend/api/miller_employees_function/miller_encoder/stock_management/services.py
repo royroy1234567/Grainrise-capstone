@@ -225,7 +225,8 @@ def delete_product_image_file(rel_path):
 def create_manual_product(
     *,
     supplier_profile_id,
-    farmer_contact_id,
+    farmer_contact_id=None,
+    farm_profile_id=None,
     product_name,
     stock_quantity,
     product_description=None,
@@ -238,31 +239,33 @@ def create_manual_product(
 ):
     """
     Create a manual active stock product under the authenticated supplier_profile_id.
-
-    Required:
-    - farmer_contact_id (must belong to authenticated supplier_profile_id)
-    - product_name
-    - product_image
-    - order_date
-    - arrival_date
-    - expiry_date
-    - stock_quantity (> 0)
-    - unit_cost (> 0)
-    - shelf_location
-
-    Optional:
-    - product_description
+    Accepts EITHER farmer_contact_id (Non-GRAINRISE Farmer owned by branch)
+    OR farm_profile_id (Registered GRAINRISE Farmer with active user account) — never both.
     """
     if not supplier_profile_id:
         raise ValueError("Supplier profile ID is required.")
 
-    # Validate farmer_contact_id
-    if not farmer_contact_id:
-        raise ValueError("Supplier/farmer contact is required.")
-    try:
-        farmer_contact_id_int = int(farmer_contact_id)
-    except (TypeError, ValueError):
-        raise ValueError("Invalid farmer_contact_id format.")
+    has_contact = farmer_contact_id is not None and str(farmer_contact_id).strip() != ""
+    has_farm = farm_profile_id is not None and str(farm_profile_id).strip() != ""
+
+    if has_contact and has_farm:
+        raise ValueError("Specify either a registered GRAINRISE Farmer or a Non-GRAINRISE Farmer contact, not both.")
+    if not has_contact and not has_farm:
+        raise ValueError("Supplier / Farmer selection is required.")
+
+    farmer_contact_id_int = None
+    farm_profile_id_int = None
+
+    if has_contact:
+        try:
+            farmer_contact_id_int = int(farmer_contact_id)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid farmer_contact_id format.")
+    else:
+        try:
+            farm_profile_id_int = int(farm_profile_id)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid farm_profile_id format.")
 
     # Validate product_name
     clean_product_name = _clean_text(product_name)
@@ -298,19 +301,36 @@ def create_manual_product(
 
     with transaction.atomic():
         with connection.cursor() as cursor:
-            # Verify farmer_contact_id belongs to same supplier_profile_id
-            cursor.execute(
-                """
-                SELECT farmer_contact_id
-                FROM farmer_contacts
-                WHERE farmer_contact_id = %s
-                  AND supplier_profile_id = %s
-                LIMIT 1
-                """,
-                [farmer_contact_id_int, supplier_profile_id],
-            )
-            if not cursor.fetchone():
-                raise ValueError("Selected supplier/farmer contact was not found or does not belong to your branch.")
+            if farmer_contact_id_int is not None:
+                # Verify farmer_contact_id belongs to same supplier_profile_id
+                cursor.execute(
+                    """
+                    SELECT farmer_contact_id
+                    FROM farmer_contacts
+                    WHERE farmer_contact_id = %s
+                      AND supplier_profile_id = %s
+                    LIMIT 1
+                    """,
+                    [farmer_contact_id_int, supplier_profile_id],
+                )
+                if not cursor.fetchone():
+                    raise ValueError("Selected supplier/farmer contact was not found or does not belong to your branch.")
+            else:
+                # Verify farm_profile_id belongs to an active registered Farmer account
+                cursor.execute(
+                    """
+                    SELECT fp.farm_profile_id
+                    FROM farm_profile fp
+                    INNER JOIN users u ON u.user_id = fp.user_id
+                    WHERE fp.farm_profile_id = %s
+                      AND u.status = 'active'
+                      AND u.user_role = 'farmer'
+                    LIMIT 1
+                    """,
+                    [farm_profile_id_int],
+                )
+                if not cursor.fetchone():
+                    raise ValueError("Selected registered GRAINRISE Farmer was not found or is inactive.")
 
             # Generate server-side product_code
             product_code = generate_product_code(clean_product_name, cursor=cursor)
@@ -320,6 +340,7 @@ def create_manual_product(
                 INSERT INTO miller_products (
                     supplier_profile_id,
                     farmer_contact_id,
+                    farm_profile_id,
                     inbound_purchase_history_id,
                     product_code,
                     product_name,
@@ -334,12 +355,13 @@ def create_manual_product(
                     archive_reason,
                     status
                 ) VALUES (
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                 )
                 """,
                 [
                     supplier_profile_id,
                     farmer_contact_id_int,
+                    farm_profile_id_int,
                     None,  # inbound_purchase_history_id = NULL
                     product_code,
                     clean_product_name,
@@ -467,16 +489,41 @@ def update_active_product(
                 updates.append("shelf_location = %s")
                 params.append(_clean_text(data["shelf_location"]))
 
-            # farmer_contact_id
-            if "farmer_contact_id" in data:
-                raw_fc = data["farmer_contact_id"]
-                if not raw_fc:
-                    raise ValueError("Supplier/farmer contact cannot be empty.")
+            # Supplier update: mutually exclusive farm_profile_id (GRAINRISE) vs farmer_contact_id (Non-GRAINRISE)
+            raw_fp = data.get("farm_profile_id")
+            raw_fc = data.get("farmer_contact_id")
+            has_fp = "farm_profile_id" in data and raw_fp is not None and str(raw_fp).strip() != ""
+            has_fc = "farmer_contact_id" in data and raw_fc is not None and str(raw_fc).strip() != ""
+
+            if has_fp and has_fc:
+                raise ValueError("Specify either farm_profile_id or farmer_contact_id, not both.")
+            elif has_fp:
+                try:
+                    fp_id = int(raw_fp)
+                except (TypeError, ValueError):
+                    raise ValueError("Invalid farm_profile_id format.")
+                cursor.execute(
+                    """
+                    SELECT fp.farm_profile_id
+                    FROM farm_profile fp
+                    INNER JOIN users u ON u.user_id = fp.user_id
+                    WHERE fp.farm_profile_id = %s
+                      AND u.status = 'active'
+                      AND u.user_role = 'farmer'
+                    LIMIT 1
+                    """,
+                    [fp_id],
+                )
+                if not cursor.fetchone():
+                    raise ValueError("Selected registered GRAINRISE Farmer was not found or is inactive.")
+                updates.append("farm_profile_id = %s")
+                params.append(fp_id)
+                updates.append("farmer_contact_id = NULL")
+            elif has_fc:
                 try:
                     fc_id = int(raw_fc)
                 except (TypeError, ValueError):
                     raise ValueError("Invalid farmer_contact_id format.")
-
                 cursor.execute(
                     """
                     SELECT farmer_contact_id
@@ -489,9 +536,11 @@ def update_active_product(
                 )
                 if not cursor.fetchone():
                     raise ValueError("Selected supplier/farmer contact was not found or does not belong to your branch.")
-
                 updates.append("farmer_contact_id = %s")
                 params.append(fc_id)
+                updates.append("farm_profile_id = NULL")
+            elif "farmer_contact_id" in data and "farm_profile_id" not in data:
+                raise ValueError("Supplier/farmer contact cannot be empty.")
 
             if not updates:
                 return get_encoder_product(supplier_profile_id, product_id)

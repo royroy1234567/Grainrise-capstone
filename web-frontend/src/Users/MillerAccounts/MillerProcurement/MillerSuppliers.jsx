@@ -105,12 +105,26 @@ const MillerSuppliers = () => {
   const { request } = useApi();
   const address = usePhilippineAddress();
 
+  // Segmented tabs: Non-GRAINRISE Farmers is strictly the DEFAULT landing tab
+  const [activeTab, setActiveTab] = useState("non_grainrise");
+
   const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
+
+  // Registered GRAINRISE Farmers state (strictly read-only)
+  const [grainriseFarmers, setGrainriseFarmers] = useState([]);
+  const [grainriseLoading, setGrainriseLoading] = useState(true);
+  const [grSearch, setGrSearch] = useState("");
+  const [grSortBy, setGrSortBy] = useState("");
+  const [grCurrentPage, setGrCurrentPage] = useState(1);
+  const [isGrModalOpen, setIsGrModalOpen] = useState(false);
+  const [selectedGrFarmer, setSelectedGrFarmer] = useState(null);
+  const [selectedGrFarmerDetail, setSelectedGrFarmerDetail] = useState(null);
+  const [grDetailLoading, setGrDetailLoading] = useState(false);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -152,9 +166,55 @@ const MillerSuppliers = () => {
     }
   }, [request]);
 
+  // Fetch registered GRAINRISE Farmers (read-only, branch-scoped history/ratings)
+  const fetchGrainriseFarmers = useCallback(async () => {
+    try {
+      setGrainriseLoading(true);
+      const res = await request("/miller-employees/procurement/suppliers/grainrise/", {
+        method: "GET",
+      });
+      const list = res?.data ?? (Array.isArray(res) ? res : []);
+      if (Array.isArray(list)) {
+        setGrainriseFarmers(list);
+      }
+    } catch (err) {
+      console.error("Failed to load registered GRAINRISE farmers:", err);
+    } finally {
+      setGrainriseLoading(false);
+    }
+  }, [request]);
+
   useEffect(() => {
     fetchSuppliers();
-  }, [fetchSuppliers]);
+    fetchGrainriseFarmers();
+  }, [fetchSuppliers, fetchGrainriseFarmers]);
+
+  const handleOpenGrDetails = async (row) => {
+    setSelectedGrFarmer(row);
+    setSelectedGrFarmerDetail(row);
+    setIsGrModalOpen(true);
+    setGrDetailLoading(true);
+    try {
+      const fpId = row.farm_profile_id || row.id;
+      const res = await request(`/miller-employees/procurement/suppliers/grainrise/${fpId}/`, {
+        method: "GET",
+      });
+      const data = res?.data || res;
+      if (data) {
+        setSelectedGrFarmerDetail(data);
+      }
+    } catch (err) {
+      console.error("Failed to load registered GRAINRISE farmer detail:", err);
+    } finally {
+      setGrDetailLoading(false);
+    }
+  };
+
+  const handleCloseGrModal = () => {
+    setIsGrModalOpen(false);
+    setSelectedGrFarmer(null);
+    setSelectedGrFarmerDetail(null);
+  };
 
   // Ensure provinces are loaded when entering edit mode
   useEffect(() => {
@@ -691,6 +751,150 @@ const MillerSuppliers = () => {
 
   const activeSupplierData = selectedSupplierDetail || selectedSupplier;
 
+  // Registered GRAINRISE Farmers filtering, sorting (unrated last), and 10-row pagination
+  const filteredGrainriseFarmers = useMemo(() => {
+    let list = [...grainriseFarmers];
+    const q = grSearch.trim().toLowerCase();
+    if (q) {
+      list = list.filter((f) => {
+        const farm = String(f.farm_lot_name || f.farm_name || "").toLowerCase();
+        const farmer = String(f.farmer_name || f.contact_person || "").toLowerCase();
+        const addr = String(f.address || "").toLowerCase();
+        const variety = String(f.rice_variety_currently_planted || "").toLowerCase();
+        const email = String(f.email || "").toLowerCase();
+        const phone = String(f.contact_number || "").toLowerCase();
+        return (
+          farm.includes(q) ||
+          farmer.includes(q) ||
+          addr.includes(q) ||
+          variety.includes(q) ||
+          email.includes(q) ||
+          phone.includes(q)
+        );
+      });
+    }
+
+    const getGrName = (f) => String(f.farm_lot_name || f.farm_name || f.farmer_name || "");
+    if (grSortBy === "name_asc") {
+      list.sort((a, b) => getGrName(a).localeCompare(getGrName(b)));
+    } else if (grSortBy === "name_desc") {
+      list.sort((a, b) => getGrName(b).localeCompare(getGrName(a)));
+    } else if (grSortBy === "rating_highest") {
+      list.sort((a, b) => {
+        const aRated = a.avg_rating != null && (a.rating_count ?? 0) > 0;
+        const bRated = b.avg_rating != null && (b.rating_count ?? 0) > 0;
+        if (aRated && !bRated) return -1;
+        if (!aRated && bRated) return 1;
+        if (!aRated && !bRated) return getGrName(a).localeCompare(getGrName(b));
+        return Number(b.avg_rating) - Number(a.avg_rating);
+      });
+    } else if (grSortBy === "rating_lowest") {
+      list.sort((a, b) => {
+        const aRated = a.avg_rating != null && (a.rating_count ?? 0) > 0;
+        const bRated = b.avg_rating != null && (b.rating_count ?? 0) > 0;
+        if (aRated && !bRated) return -1;
+        if (!aRated && bRated) return 1;
+        if (!aRated && !bRated) return getGrName(a).localeCompare(getGrName(b));
+        return Number(a.avg_rating) - Number(b.avg_rating);
+      });
+    } else if (grSortBy === "delivery_latest") {
+      list.sort((a, b) => {
+        const tA = a.last_received_at ? new Date(a.last_received_at).getTime() : 0;
+        const tB = b.last_received_at ? new Date(b.last_received_at).getTime() : 0;
+        return tB - tA;
+      });
+    } else if (grSortBy === "delivery_oldest") {
+      list.sort((a, b) => {
+        const tA = a.last_received_at ? new Date(a.last_received_at).getTime() : Infinity;
+        const tB = b.last_received_at ? new Date(b.last_received_at).getTime() : Infinity;
+        return tA - tB;
+      });
+    }
+
+    return list;
+  }, [grainriseFarmers, grSearch, grSortBy]);
+
+  useEffect(() => {
+    setGrCurrentPage(1);
+  }, [grSearch, grSortBy]);
+
+  const grTotalCount = filteredGrainriseFarmers.length;
+  const grTotalPages = Math.max(1, Math.ceil(grTotalCount / itemsPerPage));
+  const grStartIndex = (grCurrentPage - 1) * itemsPerPage;
+  const grPaginated = filteredGrainriseFarmers.slice(grStartIndex, grStartIndex + itemsPerPage);
+  const grTableSections = useMemo(() => [{ rows: grPaginated }], [grPaginated]);
+
+  const grainriseColumns = useMemo(
+    () => [
+      {
+        key: "farm",
+        label: "Farm / Farmer",
+        width: "34%",
+        render: (row) => (
+          <div>
+            <div className="text-[13px] font-medium text-slate-700">
+              {row.farm_lot_name || row.farm_name || "Registered Farm"}
+            </div>
+            {(row.farmer_name || row.contact_person) && (
+              <div className="text-xs text-slate-400 truncate max-w-sm">
+                {row.farmer_name || row.contact_person}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: "lastReceiving",
+        label: "Last Receiving",
+        width: "20%",
+        render: (row) => (
+          <span className="text-[13px] font-medium text-slate-700">
+            {row.last_received_formatted || (row.last_received_at ? formatDate(row.last_received_at) : "—")}
+          </span>
+        ),
+      },
+      {
+        key: "rating",
+        label: "Avg Rating",
+        width: "18%",
+        render: (row) => {
+          const avg = row.avg_rating ?? row.performance_rating;
+          const count = row.rating_count ?? 0;
+          if (avg != null && count > 0) {
+            return (
+              <div className="flex items-center gap-1.5">
+                <Star size={14} className="fill-amber-400 text-amber-400 shrink-0" />
+                <span className="text-[13px] font-medium text-slate-700">
+                  {Number(avg).toFixed(1)} <span className="text-xs text-slate-400">({count})</span>
+                </span>
+              </div>
+            );
+          }
+          return <span className="text-[13px] font-medium text-slate-400">N/A</span>;
+        },
+      },
+      {
+        key: "status",
+        label: "Status",
+        width: "13%",
+        render: () => (
+          <span className="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium bg-emerald-100 text-emerald-700 border border-emerald-200">
+            Active
+          </span>
+        ),
+      },
+      {
+        key: "action",
+        label: "Action",
+        width: "15%",
+        cellClassName: "text-center",
+      },
+    ],
+    []
+  );
+
+  const activeGrFarmerData = selectedGrFarmerDetail || selectedGrFarmer;
+
   return (
     <>
       <Breadcrumbs
@@ -700,12 +904,137 @@ const MillerSuppliers = () => {
         ]}
       />
 
-      <div className="mt-4 mb-6">
+      <div className="mt-4 mb-5">
         <h1 className="text-2xl md:text-3xl font-bold text-gray-900">Supplier Directory</h1>
         <p className="text-sm text-gray-500 mt-1">
           Browse and evaluate registered suppliers for your branch procurement operations.
         </p>
       </div>
+
+      {/* Segmented Tabs: Non-GRAINRISE Farmers (Default) | GRAINRISE Farmers */}
+      <div className="mb-5 border-b border-slate-200">
+        <div className="flex flex-wrap gap-6" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "non_grainrise"}
+            onClick={() => setActiveTab("non_grainrise")}
+            className={`pb-3 text-sm font-semibold transition-colors border-b-2 cursor-pointer flex items-center gap-2 ${
+              activeTab === "non_grainrise"
+                ? "border-[#0B5D1E] text-[#0B5D1E]"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <span>Non-GRAINRISE Farmers</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                activeTab === "non_grainrise"
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {suppliers.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "grainrise"}
+            onClick={() => setActiveTab("grainrise")}
+            className={`pb-3 text-sm font-semibold transition-colors border-b-2 cursor-pointer flex items-center gap-2 ${
+              activeTab === "grainrise"
+                ? "border-[#0B5D1E] text-[#0B5D1E]"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <span>GRAINRISE Farmers</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                activeTab === "grainrise"
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {grainriseFarmers.length}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {activeTab === "grainrise" ? (
+        <>
+          {/* GRAINRISE Farmers Toolbar */}
+          <div className="flex flex-col sm:flex-row gap-3 mb-4 items-center justify-between">
+            <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto flex-1 max-w-2xl">
+              <div className="relative flex-1 max-w-md w-full">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <Search size={16} className="text-gray-400" />
+                </div>
+                <input
+                  type="text"
+                  placeholder="Search farm name, farmer, variety, or location..."
+                  value={grSearch}
+                  onChange={(e) => setGrSearch(e.target.value)}
+                  className="block w-full pl-10 pr-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500 bg-white"
+                />
+              </div>
+
+              <div className="relative flex-1 sm:flex-none">
+                <select
+                  value={grSortBy}
+                  onChange={(e) => setGrSortBy(e.target.value)}
+                  className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                >
+                  <option value="">Sort By</option>
+                  <option value="name_asc">Farm Name (A–Z)</option>
+                  <option value="name_desc">Farm Name (Z–A)</option>
+                  <option value="delivery_latest">Latest Receiving</option>
+                  <option value="delivery_oldest">Oldest Receiving</option>
+                  <option value="rating_highest">Highest Rating</option>
+                  <option value="rating_lowest">Lowest Rating</option>
+                </select>
+                <ChevronDown
+                  size={16}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
+                />
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 border border-gray-200 rounded-full text-xs font-semibold text-gray-700 h-[38px] self-start sm:self-center">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+              <span>{grTotalCount} registered farmers</span>
+            </div>
+          </div>
+
+          {grainriseLoading ? (
+            <div className="w-full rounded-[14px] border border-slate-200 bg-white p-12 text-center shadow-[0_6px_18px_rgba(15,23,42,0.06)]">
+              <div className="flex justify-center items-center gap-2 text-slate-500 text-sm">
+                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-emerald-700" />
+                <span>Loading registered GRAINRISE farmers...</span>
+              </div>
+            </div>
+          ) : (
+            <SectionedTableCard
+              columns={grainriseColumns}
+              sections={grTableSections}
+              currentPage={grCurrentPage}
+              totalPages={grTotalPages}
+              onPageChange={setGrCurrentPage}
+              onViewDetails={handleOpenGrDetails}
+              viewDetailsLabel="View Details"
+              footerLabel={
+                grTotalCount === 0
+                  ? "Showing 0 registered farmers"
+                  : `Showing ${grStartIndex + 1}-${Math.min(grStartIndex + itemsPerPage, grTotalCount)} of ${grTotalCount} registered farmers`
+              }
+              emptyStateTitle="No registered farmers found"
+              emptyStateDescription="No active registered GRAINRISE farmers matched your search."
+            />
+          )}
+        </>
+      ) : (
+        <>
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row gap-3 mb-4 items-center justify-between">
@@ -798,6 +1127,188 @@ const MillerSuppliers = () => {
           emptyStateDescription="No registered suppliers matched your filter criteria."
         />
       )}
+        </>
+      )}
+
+      {/* ── Strictly Read-Only Registered GRAINRISE Farmer Details Modal ── */}
+      {isGrModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+            <div
+              className="relative w-full max-w-md sm:max-w-xl bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+                    {activeGrFarmerData?.farm_lot_name || activeGrFarmerData?.farm_name || "Registered Farmer"}
+                  </h2>
+                  <p className="text-xs text-slate-500 font-medium">
+                    GRAINRISE Farmer Details (Read-Only)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCloseGrModal}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                  aria-label="Close details"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="px-6 py-4 overflow-y-auto max-h-[calc(90vh-75px)] space-y-5">
+                {grDetailLoading && !selectedGrFarmerDetail ? (
+                  <div className="flex flex-col items-center justify-center py-12 text-slate-400">
+                    <Loader2 size={28} className="animate-spin text-emerald-600 mb-2" />
+                    <p className="text-sm font-medium text-slate-600">Loading farmer details...</p>
+                  </div>
+                ) : activeGrFarmerData ? (
+                  <>
+                    {/* Farm & Farmer Information */}
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2">
+                        Farm &amp; Farmer Information
+                      </div>
+                      <ModalDetailRow
+                        label="Farm Name"
+                        value={activeGrFarmerData.farm_lot_name || activeGrFarmerData.farm_name || "—"}
+                      />
+                      <ModalDetailRow
+                        label="Farmer Name"
+                        value={activeGrFarmerData.farmer_name || activeGrFarmerData.contact_person || "—"}
+                      />
+                      <ModalDetailRow
+                        label="Contact Number"
+                        value={activeGrFarmerData.contact_number || "—"}
+                      />
+                      <ModalDetailRow
+                        label="Email"
+                        value={activeGrFarmerData.email || "—"}
+                      />
+                      <ModalDetailRow
+                        label="Address"
+                        value={activeGrFarmerData.address || "—"}
+                      />
+                      {activeGrFarmerData.rice_variety_currently_planted && (
+                        <ModalDetailRow
+                          label="Rice Variety"
+                          value={activeGrFarmerData.rice_variety_currently_planted}
+                        />
+                      )}
+                      {activeGrFarmerData.total_farm_area_hectares != null && (
+                        <ModalDetailRow
+                          label="Farm Area"
+                          value={`${activeGrFarmerData.total_farm_area_hectares} ha`}
+                        />
+                      )}
+                      <ModalDetailRow label="Average Rating">
+                        {activeGrFarmerData.avg_rating != null && (activeGrFarmerData.rating_count ?? 0) > 0 ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                            <Star size={13} className="fill-amber-400 text-amber-400" />
+                            {Number(activeGrFarmerData.avg_rating).toFixed(1)} ({activeGrFarmerData.rating_count})
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400">Not Rated Yet</span>
+                        )}
+                      </ModalDetailRow>
+                    </div>
+
+                    {/* Active Purchase (Branch-Scoped) */}
+                    <div className="border-t border-slate-100 pt-3 space-y-2">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                        Active Purchase ({activeGrFarmerData.active_purchases?.length || 0})
+                      </div>
+                      {Array.isArray(activeGrFarmerData.active_purchases) &&
+                      activeGrFarmerData.active_purchases.length > 0 ? (
+                        <div className="border border-slate-200 rounded-xl overflow-hidden">
+                          <table className="w-full text-xs text-left">
+                            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold">
+                              <tr>
+                                <th className="px-3 py-2">Batch No.</th>
+                                <th className="px-3 py-2">Variant</th>
+                                <th className="px-3 py-2 text-right">Qty</th>
+                                <th className="px-3 py-2 text-center">Status</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {activeGrFarmerData.active_purchases.map((ap) => (
+                                <tr key={ap.inbound_order_id}>
+                                  <td className="px-3 py-2 font-medium text-slate-800">{ap.batch_no}</td>
+                                  <td className="px-3 py-2 text-slate-600">{ap.product_name}</td>
+                                  <td className="px-3 py-2 text-right text-slate-700">
+                                    {Number(ap.ordered_quantity || 0).toLocaleString()} kg
+                                  </td>
+                                  <td className="px-3 py-2 text-center capitalize text-slate-700">
+                                    {String(ap.status || "").replace("_", " ")}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500">
+                          No active purchases for your branch.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Procurement History (Branch-Scoped) */}
+                    <div className="border-t border-slate-100 pt-3 space-y-2">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                        Procurement History ({activeGrFarmerData.procurement_history?.length || 0})
+                      </div>
+                      {Array.isArray(activeGrFarmerData.procurement_history) &&
+                      activeGrFarmerData.procurement_history.length > 0 ? (
+                        <div className="border border-slate-200 rounded-xl overflow-hidden">
+                          <table className="w-full text-xs text-left">
+                            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold">
+                              <tr>
+                                <th className="px-3 py-2">Ref No.</th>
+                                <th className="px-3 py-2">Date</th>
+                                <th className="px-3 py-2 text-right">Good Qty</th>
+                                <th className="px-3 py-2 text-center">Rating</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {activeGrFarmerData.procurement_history.map((ph) => (
+                                <tr key={ph.receiving_id}>
+                                  <td className="px-3 py-2 font-medium text-slate-800">
+                                    {ph.receiving_reference_no}
+                                  </td>
+                                  <td className="px-3 py-2 text-slate-500">{ph.received_date || "—"}</td>
+                                  <td className="px-3 py-2 text-right text-slate-700">
+                                    {Number(ph.received_good || 0).toLocaleString()} kg
+                                  </td>
+                                  <td className="px-3 py-2 text-center">
+                                    {ph.rating != null ? (
+                                      <span className="inline-flex items-center gap-1 text-xs text-slate-700">
+                                        <Star size={12} className="fill-amber-400 text-amber-400" />
+                                        {Number(ph.rating).toFixed(1)}
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-400">—</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500">
+                          No receiving history recorded for your branch yet.
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Toast Notification */}
       {toastMsg && (

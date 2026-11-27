@@ -30,10 +30,12 @@ import {
   Tractor,
   Megaphone,
   ShieldAlert,
+  LogOut,
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { translations, useLanguagePreference } from "../../lib/translations";
 import Logo from "../../assets/Logo.png";
+import { openLogoutModal } from "../Modals/LogoutConfirmModal";
 
 export const getUserSidebarConfig = (role = "admin") => {
   const menuConfigs = {
@@ -1479,6 +1481,32 @@ const UserSidebar = ({
           </div>
         ))}
       </nav>
+
+      {/* Sidebar Footer / Logout Action */}
+      <div className="p-3 border-t border-gray-200 mt-auto shrink-0 bg-white">
+        <button
+          type="button"
+          onClick={() => {
+            onClose?.();
+            openLogoutModal();
+          }}
+          title={isMinimized ? "Log Out" : ""}
+          className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-red-600 hover:bg-red-50 hover:text-red-700 transition-all duration-200 ease-in-out cursor-pointer w-full ${
+            isMinimized ? "md:justify-center md:px-0" : "justify-start"
+          }`}
+        >
+          <LogOut size={19} className="shrink-0 text-red-600" />
+          <span
+            className={`whitespace-nowrap transition-all duration-300 ease-in-out ${
+              isMinimized
+                ? "md:w-0 md:opacity-0 overflow-hidden"
+                : "w-auto opacity-100"
+            }`}
+          >
+            Log Out
+          </span>
+        </button>
+      </div>
     </aside>
   );
 };

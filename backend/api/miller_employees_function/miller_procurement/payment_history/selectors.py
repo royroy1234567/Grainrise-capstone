@@ -21,11 +21,27 @@ def _row_to_dict(cursor):
     return dict(zip(columns, row))
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE Farmers
+    and Non-GRAINRISE farmer_contacts.
     """
+    if farm_profile_id is not None:
+        farm_lot = str(farm_lot_name or "").strip()
+        if farm_lot:
+            return farm_lot
+        farmer = str(farmer_name or "").strip()
+        if farmer:
+            return farmer
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -366,6 +382,7 @@ def get_payment_history_list(supplier_profile_id, filters=None):
             iph.order_id,
             iph.supplier_profile_id,
             iph.farmer_contact_id,
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
             iph.receiving_reference_no,
             iph.total_received,
             iph.received_good,
@@ -383,6 +400,8 @@ def get_payment_history_list(supplier_profile_id, filters=None):
             fc.organization,
             fc.supplier_farm,
             fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
             mfppr.payment_method,
             mfppr.payment_reference_id,
             mfppr.requested_at,
@@ -398,8 +417,12 @@ def get_payment_history_list(supplier_profile_id, filters=None):
             ON io.inbound_order_id = iph.order_id
            AND io.supplier_profile_id = iph.supplier_profile_id
         LEFT JOIN farmer_contacts fc
-            ON fc.farmer_contact_id = iph.farmer_contact_id
+            ON fc.farmer_contact_id = COALESCE(iph.farmer_contact_id, io.farmer_contact_id)
            AND fc.supplier_profile_id = iph.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         LEFT JOIN miller_finance_payables_payment_references mfppr
             ON mfppr.receiving_id = iph.receiving_id
         LEFT JOIN supplier_employees rec_emp
@@ -422,6 +445,9 @@ def get_payment_history_list(supplier_profile_id, filters=None):
             row.get("organization"),
             row.get("supplier_farm"),
             row.get("contact_person"),
+            farm_lot_name=row.get("farm_lot_name"),
+            farmer_name=row.get("farmer_name"),
+            farm_profile_id=row.get("farm_profile_id"),
         )
 
         total_received = float(row.get("total_received") or 0.0)

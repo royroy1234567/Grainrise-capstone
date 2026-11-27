@@ -11,7 +11,8 @@ import CompleteProfile from "./Login/CompleteProfile";
 import DashboardPreview from "./DashboardPreview";
 
 import WarehouseEncoderLayout from "./Components/Major-Components/MainPageLayout";
-import AdminProtectedRoute, { ProtectedRoute } from "./Components/Major-Components/AdminProtectedRoute";
+import AdminProtectedRoute, { ProtectedRoute, PublicAuthRoute } from "./Components/Major-Components/AdminProtectedRoute";
+import { GlobalLogoutModal } from "./Components/Modals/LogoutConfirmModal";
 
 
 import FloatingChatbot from "./Components/Minor-Components/FloatingChatbot";
@@ -250,6 +251,7 @@ import MillerDriverAssignedHistory from "./Users/MillerAccounts/MillerDriver/Mil
 
 import MillerManagerDashboard from "./Users/MillerAccounts/MillerManager/MillerManagerDashboard";
 import MillerSupplierManagement from "./Users/MillerAccounts/MillerManager/SupplierManagement";
+import MillerGrainriseFarmerDetails from "./Users/MillerAccounts/MillerManager/GrainriseFarmerDetails";
 import MillerSupplierDetails from "./Users/MillerAccounts/MillerManager/SupplierDetails";
 import MillerOrderApproval from "./Users/MillerAccounts/MillerManager/MillerOrderApproval";
 import MillerExpenseManagement from "./Users/MillerAccounts/MillerManager/MillerExpenseManagement";
@@ -354,16 +356,40 @@ function App() {
         <Route path="/public/news/:id" element={<PublicArticlePreview />} />
         <Route path="/public/announcements/:id" element={<PublicArticlePreview />} />
 
-        <Route path="/" element={<LandingPage />} />
+        {/* Public Authentication Routes (Guarded: Authenticated users redirected to dashboard) */}
+        <Route element={<PublicAuthRoute />}>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/admin-login" element={<AdminLogin />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/change-password" element={<ChangePassword />} />
+
+          {/* Registration routes disabled - redirected to Partner With Us */}
+          <Route path="/register" element={<Navigate to="/partner-with-us" replace />} />
+          <Route path="/register/*" element={<Navigate to="/partner-with-us" replace />} />
+          <Route path="/partner-with-us" element={<PartnerWithUs />} />
+          <Route path="/partner-with-us/verify-email/:token" element={<PartnerWithUs />} />
+          <Route path="/partner-with-us/verify-email" element={<PartnerWithUs />} />
+          <Route path="/partner-with-us/verify-sms/:token" element={<PartnerWithUs />} />
+          <Route path="/partner-with-us/verify-sms" element={<PartnerWithUs />} />
+          <Route path="/login-assistance" element={<LoginAssistance />} />
+          <Route path="/recover-access" element={<LoginAssistance />} />
+
+          <Route
+            path="/retailer/mobile-register"
+            element={<RetailerMobileRegistrationView />}
+          />
+          <Route
+            path="/retailer-mobile/register"
+            element={<RetailerMobileRegistrationView />}
+          />
+          <Route
+            path="/retailer/mobile-login"
+            element={<RetailerMobileLoginPage />}
+          />
+        </Route>
+
         <Route path="/dashboard-preview" element={<DashboardPreview />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/admin-login" element={<AdminLogin />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/change-password" element={<ChangePassword />} />
-
-
-
-
         <Route
           path="/retailer/mobile-preview"
           element={<RetailerMobilePreviewPage />}
@@ -397,18 +423,6 @@ function App() {
           element={<FarmerMobilePreviewPage />}
         />
         <Route
-          path="/retailer/mobile-register"
-          element={<RetailerMobileRegistrationView />}
-        />
-        <Route
-          path="/retailer-mobile/register"
-          element={<RetailerMobileRegistrationView />}
-        />
-        <Route
-          path="/retailer/mobile-login"
-          element={<RetailerMobileLoginPage />}
-        />
-        <Route
           path="/startup/mobile-preview"
           element={<StartupMobileApp />}
         />
@@ -417,26 +431,11 @@ function App() {
           element={<StartupMobileApp />}
         />
 
-
-        {/* Registration routes disabled - redirected to Partner With Us */}
-        <Route path="/register" element={<Navigate to="/partner-with-us" replace />} />
-        <Route path="/register/*" element={<Navigate to="/partner-with-us" replace />} />
-
-        {/* ==================================================
-              OPERATION SUPPORT & PUBLIC INQUIRIES
-          ================================================== */}
-
+        {/* Operation Support & Public Inquiries */}
         <Route path="/contact-us" element={<ContactUs />} />
-        <Route path="/partner-with-us" element={<PartnerWithUs />} />
-        <Route path="/partner-with-us/verify-email/:token" element={<PartnerWithUs />} />
-        <Route path="/partner-with-us/verify-email" element={<PartnerWithUs />} />
-        <Route path="/partner-with-us/verify-sms/:token" element={<PartnerWithUs />} />
-        <Route path="/partner-with-us/verify-sms" element={<PartnerWithUs />} />
         <Route path="/contact" element={<ContactUs />} />
         <Route path="/contact-support" element={<ContactSupport />} />
         <Route path="/support" element={<ContactSupport />} />
-        <Route path="/login-assistance" element={<LoginAssistance />} />
-        <Route path="/recover-access" element={<LoginAssistance />} />
         <Route path="/faqs" element={<FrequentlyAskedQuestions />} />
         <Route path="/faq" element={<FrequentlyAskedQuestions />} />
         <Route path="/help" element={<FrequentlyAskedQuestions />} />
@@ -1314,6 +1313,11 @@ function App() {
             />
 
             <Route
+              path="/miller-manager/suppliers/grainrise/:farmProfileId"
+              element={<MillerGrainriseFarmerDetails />}
+            />
+
+            <Route
               path="/miller-manager/suppliers/:supplierId"
               element={<MillerSupplierDetails />}
             />
@@ -1676,6 +1680,7 @@ function App() {
 
       </Routes>
 
+      <GlobalLogoutModal />
       <FloatingChatbot />
     </BrowserRouter>
   );

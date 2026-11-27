@@ -12,6 +12,7 @@ from django.utils import timezone
 from .selectors import (
     get_branch_business_info,
     get_product_for_request,
+    get_farmer_inventory_product_for_validation,
 )
 
 logger = logging.getLogger("grainrise.encoder.request_orders")
@@ -120,7 +121,12 @@ def validate_request_order_dates(target_arrival_date, required_by_date):
     return target_arrival_date, required_by_date
 
 
-def validate_forecast_data(forecast_data, expected_product_id=None, expected_supplier_id=None):
+def validate_forecast_data(
+    forecast_data,
+    expected_product_id=None,
+    expected_supplier_id=None,
+    expected_farm_profile_id=None,
+):
     """
     Validate completeness of demand forecasting data before creating a request order.
     Rejects missing or incomplete forecast data with a 400 error.
@@ -198,7 +204,13 @@ def validate_forecast_data(forecast_data, expected_product_id=None, expected_sup
         except (ValueError, TypeError):
             raise RequestOrderValidationError(error_msg)
 
-    if expected_supplier_id is not None and "supplier_id" in forecast_data and forecast_data["supplier_id"] is not None:
+    if expected_farm_profile_id is not None and "farm_profile_id" in forecast_data and forecast_data["farm_profile_id"] is not None:
+        try:
+            if int(forecast_data["farm_profile_id"]) != int(expected_farm_profile_id):
+                raise RequestOrderValidationError(error_msg)
+        except (ValueError, TypeError):
+            raise RequestOrderValidationError(error_msg)
+    elif expected_supplier_id is not None and "supplier_id" in forecast_data and forecast_data["supplier_id"] is not None:
         try:
             if int(forecast_data["supplier_id"]) != int(expected_supplier_id):
                 raise RequestOrderValidationError(error_msg)
@@ -221,11 +233,13 @@ def create_encoder_request_order(
     supplier_profile_id,
     supplier_employee_id,
     product_id,
-    supplier_id,
-    order_quantity,
-    stock_quantity,
-    target_arrival_date,
-    required_by_date,
+    supplier_id=None,
+    farm_profile_id=None,
+    farm_product_id=None,
+    order_quantity=None,
+    stock_quantity=None,
+    target_arrival_date=None,
+    required_by_date=None,
     notes=None,
     replacement_file=None,
     forecast_data=None,
@@ -241,6 +255,13 @@ def create_encoder_request_order(
     if not supplier_profile_id or not supplier_employee_id:
         raise RequestOrderValidationError("Encoder identity and branch scoping are required.")
 
+    if supplier_id is not None and farm_profile_id is not None:
+        raise RequestOrderValidationError(
+            "Provide either a registered GRAINRISE Farmer or a Non-GRAINRISE supplier, not both."
+        )
+    if supplier_id is None and farm_profile_id is None:
+        raise RequestOrderValidationError("Supplier selection is required.")
+
     branch_info = get_branch_business_info(supplier_profile_id)
     if not branch_info:
         raise RequestOrderValidationError("Authenticated branch profile could not be found.")
@@ -252,6 +273,7 @@ def create_encoder_request_order(
         supplier_profile_id=supplier_profile_id,
         product_id=product_id,
         supplier_id=supplier_id,
+        farm_profile_id=farm_profile_id,
     )
     if not product:
         raise RequestOrderValidationError(
@@ -262,6 +284,54 @@ def create_encoder_request_order(
         raise RequestOrderValidationError(
             f"Selected product is healthy and not eligible for request orders: {product.get('eligibility_reason')}."
         )
+
+    # 2b. Validate farm_product_id strictly for registered GRAINRISE Farmers (and forbid for Non-GRAINRISE)
+    resolved_farm_profile_id = product.get("farm_profile_id")
+    resolved_farmer_contact_id = (
+        None if resolved_farm_profile_id is not None else product.get("farmer_contact_id")
+    )
+    resolved_farm_product_id = None
+
+    if resolved_farm_profile_id is not None:
+        if farm_product_id is None or str(farm_product_id).strip() == "":
+            raise RequestOrderValidationError(
+                "A valid Farmer Inventory Product selection is required for registered GRAINRISE Farmer requests."
+            )
+        try:
+            fp_id_int = int(farm_product_id)
+        except (TypeError, ValueError):
+            raise RequestOrderValidationError("Invalid Farmer Inventory Product ID format.")
+
+        farmer_prod = get_farmer_inventory_product_for_validation(fp_id_int)
+        if not farmer_prod:
+            raise RequestOrderValidationError(
+                "Selected Farmer Inventory Product does not exist."
+            )
+        if int(farmer_prod["farm_profile_id"]) != int(resolved_farm_profile_id):
+            raise RequestOrderValidationError(
+                "Selected Farmer Inventory Product does not belong to the selected registered GRAINRISE Farmer."
+            )
+        if (
+            str(farmer_prod.get("farmer_user_role") or "").strip().lower() != "farmer"
+            or str(farmer_prod.get("farmer_user_status") or "").strip().lower() != "active"
+        ):
+            raise RequestOrderValidationError(
+                "Selected registered Farmer account is not active."
+            )
+        if str(farmer_prod.get("product_status") or "").strip().lower() != "active":
+            raise RequestOrderValidationError(
+                "Selected Farmer Inventory Product is not active."
+            )
+        if float(farmer_prod.get("stock_quantity_kg") or 0.0) <= 0:
+            raise RequestOrderValidationError(
+                "Selected Farmer Inventory Product has no available stock."
+            )
+        resolved_farm_product_id = fp_id_int
+    else:
+        if farm_product_id is not None and str(farm_product_id).strip() != "":
+            raise RequestOrderValidationError(
+                "Farmer Inventory Product (farm_product_id) cannot be attached to a Non-GRAINRISE supplier request."
+            )
 
     # 3. Validate quantities
     try:
@@ -282,7 +352,8 @@ def create_encoder_request_order(
     val_fc = validate_forecast_data(
         forecast_data,
         expected_product_id=product_id,
-        expected_supplier_id=supplier_id,
+        expected_supplier_id=product.get("farmer_contact_id"),
+        expected_farm_profile_id=product.get("farm_profile_id"),
     )
     rec_qty = val_fc["rec_qty"]
     base_qty = val_fc["base_qty"]
@@ -328,12 +399,14 @@ def create_encoder_request_order(
                 cursor=cursor,
             )
 
-            # Insert into inbound_order
+            # Insert into inbound_order (mutually exclusive farmer_contact_id vs farm_profile_id + farm_product_id)
             cursor.execute(
                 """
                 INSERT INTO inbound_order (
                     supplier_profile_id,
                     farmer_contact_id,
+                    farm_profile_id,
+                    farm_product_id,
                     batch_no,
                     product_name,
                     product_description,
@@ -343,11 +416,13 @@ def create_encoder_request_order(
                     status,
                     created_at,
                     updated_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'requested', NOW(), NOW())
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'requested', NOW(), NOW())
                 """,
                 [
                     supplier_profile_id,
-                    product.get("farmer_contact_id"),
+                    resolved_farmer_contact_id,
+                    resolved_farm_profile_id,
+                    resolved_farm_product_id,
                     batch_no,
                     product.get("product_name"),
                     combined_desc,
@@ -436,6 +511,11 @@ def create_encoder_request_order(
         "inbound_order_id": inbound_order_id,
         "batch_no": batch_no,
         "product_name": product.get("product_name"),
+        "farmer_contact_id": resolved_farmer_contact_id,
+        "farm_profile_id": resolved_farm_profile_id,
+        "farm_product_id": resolved_farm_product_id,
+        "supplier_source": product.get("supplier_source"),
+        "supplier_display_name": product.get("supplier_display_name"),
         "ordered_quantity": order_qty_val,
         "target_arrival_date": str(clean_target_date),
         "required_by_date": str(clean_required_date),

@@ -41,6 +41,12 @@ const STOCK_FILTER_OPTIONS = [
   { value: "out", label: "Out of Stock" },
 ];
 
+const SOURCE_FILTER_OPTIONS = [
+  { value: "all", label: "All Sources" },
+  { value: "grainrise", label: "GRAINRISE Farmers" },
+  { value: "non_grainrise", label: "Non-GRAINRISE" },
+];
+
 const ROWS_PER_PAGE = 10;
 
 // ─── Stock Level Helpers (Derived Only) ─────────────────────────────────────────
@@ -216,15 +222,18 @@ export default function MillerEncoderStockManagement() {
 
   const [search, setSearch] = useState("");
   const [stockFilter, setStockFilter] = useState("all");
+  const [sourceFilter, setSourceFilter] = useState("all");
   const [sortBy, setSortBy] = useState("variant-asc");
   const [currentPage, setCurrentPage] = useState(1);
   const [modalState, setModalState] = useState({ type: null, product: null });
   const [toast, setToast] = useState(null);
 
   const [showStockDrop, setShowStockDrop] = useState(false);
+  const [showSourceDrop, setShowSourceDrop] = useState(false);
   const [showSortDrop, setShowSortDrop] = useState(false);
 
   const stockRef = useRef(null);
+  const sourceRef = useRef(null);
   const sortRef = useRef(null);
 
   // Outside click for filter dropdowns
@@ -232,6 +241,9 @@ export default function MillerEncoderStockManagement() {
     const handleClickOutside = (e) => {
       if (stockRef.current && !stockRef.current.contains(e.target)) {
         setShowStockDrop(false);
+      }
+      if (sourceRef.current && !sourceRef.current.contains(e.target)) {
+        setShowSourceDrop(false);
       }
       if (sortRef.current && !sortRef.current.contains(e.target)) {
         setShowSortDrop(false);
@@ -465,12 +477,22 @@ export default function MillerEncoderStockManagement() {
 
   const filtered = useMemo(() => {
     let result = basePool;
+    if (sourceFilter && sourceFilter !== "all") {
+      result = result.filter((p) => {
+        const src =
+          p.supplier_source ||
+          (p.farm_profile_id != null ? "grainrise" : "non_grainrise");
+        return src === sourceFilter;
+      });
+    }
     if (search.trim()) {
       const q = search.toLowerCase();
       result = result.filter((p) => {
         const code = String(p.product_code || "").toLowerCase();
         const name = String(p.product_name || "").toLowerCase();
         const supplier = String(p.supplier_display_name || "").toLowerCase();
+        const farmLot = String(p.farm_lot_name || "").toLowerCase();
+        const farmer = String(p.farmer_name || "").toLowerCase();
         const shelf = String(p.shelf_location || "").toLowerCase();
         const reason = String(p.archive_reason || "").toLowerCase();
 
@@ -478,13 +500,15 @@ export default function MillerEncoderStockManagement() {
           code.includes(q) ||
           name.includes(q) ||
           supplier.includes(q) ||
+          farmLot.includes(q) ||
+          farmer.includes(q) ||
           shelf.includes(q) ||
           (activeTab === "archive" && reason.includes(q))
         );
       });
     }
     return sortProducts(result, sortBy, stockFilter);
-  }, [basePool, search, sortBy, stockFilter, activeTab]);
+  }, [basePool, search, sortBy, stockFilter, sourceFilter, activeTab]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ROWS_PER_PAGE));
   const pageSlice = filtered.slice(
@@ -556,12 +580,64 @@ export default function MillerEncoderStockManagement() {
 
           {/* Filters */}
           <div className="flex flex-wrap gap-2 w-full sm:w-auto items-center">
+            {/* Supplier Source Dropdown */}
+            <div className="relative w-full sm:w-auto" ref={sourceRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSourceDrop((prev) => !prev);
+                  setShowStockDrop(false);
+                  setShowSortDrop(false);
+                }}
+                className={`flex items-center gap-2 border border-gray-200 bg-white px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full sm:w-auto justify-center transition-colors cursor-pointer ${
+                  sourceFilter !== "all"
+                    ? "border-emerald-500 text-emerald-700 bg-emerald-50/40"
+                    : ""
+                }`}
+              >
+                <span>
+                  {SOURCE_FILTER_OPTIONS.find((o) => o.value === sourceFilter)
+                    ?.label || "All Sources"}
+                </span>
+                <ChevronDown
+                  size={16}
+                  className={`text-gray-500 transition-transform duration-200 ${
+                    showSourceDrop ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {showSourceDrop && (
+                <div className="absolute top-full mt-2 right-0 bg-white border border-gray-200 rounded-xl shadow-lg p-1.5 z-20 min-w-[180px]">
+                  {SOURCE_FILTER_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setSourceFilter(opt.value);
+                        setCurrentPage(1);
+                        setShowSourceDrop(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        sourceFilter === opt.value
+                          ? "bg-[#EAF7E8] text-[#0B5D1E] font-bold"
+                          : "text-gray-700 hover:bg-gray-100"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Stock Level Dropdown */}
             <div className="relative w-full sm:w-auto" ref={stockRef}>
               <button
                 type="button"
                 onClick={() => {
                   setShowStockDrop((prev) => !prev);
+                  setShowSourceDrop(false);
                   setShowSortDrop(false);
                 }}
                 className={`flex items-center gap-2 border border-gray-200 bg-white px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full sm:w-auto justify-center transition-colors cursor-pointer ${
@@ -778,9 +854,22 @@ export default function MillerEncoderStockManagement() {
                       {/* Supplier (Standard tabs only) */}
                       {activeTab !== "archive" && (
                         <td className="px-4 py-3 text-[13px] font-medium text-slate-700 whitespace-nowrap">
-                          <span>
-                            {product.supplier_display_name || "—"}
-                          </span>
+                          <div className="flex flex-col items-start gap-0.5">
+                            <span>{product.supplier_display_name || "—"}</span>
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                product.supplier_source === "grainrise" ||
+                                product.farm_profile_id != null
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : "bg-slate-100 text-slate-600 border border-slate-200"
+                              }`}
+                            >
+                              {product.supplier_source === "grainrise" ||
+                              product.farm_profile_id != null
+                                ? "GRAINRISE Farmer"
+                                : "Non-GRAINRISE"}
+                            </span>
+                          </div>
                         </td>
                       )}
 

@@ -13,6 +13,62 @@ const statusStyleMap = {
   inactive: "bg-slate-100 text-slate-700 border border-slate-200",
 };
 
+// Sorting shared by both segments (matches Warehouse Supplier Management):
+// ratings high→low / low→high with unrated suppliers always last, and name A–Z / Z–A.
+const applySupplierSort = (list, sortKey, getName) => {
+  if (sortKey === "all") return list;
+
+  if (sortKey === "name_asc" || sortKey === "name_desc") {
+    const dir = sortKey === "name_asc" ? 1 : -1;
+    return [...list].sort(
+      (a, b) =>
+        dir *
+        (getName(a) || "").localeCompare(getName(b) || "", undefined, {
+          sensitivity: "base",
+        })
+    );
+  }
+
+  return [...list].sort((a, b) => {
+    const aVal = a.avg_rating != null ? Number(a.avg_rating) : null;
+    const bVal = b.avg_rating != null ? Number(b.avg_rating) : null;
+    if (aVal === null && bVal === null) return 0;
+    if (aVal === null) return 1;
+    if (bVal === null) return -1;
+    return sortKey === "high_to_low" ? bVal - aVal : aVal - bVal;
+  });
+};
+
+const getFarmName = (farm) => farm?.farm_name || farm?.farmer_name || "";
+const getContactName = (item) =>
+  item?.supplier_farm || item?.organization || item?.contact_person || "";
+
+const renderRatings = (row) =>
+  row.avg_rating != null && !isNaN(Number(row.avg_rating)) ? (
+    <div className="flex items-center gap-1.5">
+      <div className="flex text-amber-400">
+        {[1, 2, 3, 4, 5].map((star) => (
+          <Star
+            key={star}
+            size={13}
+            fill={star <= Math.round(Number(row.avg_rating)) ? "currentColor" : "none"}
+            className={
+              star <= Math.round(Number(row.avg_rating)) ? "text-amber-400" : "text-gray-300"
+            }
+          />
+        ))}
+      </div>
+      <span className="text-xs font-semibold text-slate-700">
+        {Number(row.avg_rating).toFixed(1)}
+      </span>
+      {row.rating_count ? (
+        <span className="text-[11px] text-slate-400">({row.rating_count})</span>
+      ) : null}
+    </div>
+  ) : (
+    <span className="text-slate-400 font-medium text-xs">No ratings yet</span>
+  );
+
 const INITIAL_SUPPLIER_FORM = {
   supplier_profile_id: "",
   supplier_farm: "",
@@ -36,6 +92,17 @@ export default function SupplierManagement() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedBranch, setSelectedBranch] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
+  const [nonGrainriseSort, setNonGrainriseSort] = useState("all");
+
+  // Segment: "grainrise" (registered farmers) | "nongrainrise" (farmer_contacts)
+  const [activeSegment, setActiveSegment] = useState("grainrise");
+  const [grainriseFarmers, setGrainriseFarmers] = useState([]);
+  const [grainriseLoading, setGrainriseLoading] = useState(true);
+  const [grainriseError, setGrainriseError] = useState("");
+  const [nonGrainriseError, setNonGrainriseError] = useState("");
+  const [grainriseSearch, setGrainriseSearch] = useState("");
+  const [grainriseSort, setGrainriseSort] = useState("all");
+  const [grainrisePage, setGrainrisePage] = useState(1);
 
   // Modal State
   const [showAddModal, setShowAddModal] = useState(false);
@@ -70,17 +137,49 @@ export default function SupplierManagement() {
     }
   }, [request]);
 
+  // Fetch registered GRAINRISE farmers (read-only, branch-scoped ratings/receiving)
+  const fetchGrainriseFarmers = useCallback(async () => {
+    try {
+      setGrainriseLoading(true);
+      setGrainriseError("");
+      const res = await request("/miller/suppliers/grainrise/", {
+        method: "GET",
+        throwOnError: true,
+      });
+      const raw = res?.data ?? (Array.isArray(res) ? res : []);
+      if (Array.isArray(raw)) {
+        setGrainriseFarmers(raw);
+      } else {
+        setGrainriseFarmers([]);
+      }
+    } catch (err) {
+      console.error("Failed to load registered farmers:", err);
+      setGrainriseFarmers([]);
+      setGrainriseError(err?.message || "Failed to load registered farmers.");
+    } finally {
+      setGrainriseLoading(false);
+    }
+  }, [request]);
+
   // Fetch suppliers owned by Miller
   const fetchSuppliers = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await request("/miller/suppliers/", { method: "GET" });
+      setNonGrainriseError("");
+      const res = await request("/miller/suppliers/", {
+        method: "GET",
+        throwOnError: true,
+      });
       const raw = res?.data ?? (Array.isArray(res) ? res : []);
       if (Array.isArray(raw)) {
         setSuppliers(raw);
+      } else {
+        setSuppliers([]);
       }
     } catch (err) {
       console.error("Failed to load miller suppliers:", err);
+      setSuppliers([]);
+      setNonGrainriseError(err?.message || "Failed to load external farmers.");
     } finally {
       setLoading(false);
     }
@@ -89,7 +188,8 @@ export default function SupplierManagement() {
   useEffect(() => {
     fetchBranches();
     fetchSuppliers();
-  }, [fetchBranches, fetchSuppliers]);
+    fetchGrainriseFarmers();
+  }, [fetchBranches, fetchSuppliers, fetchGrainriseFarmers]);
 
   // Ensure provinces are loaded when modal is opened or if options are empty
   useEffect(() => {
@@ -364,7 +464,7 @@ export default function SupplierManagement() {
 
   // Filtered suppliers
   const filtered = useMemo(() => {
-    return suppliers.filter((item) => {
+    const base = suppliers.filter((item) => {
       if (statusFilter !== "all") {
         const itemStatus = (item.status || "active").toLowerCase();
         if (itemStatus !== statusFilter.toLowerCase()) return false;
@@ -387,7 +487,8 @@ export default function SupplierManagement() {
 
       return true;
     });
-  }, [suppliers, statusFilter, selectedBranch, search]);
+    return applySupplierSort(base, nonGrainriseSort, getContactName);
+  }, [suppliers, statusFilter, selectedBranch, search, nonGrainriseSort]);
 
   const itemsPerPage = 10;
   const totalCount = filtered.length;
@@ -396,17 +497,40 @@ export default function SupplierManagement() {
   const paginated = filtered.slice(startIndex, startIndex + itemsPerPage);
   const tableSections = useMemo(() => [{ rows: paginated }], [paginated]);
 
-  const columns = useMemo(
+  // Registered GRAINRISE farmers: search + sort + 10 per page
+  const filteredGrainrise = useMemo(() => {
+    const q = grainriseSearch.trim().toLowerCase();
+    let result = grainriseFarmers;
+    if (q) {
+      result = result.filter(
+        (f) =>
+          (f.farm_name || "").toLowerCase().includes(q) ||
+          (f.farmer_name || "").toLowerCase().includes(q) ||
+          (f.address || "").toLowerCase().includes(q) ||
+          (f.contact_number || "").toLowerCase().includes(q) ||
+          (f.email || "").toLowerCase().includes(q) ||
+          (f.rice_variety || "").toLowerCase().includes(q)
+      );
+    }
+    return applySupplierSort(result, grainriseSort, getFarmName);
+  }, [grainriseFarmers, grainriseSearch, grainriseSort]);
+
+  const totalGrainriseCount = filteredGrainrise.length;
+  const totalGrainrisePages = Math.max(1, Math.ceil(totalGrainriseCount / itemsPerPage));
+  const paginatedGrainrise = useMemo(() => {
+    const start = (grainrisePage - 1) * itemsPerPage;
+    return filteredGrainrise.slice(start, start + itemsPerPage);
+  }, [filteredGrainrise, grainrisePage]);
+
+  const grainriseColumns = useMemo(
     () => [
       {
-        key: "supplier_farm",
-        label: "Supplier / Farm",
-        width: "24%",
+        key: "farm_name",
+        label: "Farm Name",
+        width: "28%",
         render: (row) => (
           <div>
-            <div className="text-[13px] font-medium text-slate-700">
-              {row.supplier_farm || "Independent Supplier"}
-            </div>
+            <div className="text-[13px] font-semibold text-slate-800">{row.farm_name || "—"}</div>
             {row.address && (
               <div className="text-xs text-slate-400 truncate max-w-xs" title={row.address}>
                 {row.address}
@@ -416,13 +540,66 @@ export default function SupplierManagement() {
         ),
       },
       {
-        key: "organization",
-        label: "Organization",
-        width: "18%",
+        key: "farmer_name",
+        label: "Farmer",
+        width: "24%",
+        render: (row) => (
+          <div>
+            <div className="text-[13px] font-medium text-slate-700">{row.farmer_name || "—"}</div>
+            <div className="text-xs text-slate-400">
+              {row.contact_number || "No contact number"}
+            </div>
+          </div>
+        ),
+      },
+      { key: "ratings", label: "Ratings", width: "20%", render: renderRatings },
+      {
+        key: "last_receiving_date",
+        label: "Last Receiving Date",
+        width: "16%",
         render: (row) => (
           <span className="text-[13px] font-medium text-slate-700">
-            {row.organization || "Independent"}
+            {row.last_receiving_date || "No receiving history"}
           </span>
+        ),
+      },
+      {
+        key: "action",
+        label: "Action",
+        width: "12%",
+        headerClassName: "text-center",
+        cellClassName: "text-center",
+        render: (row) => (
+          <button
+            type="button"
+            onClick={() => navigate(`/miller-manager/suppliers/grainrise/${row.farm_profile_id || row.id}`)}
+            className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700 cursor-pointer"
+          >
+            View Details
+          </button>
+        ),
+      },
+    ],
+    [navigate]
+  );
+
+  const columns = useMemo(
+    () => [
+      {
+        key: "supplier_farm",
+        label: "Supplier / Farm",
+        width: "26%",
+        render: (row) => (
+          <div>
+            <div className="text-[13px] font-semibold text-slate-800">
+              {row.supplier_farm || row.organization || "Independent Supplier"}
+            </div>
+            {row.address && (
+              <div className="text-xs text-slate-400 truncate max-w-xs" title={row.address}>
+                {row.address}
+              </div>
+            )}
+          </div>
         ),
       },
       {
@@ -439,38 +616,16 @@ export default function SupplierManagement() {
           </div>
         ),
       },
+      { key: "ratings", label: "Ratings", width: "18%", render: renderRatings },
       {
-        key: "performance",
-        label: "Performance",
-        width: "16%",
-        render: (row) =>
-          row.performance_rating != null && !isNaN(Number(row.performance_rating)) ? (
-            <div className="flex items-center gap-1.5">
-              <div className="flex text-amber-400">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <Star
-                    key={star}
-                    size={13}
-                    fill={
-                      star <= Math.round(Number(row.performance_rating))
-                        ? "currentColor"
-                        : "none"
-                    }
-                    className={
-                      star <= Math.round(Number(row.performance_rating))
-                        ? "text-amber-400"
-                        : "text-gray-300"
-                    }
-                  />
-                ))}
-              </div>
-              <span className="text-xs font-semibold text-slate-700">
-                {Number(row.performance_rating).toFixed(1)}
-              </span>
-            </div>
-          ) : (
-            <span className="text-slate-400 font-medium text-xs">N/A</span>
-          ),
+        key: "last_receiving_date",
+        label: "Last Receiving Date",
+        width: "14%",
+        render: (row) => (
+          <span className="text-[13px] font-medium text-slate-700">
+            {row.latest_delivery_formatted || "No receiving history"}
+          </span>
+        ),
       },
       {
         key: "status",
@@ -490,10 +645,19 @@ export default function SupplierManagement() {
       },
       {
         key: "action",
-        label: "Actions",
+        label: "Action",
         width: "10%",
         headerClassName: "text-center",
         cellClassName: "text-center",
+        render: (row) => (
+          <button
+            type="button"
+            onClick={() => navigate(`/miller-manager/suppliers/${row.farmer_contact_id || row.id}`)}
+            className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700 cursor-pointer"
+          >
+            View Details
+          </button>
+        ),
       },
     ],
     [navigate]
@@ -513,7 +677,7 @@ export default function SupplierManagement() {
           Supplier Management
         </h2>
         <p className="text-sm text-slate-500">
-          Manage and monitor suppliers across your registered branches.
+          Monitor registered GRAINRISE farmers and external farmer supply partnerships.
         </p>
       </div>
 
@@ -528,6 +692,139 @@ export default function SupplierManagement() {
         />
       )}
 
+      {/* ── Segmented Navigation Tabs ────────────────────────────────────────── */}
+      <div className="flex items-center border-b border-slate-200">
+        <button
+          type="button"
+          onClick={() => setActiveSegment("grainrise")}
+          className={`pb-3 px-5 text-sm font-semibold transition border-b-2 cursor-pointer ${
+            activeSegment === "grainrise"
+              ? "border-[#0B5D1E] text-[#0B5D1E]"
+              : "border-transparent text-slate-500 hover:text-slate-800"
+          }`}
+        >
+          GRAINRISE Farmers ({grainriseFarmers.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSegment("nongrainrise")}
+          className={`pb-3 px-5 text-sm font-semibold transition border-b-2 cursor-pointer ${
+            activeSegment === "nongrainrise"
+              ? "border-[#0B5D1E] text-[#0B5D1E]"
+              : "border-transparent text-slate-500 hover:text-slate-800"
+          }`}
+        >
+          Non-GRAINRISE Farmers ({suppliers.length})
+        </button>
+      </div>
+
+      {/* ── Segment 1: GRAINRISE Farmers (read-only) ─────────────────────────── */}
+      {activeSegment === "grainrise" && (
+        <div className="space-y-4">
+          <div className="mb-2 flex flex-wrap items-center gap-2.5">
+            <div className="relative min-w-[240px] max-w-sm flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+              <input
+                type="text"
+                value={grainriseSearch}
+                onChange={(e) => {
+                  setGrainriseSearch(e.target.value);
+                  setGrainrisePage(1);
+                }}
+                placeholder="Search farm, farmer, or address"
+                className="w-full pl-9 pr-8 py-2 border border-gray-200 rounded-lg text-sm focus:ring-1 focus:ring-emerald-500 outline-none bg-white placeholder-gray-400 text-gray-700 h-[38px]"
+              />
+              {grainriseSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGrainriseSearch("");
+                    setGrainrisePage(1);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+
+            <div className="relative">
+              <select
+                value={grainriseSort}
+                onChange={(e) => {
+                  setGrainriseSort(e.target.value);
+                  setGrainrisePage(1);
+                }}
+                className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              >
+                <option value="all">Ratings (All)</option>
+                <option value="high_to_low">Highest Ratings to Lowest Ratings</option>
+                <option value="low_to_high">Lowest Ratings to Highest Ratings</option>
+                <option value="name_asc">Farm Name A–Z</option>
+                <option value="name_desc">Farm Name Z–A</option>
+              </select>
+              <ChevronDown
+                size={16}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
+              />
+            </div>
+          </div>
+
+          {grainriseLoading ? (
+            <div className="w-full rounded-[14px] border border-slate-200 bg-white p-12 text-center shadow-[0_6px_18px_rgba(15,23,42,0.06)]">
+              <div className="flex justify-center items-center gap-2 text-slate-500 text-sm">
+                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-emerald-700" />
+                <span>Loading registered farmers...</span>
+              </div>
+            </div>
+          ) : grainriseError ? (
+            <div className="rounded-[14px] border border-rose-200 bg-rose-50 p-6 flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="text-sm font-bold text-rose-900">Unable to load GRAINRISE Farmers</h4>
+                  <p className="text-xs text-rose-700 mt-0.5">{grainriseError}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={fetchGrainriseFarmers}
+                className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition cursor-pointer shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            <SectionedTableCard
+              columns={grainriseColumns}
+              sections={[{ rows: paginatedGrainrise }]}
+              currentPage={grainrisePage}
+              totalPages={totalGrainrisePages}
+              onPageChange={setGrainrisePage}
+              footerLabel={
+                totalGrainriseCount === 0
+                  ? "Showing 0 farmers"
+                  : `Showing ${(grainrisePage - 1) * itemsPerPage + 1}-${Math.min(
+                      grainrisePage * itemsPerPage,
+                      totalGrainriseCount
+                    )} of ${totalGrainriseCount} farmers`
+              }
+              emptyStateTitle={
+                grainriseSearch ? "No matching farmers found" : "No registered farmers found"
+              }
+              emptyStateDescription={
+                grainriseSearch
+                  ? "No registered farmers match your search. Try a different search term."
+                  : "No active registered GRAINRISE farmers were found in the system."
+              }
+            />
+          )}
+        </div>
+      )}
+
+      {/* ── Segment 2: Non-GRAINRISE Farmers (farmer_contacts) ───────────────── */}
+      {activeSegment === "nongrainrise" && (
+      <div className="space-y-4">
       {/* ── Filter Controls (Matching MillerOrderApproval.jsx) ────────────────── */}
       <div className="flex flex-col sm:flex-row gap-3 mb-2 items-stretch sm:items-center justify-between">
         <div className="flex flex-wrap items-center gap-2 flex-1">
@@ -602,6 +899,28 @@ export default function SupplierManagement() {
               />
             </div>
           )}
+
+          {/* Ratings & Name Sorting */}
+          <div className="relative w-full sm:w-auto">
+            <select
+              value={nonGrainriseSort}
+              onChange={(e) => {
+                setNonGrainriseSort(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full sm:w-auto transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            >
+              <option value="all">Ratings (All)</option>
+              <option value="high_to_low">Highest Ratings to Lowest Ratings</option>
+              <option value="low_to_high">Lowest Ratings to Highest Ratings</option>
+              <option value="name_asc">Supplier / Farm A–Z</option>
+              <option value="name_desc">Supplier / Farm Z–A</option>
+            </select>
+            <ChevronDown
+              size={16}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
+            />
+          </div>
         </div>
 
         {/* Total Badge & Add Supplier Button */}
@@ -616,7 +935,7 @@ export default function SupplierManagement() {
             onClick={handleOpenAddModal}
             className="flex items-center justify-center gap-1.5 bg-[#0B5D1E] hover:bg-[#084b18] text-white text-xs font-semibold px-4 py-2 rounded-lg transition-all cursor-pointer whitespace-nowrap h-[38px]"
           >
-            <Plus size={16} /> Add Supplier
+            <Plus size={16} /> Add Farmer
           </button>
         </div>
       </div>
@@ -629,6 +948,23 @@ export default function SupplierManagement() {
             <span>Loading suppliers...</span>
           </div>
         </div>
+      ) : nonGrainriseError ? (
+        <div className="rounded-[14px] border border-rose-200 bg-rose-50 p-6 flex items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <h4 className="text-sm font-bold text-rose-900">Unable to load Non-GRAINRISE Farmers</h4>
+              <p className="text-xs text-rose-700 mt-0.5">{nonGrainriseError}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={fetchSuppliers}
+            className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
       ) : (
         <SectionedTableCard
           columns={columns}
@@ -636,10 +972,6 @@ export default function SupplierManagement() {
           currentPage={currentPage}
           totalPages={totalPages}
           onPageChange={setCurrentPage}
-          onViewDetails={(row) =>
-            navigate(`/miller-manager/suppliers/${row.farmer_contact_id || row.id}`)
-          }
-          viewDetailsLabel="View Details"
           footerLabel={
             totalCount === 0
               ? "Showing 0 suppliers"
@@ -648,6 +980,8 @@ export default function SupplierManagement() {
           emptyStateTitle="No suppliers found"
           emptyStateDescription="No matching records were found. Try adjusting your search or filters, or add a new supplier."
         />
+      )}
+      </div>
       )}
 
       {/* ── Add Supplier Modal ───────────────────────────────────────────────── */}

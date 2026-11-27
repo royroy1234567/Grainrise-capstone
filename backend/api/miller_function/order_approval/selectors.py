@@ -20,11 +20,29 @@ def _row_to_dict(cursor):
     return dict(zip(columns, row))
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
     """
-    Determine supplier display name according to the priority:
-    organization -> supplier_farm -> contact_person
+    Determine supplier display name for both registered GRAINRISE Farmers
+    and Non-GRAINRISE farmer_contacts.
+    - Registered GRAINRISE Farmer: farm_lot_name -> farmer_name -> 'Registered Farmer'
+    - Non-GRAINRISE Farmer: organization -> supplier_farm -> contact_person -> 'Unknown Supplier'
     """
+    if farm_profile_id is not None:
+        farm_lot = str(farm_lot_name or "").strip()
+        if farm_lot:
+            return farm_lot
+        farmer = str(farmer_name or "").strip()
+        if farmer:
+            return farmer
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -273,6 +291,8 @@ def get_current_month_sales(supplier_profile_id, product_ids):
 SUPPORTED_STATUSES = [
     "requested",
     "ordered",
+    "farmer_confirmed",
+    "farmer_declined",
     "partially_received",
     "received",
     "declined",
@@ -281,18 +301,22 @@ SUPPORTED_STATUSES = [
 
 def list_manager_orders(supplier_profile_id, search=None, status_filter=None, start_date=None, end_date=None):
     """
-    List inbound orders for the authenticated Miller Manager's branch.
+    List inbound orders for the authenticated Miller Manager's branch,
+    supporting both Registered GRAINRISE Farmers (farm_profile_id)
+    and Non-GRAINRISE Farmers (farmer_contact_id).
     Sort by status hierarchy:
     1. requested
     2. ordered
-    3. partially_received
-    4. received
-    5. declined
+    3. farmer_confirmed
+    4. partially_received
+    5. received
+    6. farmer_declined
+    7. declined
     Within each status: created_at ASC (oldest to newest).
     """
     where_clauses = [
         "io.supplier_profile_id = %s",
-        "LOWER(TRIM(REPLACE(io.status, ' ', '_'))) IN ('requested', 'ordered', 'partially_received', 'received', 'declined')",
+        "LOWER(TRIM(REPLACE(io.status, ' ', '_'))) IN ('requested', 'ordered', 'farmer_confirmed', 'farmer_declined', 'partially_received', 'received', 'declined')",
     ]
     params = [supplier_profile_id]
 
@@ -312,10 +336,13 @@ def list_manager_orders(supplier_profile_id, search=None, status_filter=None, st
                 LOWER(io.product_name) LIKE %s OR
                 LOWER(COALESCE(fc.organization, '')) LIKE %s OR
                 LOWER(COALESCE(fc.supplier_farm, '')) LIKE %s OR
-                LOWER(COALESCE(fc.contact_person, '')) LIKE %s
+                LOWER(COALESCE(fc.contact_person, '')) LIKE %s OR
+                LOWER(COALESCE(fp.farm_lot_name, '')) LIKE %s OR
+                LOWER(COALESCE(fu.first_name, '')) LIKE %s OR
+                LOWER(COALESCE(fu.last_name, '')) LIKE %s
             )"""
         )
-        params.extend([search_pattern] * 5)
+        params.extend([search_pattern] * 8)
 
     if start_date and str(start_date).strip():
         where_clauses.append("DATE(io.created_at) >= %s")
@@ -330,6 +357,9 @@ def list_manager_orders(supplier_profile_id, search=None, status_filter=None, st
     sql = f"""
         SELECT
             io.inbound_order_id,
+            io.farmer_contact_id,
+            io.farm_profile_id,
+            io.farm_product_id,
             io.batch_no,
             io.product_name,
             io.product_description,
@@ -340,20 +370,28 @@ def list_manager_orders(supplier_profile_id, search=None, status_filter=None, st
             io.created_at,
             fc.organization,
             fc.supplier_farm,
-            fc.contact_person
+            fc.contact_person,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
         FROM inbound_order io
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
            AND fc.supplier_profile_id = io.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         WHERE {where_sql}
         ORDER BY
             CASE LOWER(TRIM(REPLACE(io.status, ' ', '_')))
                 WHEN 'requested' THEN 1
                 WHEN 'ordered' THEN 2
-                WHEN 'partially_received' THEN 3
-                WHEN 'received' THEN 4
-                WHEN 'declined' THEN 5
-                ELSE 6
+                WHEN 'farmer_confirmed' THEN 3
+                WHEN 'partially_received' THEN 4
+                WHEN 'received' THEN 5
+                WHEN 'farmer_declined' THEN 6
+                WHEN 'declined' THEN 7
+                ELSE 8
             END ASC,
             io.created_at ASC,
             io.inbound_order_id ASC
@@ -365,10 +403,14 @@ def list_manager_orders(supplier_profile_id, search=None, status_filter=None, st
 
     result = []
     for r in rows:
+        is_grainrise = r.get("farm_profile_id") is not None
         supplier_display = _compute_supplier_display_name(
             r.get("organization"),
             r.get("supplier_farm"),
             r.get("contact_person"),
+            farm_lot_name=r.get("farm_lot_name"),
+            farmer_name=r.get("farmer_name"),
+            farm_profile_id=r.get("farm_profile_id"),
         )
         created_at_dt = r.get("created_at")
         date_iso = created_at_dt.strftime("%Y-%m-%d") if created_at_dt else ""
@@ -379,6 +421,11 @@ def list_manager_orders(supplier_profile_id, search=None, status_filter=None, st
         result.append({
             "id": r["inbound_order_id"],
             "inbound_order_id": r["inbound_order_id"],
+            "farmer_contact_id": r.get("farmer_contact_id"),
+            "farm_profile_id": r.get("farm_profile_id"),
+            "farm_product_id": r.get("farm_product_id"),
+            "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
+            "farmer_name": (r.get("farmer_name") or "").strip() or None,
             "variant": r.get("product_name") or "",
             "batch": r.get("batch_no") or "",
             "batch_no": r.get("batch_no") or "",
@@ -410,6 +457,8 @@ def get_manager_order_detail(supplier_profile_id, inbound_order_id):
             io.inbound_order_id,
             io.supplier_profile_id,
             io.farmer_contact_id,
+            io.farm_profile_id,
+            io.farm_product_id,
             io.batch_no,
             io.product_name,
             io.product_description,
@@ -422,6 +471,19 @@ def get_manager_order_detail(supplier_profile_id, inbound_order_id):
             fc.organization,
             fc.supplier_farm,
             fc.contact_person,
+            fc.contact_number AS contact_phone,
+            fc.email AS contact_email,
+            fc.address AS contact_address,
+            fp.farm_lot_name,
+            fp.street_address AS farm_street,
+            fp.municipality AS farm_municipality,
+            fp.province AS farm_province,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.middle_initial), ''), NULLIF(TRIM(fu.last_name), ''), NULLIF(TRIM(fu.suffix), '')) AS farmer_name,
+            fu.contact_number AS farmer_contact_number,
+            fu.email AS farmer_email,
+            egfp.rice_variety AS farm_product_variety,
+            egfp.product_type AS farm_product_type,
+            egfp.product_code AS farm_product_code,
             dr.target_arrival_date,
             dr.required_by_date,
             dr.set_by_employee_id,
@@ -432,6 +494,12 @@ def get_manager_order_detail(supplier_profile_id, inbound_order_id):
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = io.farmer_contact_id
            AND fc.supplier_profile_id = io.supplier_profile_id
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = io.farm_profile_id
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
+        LEFT JOIN existing_grainrise_farmer_products egfp
+            ON egfp.farm_product_id = io.farm_product_id
         LEFT JOIN miller_inbound_date_requirements dr
             ON dr.inbound_order_id = io.inbound_order_id
            AND dr.supplier_profile_id = io.supplier_profile_id
@@ -450,11 +518,31 @@ def get_manager_order_detail(supplier_profile_id, inbound_order_id):
         return None
 
     norm_status = str(order_row.get("status") or "requested").lower().strip().replace(" ", "_")
+    is_grainrise = order_row.get("farm_profile_id") is not None
     supplier_display = _compute_supplier_display_name(
         order_row.get("organization"),
         order_row.get("supplier_farm"),
         order_row.get("contact_person"),
+        farm_lot_name=order_row.get("farm_lot_name"),
+        farmer_name=order_row.get("farmer_name"),
+        farm_profile_id=order_row.get("farm_profile_id"),
     )
+
+    if is_grainrise:
+        resolved_farmer_name = str(order_row.get("farmer_name") or "").strip() or None
+        resolved_contact_number = str(order_row.get("farmer_contact_number") or "").strip() or None
+        resolved_email = str(order_row.get("farmer_email") or "").strip() or None
+    else:
+        resolved_farmer_name = str(order_row.get("contact_person") or "").strip() or None
+        resolved_contact_number = str(order_row.get("contact_phone") or "").strip() or None
+        resolved_email = str(order_row.get("contact_email") or "").strip() or None
+
+    farm_product_name = None
+    if is_grainrise and order_row.get("farm_product_id") is not None:
+        fp_var = str(order_row.get("farm_product_variety") or "").strip()
+        fp_type = str(order_row.get("farm_product_type") or "").strip()
+        if fp_var or fp_type:
+            farm_product_name = f"{fp_var} - {fp_type}".strip(" -")
 
     requested_by = ""
     if order_row.get("set_by_first_name") or order_row.get("set_by_last_name"):
@@ -467,6 +555,15 @@ def get_manager_order_detail(supplier_profile_id, inbound_order_id):
     detail = {
         "id": order_row["inbound_order_id"],
         "inbound_order_id": order_row["inbound_order_id"],
+        "farmer_contact_id": order_row.get("farmer_contact_id"),
+        "farm_profile_id": order_row.get("farm_profile_id"),
+        "farm_product_id": order_row.get("farm_product_id"),
+        "farm_product_name": farm_product_name,
+        "farm_product_code": (str(order_row.get("farm_product_code") or "").strip() or None) if is_grainrise and order_row.get("farm_product_id") is not None else None,
+        "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
+        "farmer_name": resolved_farmer_name,
+        "supplier_contact_number": resolved_contact_number,
+        "supplier_email": resolved_email,
         "batch_no": order_row.get("batch_no") or "",
         "variant": order_row.get("product_name") or "",
         "product_name": order_row.get("product_name") or "",
@@ -591,10 +688,24 @@ def get_manager_order_detail(supplier_profile_id, inbound_order_id):
 
         # Query matching product IDs in miller_products for the product + supplier pair
         matching_product_ids = []
+        farm_profile_id = order_row.get("farm_profile_id")
         farmer_contact_id = order_row.get("farmer_contact_id")
         prod_name_norm = str(order_row.get("product_name") or "").strip().lower()
 
-        if farmer_contact_id:
+        if farm_profile_id is not None:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT product_id
+                    FROM miller_products
+                    WHERE supplier_profile_id = %s
+                      AND TRIM(LOWER(product_name)) = %s
+                      AND farm_profile_id = %s
+                    """,
+                    [supplier_profile_id, prod_name_norm, farm_profile_id],
+                )
+                matching_product_ids = [row[0] for row in cursor.fetchall()]
+        elif farmer_contact_id is not None:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """

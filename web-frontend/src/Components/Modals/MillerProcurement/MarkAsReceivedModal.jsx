@@ -138,13 +138,46 @@ export default function MarkAsReceivedModal({
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState("");
 
+  // Source-specific pricing rule:
+  // - Registered GRAINRISE Farmers: read-only Farmer-confirmed selling price per kg
+  // - Non-GRAINRISE Farmers: manually configurable price per kg
+  const isGrainriseFarmer = Boolean(
+    order?.is_price_locked ||
+      order?.supplier_source === "grainrise" ||
+      order?.farm_profile_id != null
+  );
+  const confirmedFarmerPrice = useMemo(() => {
+    if (!isGrainriseFarmer) return null;
+    const raw = order?.farmer_selling_price_per_kg;
+    if (raw === null || raw === undefined || raw === "") return null;
+    const num = Number(raw);
+    return !isNaN(num) && num > 0 ? num : null;
+  }, [isGrainriseFarmer, order?.farmer_selling_price_per_kg]);
+  const hasValidConfirmedPrice = !isGrainriseFarmer || confirmedFarmerPrice !== null;
+
   // Reset form when modal opens with a new order
   useEffect(() => {
     if (isOpen && order) {
+      const isGr = Boolean(
+        order?.is_price_locked ||
+          order?.supplier_source === "grainrise" ||
+          order?.farm_profile_id != null
+      );
+      const rawConfirmed = order?.farmer_selling_price_per_kg;
+      const numConfirmed =
+        rawConfirmed !== null && rawConfirmed !== undefined && rawConfirmed !== ""
+          ? Number(rawConfirmed)
+          : NaN;
       setTotalReceived("");
       setHasQualityIssue(false);
       setReceivedBad("");
-      setPricePerKg("");
+      setPricePerKg(
+        isGr
+          ? !isNaN(numConfirmed) && numConfirmed > 0
+            ? numConfirmed.toFixed(2)
+            : ""
+          : ""
+      );
       setFarmerRating(0);
       setHoverRating(0);
       setShelfLocation("");
@@ -298,21 +331,25 @@ export default function MarkAsReceivedModal({
     [todayStr]
   );
 
-  // Real-time Validation: Price per Kilogram
-  const handlePricePerKgChange = useCallback((value) => {
-    setPricePerKg(value);
-    const trimmed = value.trim();
-    if (!trimmed) {
-      setErrors((prev) => ({ ...prev, pricePerKg: "Price per kilogram is required." }));
-    } else {
-      const pNum = parseFloat(trimmed);
-      if (isNaN(pNum) || pNum <= 0) {
-        setErrors((prev) => ({ ...prev, pricePerKg: "Price per kilogram must be greater than ₱ 0." }));
+  // Real-time Validation: Price per Kilogram (Non-GRAINRISE only; locked for GRAINRISE Farmers)
+  const handlePricePerKgChange = useCallback(
+    (value) => {
+      if (isGrainriseFarmer) return;
+      setPricePerKg(value);
+      const trimmed = value.trim();
+      if (!trimmed) {
+        setErrors((prev) => ({ ...prev, pricePerKg: "Price per kilogram is required." }));
       } else {
-        setErrors((prev) => ({ ...prev, pricePerKg: "" }));
+        const pNum = parseFloat(trimmed);
+        if (isNaN(pNum) || pNum <= 0) {
+          setErrors((prev) => ({ ...prev, pricePerKg: "Price per kilogram must be greater than ₱ 0." }));
+        } else {
+          setErrors((prev) => ({ ...prev, pricePerKg: "" }));
+        }
       }
-    }
-  }, []);
+    },
+    [isGrainriseFarmer]
+  );
 
   // File Upload Handlers with In-place preview
   const handleReceivingProofChange = (e) => {
@@ -410,7 +447,12 @@ export default function MarkAsReceivedModal({
       }
     }
 
-    if (!pricePerKg || numPricePerKg <= 0) {
+    if (isGrainriseFarmer) {
+      if (!hasValidConfirmedPrice) {
+        newErrors.pricePerKg =
+          "Farmer-confirmed selling price per kilogram is missing or invalid. Receiving cannot proceed.";
+      }
+    } else if (!pricePerKg || numPricePerKg <= 0) {
       newErrors.pricePerKg = "Price per kilogram must be greater than ₱ 0.";
     }
 
@@ -729,9 +771,16 @@ export default function MarkAsReceivedModal({
 
             {/* Price per Kilogram */}
             <div className="flex items-center justify-between gap-3 py-1.5 text-xs sm:text-sm">
-              <span className="text-slate-600 font-medium shrink-0">
-                Price per Kilogram (PHP) <span className="text-rose-500">*</span>:
-              </span>
+              <div className="flex flex-col shrink-0">
+                <span className="text-slate-600 font-medium">
+                  Price per Kilogram (PHP) <span className="text-rose-500">*</span>:
+                </span>
+                {isGrainriseFarmer && (
+                  <span className="text-[10px] text-emerald-700 font-semibold">
+                    Farmer-Confirmed (Read-Only)
+                  </span>
+                )}
+              </div>
               <div className="flex flex-col items-end max-w-[55%] w-full">
                 <div className="relative w-full">
                   <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
@@ -742,20 +791,30 @@ export default function MarkAsReceivedModal({
                     step="0.01"
                     min="0.01"
                     value={pricePerKg}
+                    readOnly={isGrainriseFarmer}
+                    disabled={isGrainriseFarmer}
                     onChange={(e) => handlePricePerKgChange(e.target.value)}
-                    placeholder="0.00"
-                    className={`w-full pl-6 pr-2.5 py-1 text-xs border rounded-lg focus:outline-none focus:ring-1 text-right font-semibold text-slate-900 bg-white ${
-                      errors.pricePerKg
-                        ? "border-rose-400 focus:ring-rose-500"
-                        : "border-slate-200 focus:ring-emerald-500"
+                    placeholder={isGrainriseFarmer ? "Missing confirmed price" : "0.00"}
+                    className={`w-full pl-6 pr-2.5 py-1 text-xs border rounded-lg focus:outline-none focus:ring-1 text-right font-semibold ${
+                      isGrainriseFarmer
+                        ? hasValidConfirmedPrice
+                          ? "border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed"
+                          : "border-rose-400 bg-rose-50 text-rose-700 cursor-not-allowed"
+                        : errors.pricePerKg
+                        ? "border-rose-400 focus:ring-rose-500 text-slate-900 bg-white"
+                        : "border-slate-200 focus:ring-emerald-500 text-slate-900 bg-white"
                     }`}
                   />
                 </div>
-                {errors.pricePerKg && (
+                {isGrainriseFarmer && !hasValidConfirmedPrice ? (
+                  <span className="text-[10px] text-rose-600 font-medium mt-0.5 text-right">
+                    Farmer-confirmed price is missing or invalid. Receiving is blocked.
+                  </span>
+                ) : errors.pricePerKg ? (
                   <span className="text-[10px] text-rose-600 font-medium mt-0.5 text-right">
                     {errors.pricePerKg}
                   </span>
-                )}
+                ) : null}
               </div>
             </div>
 
@@ -836,8 +895,8 @@ export default function MarkAsReceivedModal({
           <button
             type="button"
             onClick={handleConfirmSubmit}
-            disabled={isSubmitting}
-            className="w-full sm:w-auto px-6 py-2 text-xs font-bold text-white bg-[#1a7a3a] hover:bg-[#125c2a] rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            disabled={isSubmitting || (isGrainriseFarmer && !hasValidConfirmedPrice)}
+            className="w-full sm:w-auto px-6 py-2 text-xs font-bold text-white bg-[#1a7a3a] hover:bg-[#125c2a] rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isSubmitting ? (
               <>

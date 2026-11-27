@@ -120,7 +120,9 @@ export default function SupplierDetails() {
 
   // Search & Pagination State
   const [activeSearch, setActiveSearch] = useState("");
+  const [activeSort, setActiveSort] = useState("newest");
   const [historySearch, setHistorySearch] = useState("");
+  const [historySort, setHistorySort] = useState("newest");
   const [activePage, setActivePage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
   const itemsPerPage = 10;
@@ -576,16 +578,28 @@ export default function SupplierDetails() {
 
   const canSave = hasFormChanged && isFormValid && !submitting;
 
-  // Filtered Active Orders
+  // Filtered & Sorted Active Orders
   const filteredActiveOrders = useMemo(() => {
     const q = activeSearch.trim().toLowerCase();
-    if (!q) return activeOrders;
-    return activeOrders.filter(
-      (o) =>
-        (o.batch_no || "").toLowerCase().includes(q) ||
-        (o.product_name || "").toLowerCase().includes(q)
-    );
-  }, [activeOrders, activeSearch]);
+    const base = q
+      ? activeOrders.filter(
+          (o) =>
+            (o.batch_no || "").toLowerCase().includes(q) ||
+            (o.product_name || "").toLowerCase().includes(q)
+        )
+      : activeOrders;
+    const sorted = [...base];
+    if (activeSort === "oldest") {
+      sorted.sort((a, b) => (a.inbound_order_id || a.id || 0) - (b.inbound_order_id || b.id || 0));
+    } else if (activeSort === "qty_desc") {
+      sorted.sort((a, b) => Number(b.ordered_quantity || 0) - Number(a.ordered_quantity || 0));
+    } else if (activeSort === "batch_asc") {
+      sorted.sort((a, b) => (a.batch_no || "").localeCompare(b.batch_no || ""));
+    } else {
+      sorted.sort((a, b) => (b.inbound_order_id || b.id || 0) - (a.inbound_order_id || a.id || 0));
+    }
+    return sorted;
+  }, [activeOrders, activeSearch, activeSort]);
 
   const totalActiveCount = filteredActiveOrders.length;
   const totalActivePages = Math.max(1, Math.ceil(totalActiveCount / itemsPerPage));
@@ -594,17 +608,29 @@ export default function SupplierDetails() {
     return filteredActiveOrders.slice(start, start + itemsPerPage);
   }, [filteredActiveOrders, activePage]);
 
-  // Filtered Purchase History
+  // Filtered & Sorted Purchase History
   const filteredPurchaseHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
-    if (!q) return purchaseHistory;
-    return purchaseHistory.filter(
-      (h) =>
-        (h.receiving_reference_no || "").toLowerCase().includes(q) ||
-        (h.batch_no || "").toLowerCase().includes(q) ||
-        (h.product_name || "").toLowerCase().includes(q)
-    );
-  }, [purchaseHistory, historySearch]);
+    const base = q
+      ? purchaseHistory.filter(
+          (h) =>
+            (h.receiving_reference_no || "").toLowerCase().includes(q) ||
+            (h.batch_no || "").toLowerCase().includes(q) ||
+            (h.product_name || "").toLowerCase().includes(q)
+        )
+      : purchaseHistory;
+    const sorted = [...base];
+    if (historySort === "oldest") {
+      sorted.sort((a, b) => (a.receiving_id || a.id || 0) - (b.receiving_id || b.id || 0));
+    } else if (historySort === "ref_asc") {
+      sorted.sort((a, b) =>
+        (a.receiving_reference_no || "").localeCompare(b.receiving_reference_no || "")
+      );
+    } else {
+      sorted.sort((a, b) => (b.receiving_id || b.id || 0) - (a.receiving_id || a.id || 0));
+    }
+    return sorted;
+  }, [purchaseHistory, historySearch, historySort]);
 
   const totalHistoryCount = filteredPurchaseHistory.length;
   const totalHistoryPages = Math.max(1, Math.ceil(totalHistoryCount / itemsPerPage));
@@ -657,15 +683,15 @@ export default function SupplierDetails() {
       {
         key: "receiving_reference_no",
         label: "Receiving Reference No.",
-        width: "28%",
+        width: "22%",
         render: (row) => (
-          <span className="text-[13px] font-medium text-slate-700">{row.receiving_reference_no || "—"}</span>
+          <span className="text-[13px] font-semibold text-slate-800">{row.receiving_reference_no || "—"}</span>
         ),
       },
       {
         key: "product_name",
         label: "Product Name",
-        width: "36%",
+        width: "22%",
         render: (row) => (
           <span className="text-[13px] font-medium text-slate-700">{row.product_name || "—"}</span>
         ),
@@ -673,7 +699,7 @@ export default function SupplierDetails() {
       {
         key: "received_date",
         label: "Received Date",
-        width: "22%",
+        width: "16%",
         render: (row) => (
           <span className="text-[13px] font-medium text-slate-700">
             {formatDate(row.received_date || row.received_at)}
@@ -681,9 +707,34 @@ export default function SupplierDetails() {
         ),
       },
       {
+        key: "total_received",
+        label: "Total Received",
+        width: "14%",
+        render: (row) => (
+          <span className="text-[13px] font-medium text-slate-700">
+            {row.total_received != null ? `${Number(row.total_received).toLocaleString()} kg` : "—"}
+          </span>
+        ),
+      },
+      {
+        key: "total_price",
+        label: "Total Payable",
+        width: "14%",
+        render: (row) => (
+          <span className="text-[13px] font-bold text-emerald-800">
+            {row.total_price != null
+              ? `₱${Number(row.total_price).toLocaleString(undefined, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}`
+              : "—"}
+          </span>
+        ),
+      },
+      {
         key: "action",
         label: "Action",
-        width: "14%",
+        width: "12%",
         headerClassName: "text-center",
         cellClassName: "text-center",
       },
@@ -748,6 +799,9 @@ export default function SupplierDetails() {
                 • {orgName}
               </span>
             )}
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white/20 text-white border border-white/30">
+              Non-GRAINRISE Farmer
+            </span>
             <span
               className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                 supplierStatus === "active"
@@ -783,10 +837,12 @@ export default function SupplierDetails() {
               <span>{branchName}</span>
             </span>
 
-            <span className="flex items-center gap-1.5" title="Performance">
+            <span className="flex items-center gap-1.5" title="Average Rating">
               <Star size={14} className="text-amber-400 shrink-0 fill-amber-400" />
               <span>
-                {performanceRating != null ? `${performanceRating.toFixed(1)} / 5.0` : "N/A"}
+                {performanceRating != null
+                  ? `${performanceRating.toFixed(1)} / 5.0${supplier?.rating_count ? ` (${supplier.rating_count})` : ""}`
+                  : "No ratings yet"}
               </span>
             </span>
 
@@ -833,7 +889,7 @@ export default function SupplierDetails() {
           }`}
         >
           <span className="w-2 h-2 rounded-full bg-emerald-500" />
-          <span>Active Orders</span>
+          <span>Active Purchase</span>
           <span className="text-xs text-gray-400">({activeOrders.length})</span>
         </button>
 
@@ -850,7 +906,7 @@ export default function SupplierDetails() {
           }`}
         >
           <span className="w-2 h-2 rounded-full bg-amber-500" />
-          <span>Purchase History</span>
+          <span>Procurement History</span>
           <span className="text-xs text-gray-400">({purchaseHistory.length})</span>
         </button>
       </div>
@@ -885,6 +941,26 @@ export default function SupplierDetails() {
                     <X size={15} />
                   </button>
                 )}
+              </div>
+
+              <div className="relative">
+                <select
+                  value={activeSort}
+                  onChange={(e) => {
+                    setActiveSort(e.target.value);
+                    setActivePage(1);
+                  }}
+                  className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                >
+                  <option value="newest">Newest First</option>
+                  <option value="oldest">Oldest First</option>
+                  <option value="qty_desc">Highest Quantity</option>
+                  <option value="batch_asc">Batch No. A–Z</option>
+                </select>
+                <ChevronDown
+                  size={16}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
+                />
               </div>
             </div>
 
@@ -957,6 +1033,25 @@ export default function SupplierDetails() {
                     <X size={15} />
                   </button>
                 )}
+              </div>
+
+              <div className="relative">
+                <select
+                  value={historySort}
+                  onChange={(e) => {
+                    setHistorySort(e.target.value);
+                    setHistoryPage(1);
+                  }}
+                  className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                >
+                  <option value="newest">Newest First</option>
+                  <option value="oldest">Oldest First</option>
+                  <option value="ref_asc">Reference No. A–Z</option>
+                </select>
+                <ChevronDown
+                  size={16}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
+                />
               </div>
             </div>
 
