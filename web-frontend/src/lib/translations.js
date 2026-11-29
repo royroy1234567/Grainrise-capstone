@@ -145,7 +145,7 @@ export const translations = {
       userLogin: {
         subtitle: "Sign in to continue managing your rice supply chain operations.",
         emailLabel: "Email or Contact Number",
-        emailPlaceholder: "youremail@example.com or 09XXXXXXXXX",
+        emailPlaceholder: "Email or phone",
         passwordLabel: "Password",
         passwordPlaceholder: "Enter your password",
         signIn: "Log In",
@@ -654,7 +654,7 @@ export const translations = {
       userLogin: {
         subtitle: "Mag-sign in upang patuloy na pamahalaan ang iyong rice supply chain operations.",
         emailLabel: "Email o Numero ng Contact",
-        emailPlaceholder: "youremail@example.com o 09XXXXXXXXX",
+        emailPlaceholder: "Email o cellphone",
         passwordLabel: "Password",
         passwordPlaceholder: "Ilagay ang iyong password",
         signIn: "Mag-log In",

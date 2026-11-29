@@ -1235,7 +1235,7 @@ export default function PartnerWithUs() {
           <AnimatedSection animation="fade-in" delay={40} className="w-fit">
             <button
               type="button"
-              className="inline-flex items-center gap-2 bg-transparent text-gray-600 dark:text-gray-300 text-xs sm:text-sm font-medium hover:text-[#00580C] dark:hover:text-emerald-400 px-1 py-1 rounded-md transition-colors cursor-pointer w-fit"
+              className="text-link-hover inline-flex items-center gap-2 bg-transparent text-gray-600 dark:text-gray-300 text-xs sm:text-sm font-medium px-1 py-1 rounded-md transition-colors cursor-pointer w-fit"
               onClick={() => navigate('/')}
               aria-label={t.backToHome}
             >
@@ -1261,7 +1261,7 @@ export default function PartnerWithUs() {
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#00580C] dark:text-emerald-400 mb-1">
                   {t.verifyingEmail}
                 </span>
-                <h2 className="font-['Outfit'] text-2xl sm:text-[26px] font-extrabold text-[#00580C] dark:text-emerald-400 mb-2">
+                <h2 className="font-sans text-2xl sm:text-[26px] font-extrabold text-[#00580C] dark:text-emerald-400 mb-2">
                   {t.verifyingTitle}
                 </h2>
                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 max-w-[480px] leading-relaxed">
@@ -1281,7 +1281,7 @@ export default function PartnerWithUs() {
                   {t.farmerVerificationTitle}
                 </span>
 
-                <h2 className="font-['Outfit'] text-2xl sm:text-[26px] font-bold text-gray-900 dark:text-white mb-2">
+                <h2 className="font-sans text-2xl sm:text-[26px] font-bold text-gray-900 dark:text-white mb-2">
                   {t.farmerVerificationSubtitle}
                 </h2>
 
@@ -1350,7 +1350,7 @@ export default function PartnerWithUs() {
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#00580C] dark:text-emerald-400 mb-1">
                   {t.verificationComplete}
                 </span>
-                <h2 className="font-['Outfit'] text-2xl sm:text-[26px] font-extrabold text-[#00580C] dark:text-emerald-400 mb-2">
+                <h2 className="font-sans text-2xl sm:text-[26px] font-extrabold text-[#00580C] dark:text-emerald-400 mb-2">
                   {verifiedMethod === 'sms' ? t.smsVerified : t.emailVerified}
                 </h2>
                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 max-w-[480px] leading-relaxed mb-6">
@@ -1384,7 +1384,7 @@ export default function PartnerWithUs() {
                 <span className="text-[11px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400 mb-1">
                   {t.verificationFailed}
                 </span>
-                <h2 className="font-['Outfit'] text-2xl font-bold text-gray-900 dark:text-white mb-2">
+                <h2 className="font-sans text-2xl font-bold text-gray-900 dark:text-white mb-2">
                   {t.invalidLink}
                 </h2>
                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 max-w-[480px] leading-relaxed mb-6">
@@ -1429,7 +1429,7 @@ export default function PartnerWithUs() {
                   <span className="absolute top-2 right-2 w-3 h-3 rounded-full bg-emerald-600" />
                 </div>
 
-                <h2 className="font-['Outfit'] text-2xl font-bold text-gray-900 dark:text-white mb-2">
+                <h2 className="font-sans text-2xl font-bold text-gray-900 dark:text-white mb-2">
                   {t.verifyYourEmail}
                 </h2>
                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 max-w-[520px] leading-relaxed mb-4">
@@ -1526,7 +1526,7 @@ export default function PartnerWithUs() {
                   {t.applicationSubmitted}
                 </span>
 
-                <h2 className="font-['Outfit'] text-2xl font-bold text-gray-900 dark:text-white mb-2">
+                <h2 className="font-sans text-2xl font-bold text-gray-900 dark:text-white mb-2">
                   {t.verificationLinkSentViaSms}
                 </h2>
                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 max-w-[540px] leading-relaxed mb-4">
@@ -1625,7 +1625,7 @@ export default function PartnerWithUs() {
                         }
                       </span>
                     </div>
-                    <h1 className="font-['Outfit'] text-2xl sm:text-[25px] font-extrabold text-[#00580C] dark:text-emerald-400 tracking-tight mb-1.5 leading-tight">
+                    <h1 className="font-sans text-2xl sm:text-[25px] font-extrabold text-[#00580C] dark:text-emerald-400 tracking-tight mb-1.5 leading-tight">
                       {t.partnerWithGrainRise}
                     </h1>
                     <p className="text-xs sm:text-[13px] text-gray-600 dark:text-gray-300 leading-relaxed max-w-[620px]">

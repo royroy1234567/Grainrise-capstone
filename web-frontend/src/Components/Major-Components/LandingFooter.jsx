@@ -4,7 +4,7 @@ import logoImg from '../../assets/Logo.png';
 import { translations, useLanguagePreference } from '../../lib/translations';
 
 const GrainRiseLogo = () => (
-  <img src={logoImg} alt="GrainRise Logo" className="h-8 w-auto object-contain" />
+  <img src={logoImg} alt="GrainRise Logo" className="h-10 sm:h-12 w-auto object-contain" />
 );
 
 const FacebookIcon = ({ size = 14 }) => (
@@ -43,8 +43,8 @@ export default function LandingFooter() {
   };
 
   return (
-    <footer className="w-full bg-[#00580C] dark:bg-[#08120b] text-white dark:text-gray-300 py-12 px-6 sm:px-12 border-t border-emerald-800/40 dark:border-emerald-950/40 transition-colors" id="footer">
-      <div className="max-w-[1240px] mx-auto flex flex-col md:flex-row justify-between items-start md:items-center gap-8 pb-8 border-b border-white/20 dark:border-white/10">
+    <footer className="w-full bg-[#00580C] dark:bg-[#08120b] text-white dark:text-gray-300 py-12 border-t border-emerald-800/40 dark:border-emerald-950/40 transition-colors" id="footer">
+      <div className="lp-content-container max-w-[1240px] mx-auto flex flex-col xl:flex-row justify-between items-start xl:items-center gap-8 pb-8 border-b border-white/20 dark:border-white/10">
         <div className="flex flex-col gap-3 max-w-[420px]">
           <div onClick={() => scrollTo('hero')} className="cursor-pointer">
             <GrainRiseLogo />
@@ -54,7 +54,7 @@ export default function LandingFooter() {
           </p>
           <div className="flex items-center gap-3 mt-1">
             <a
-              className="w-8 h-8 rounded-full bg-white hover:bg-emerald-100 text-[#00580C] shadow-xs dark:bg-white/10 dark:hover:bg-emerald-600 dark:text-white dark:border-transparent flex items-center justify-center transition-colors"
+              className="lp-social-icon-link w-8 h-8 rounded-full bg-white hover:bg-emerald-100 text-[#00580C] shadow-xs dark:bg-white/10 dark:hover:bg-emerald-600 dark:text-white dark:border-transparent flex items-center justify-center transition-colors"
               aria-label="Facebook"
               href="https://www.facebook.com/profile.php?id=61594411016375"
               target="_blank"
@@ -63,7 +63,7 @@ export default function LandingFooter() {
               <FacebookIcon size={14} />
             </a>
             <a
-              className="w-8 h-8 rounded-full bg-white hover:bg-emerald-100 text-[#00580C] shadow-xs dark:bg-white/10 dark:hover:bg-emerald-600 dark:text-white dark:border-transparent flex items-center justify-center transition-colors"
+              className="lp-social-icon-link w-8 h-8 rounded-full bg-white hover:bg-emerald-100 text-[#00580C] shadow-xs dark:bg-white/10 dark:hover:bg-emerald-600 dark:text-white dark:border-transparent flex items-center justify-center transition-colors"
               aria-label="Instagram"
               href="https://www.instagram.com/grainrise.ai/"
               target="_blank"
@@ -72,7 +72,7 @@ export default function LandingFooter() {
               <InstagramIcon size={14} />
             </a>
             <a
-              className="w-8 h-8 rounded-full bg-white hover:bg-emerald-100 text-[#00580C] shadow-xs dark:bg-white/10 dark:hover:bg-emerald-600 dark:text-white dark:border-transparent flex items-center justify-center transition-colors"
+              className="lp-social-icon-link w-8 h-8 rounded-full bg-white hover:bg-emerald-100 text-[#00580C] shadow-xs dark:bg-white/10 dark:hover:bg-emerald-600 dark:text-white dark:border-transparent flex items-center justify-center transition-colors"
               aria-label="X"
               href="https://x.com/Grainrise"
               target="_blank"
@@ -83,29 +83,29 @@ export default function LandingFooter() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-4 sm:gap-6 text-xs sm:text-sm font-medium">
-          <button onClick={() => navigate('/partner-with-us')} className="text-white/90 hover:text-white dark:text-gray-300 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+        <div className="lp-public-footer-links flex flex-wrap gap-4 sm:gap-6 text-xs sm:text-sm font-medium">
+          <button onClick={() => navigate('/partner-with-us')} className="text-link-hover text-white/90 dark:text-gray-300 transition-colors cursor-pointer">
             {activeTranslations.common?.partnerWithUs || translations.en.common.partnerWithUs}
           </button>
-          <button onClick={() => navigate('/contact-support')} className="text-white/90 hover:text-white dark:text-gray-300 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+          <button onClick={() => navigate('/contact-support')} className="text-link-hover text-white/90 dark:text-gray-300 transition-colors cursor-pointer">
             {t.helpSupport}
           </button>
-          <button onClick={() => navigate('/contact-us')} className="text-white/90 hover:text-white dark:text-gray-300 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+          <button onClick={() => navigate('/contact-us')} className="text-link-hover text-white/90 dark:text-gray-300 transition-colors cursor-pointer">
             {t.contactUs}
           </button>
-          <button onClick={() => navigate('/faqs')} className="text-white/90 hover:text-white dark:text-gray-300 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+          <button onClick={() => navigate('/faqs')} className="text-link-hover text-white/90 dark:text-gray-300 transition-colors cursor-pointer">
             {t.faqs}
           </button>
-          <button onClick={() => navigate('/privacy-policy')} className="text-white/90 hover:text-white dark:text-gray-300 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+          <button onClick={() => navigate('/privacy-policy')} className="text-link-hover text-white/90 dark:text-gray-300 transition-colors cursor-pointer">
             {t.privacyPolicy}
           </button>
-          <button onClick={() => navigate('/terms-and-conditions')} className="text-white/90 hover:text-white dark:text-gray-300 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+          <button onClick={() => navigate('/terms-and-conditions')} className="text-link-hover text-white/90 dark:text-gray-300 transition-colors cursor-pointer">
             {t.termsConditions}
           </button>
         </div>
       </div>
 
-      <div className="max-w-[1240px] mx-auto pt-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-white/75 dark:text-gray-400">
+      <div className="lp-content-container lp-footer__bottom-row max-w-[1240px] mx-auto pt-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-white/75 dark:text-gray-400">
         <p>{t.copyright}</p>
         <p className="text-gray-400 dark:text-gray-500">{t.subtitle}</p>
       </div>

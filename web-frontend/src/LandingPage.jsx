@@ -222,7 +222,7 @@ export default function LandingPage() {
         <div className="lp-hero__bg" style={{ backgroundImage: `url(${heroBgImg})` }} />
         <div className="lp-hero__overlay" />
 
-        <div className="lp-hero__inner">
+        <div className="lp-hero__inner lp-content-container">
           <div className="lp-hero__content">
             <h1 className="lp-hero__headline">
               <span>{t.headlineLineOne}</span><br className="lp-hero__line-break" />
@@ -272,7 +272,7 @@ export default function LandingPage() {
           <h2 className="lp-section-headline lp-section-headline--center">
             {t.ecosystemTitle}
           </h2>
-          <div className="lp-ecosystem__flow">
+          <div className="lp-ecosystem__flow lp-content-container">
             {ECOSYSTEM_STEPS.map((step, i) => (
               <React.Fragment key={step.label}>
                 <div className="lp-flow-step">
@@ -290,7 +290,7 @@ export default function LandingPage() {
         {/* ── EXPLORE GRAINRISE (Zoom & Blur Effect) ─── */}
         <AnimatedSection className="lp-explore" id="explore-grainrise" animation="zoom">
           <div className="lp-explore__bg" style={{ backgroundImage: `url(${glassImg})` }} />
-          <div className="lp-explore__inner">
+          <div className="lp-explore__inner lp-content-container">
             <div className="lp-explore__header">
               <h2 className="lp-section-headline lp-section-headline--center lp-explore__title">
                 {t.exploreTitle}
@@ -324,7 +324,7 @@ export default function LandingPage() {
 
         {/* ── GRAINRISE STAKEHOLDERS ─── */}
         <AnimatedSection className="lp-stakeholders" id="stakeholders" animation="fade-up">
-          <div className="lp-stakeholders__inner">
+          <div className="lp-stakeholders__inner lp-content-container">
             <div className="lp-stakeholders__header">
               <h2 className="lp-stakeholders__title">
                 {t.stakeholdersTitle}
@@ -359,7 +359,7 @@ export default function LandingPage() {
 
         {/* ── PARTNER WITH GRAINRISE ─── */}
         <AnimatedSection className="lp-partner-cta" id="partner-cta" animation="fade-up">
-          <div className="lp-partner-cta__card">
+          <div className="lp-partner-cta__card lp-content-container">
             <div className="lp-partner-cta__content">
               <h2 className="lp-partner-cta__headline">
                 {t.partnerSectionTitle}
@@ -395,7 +395,7 @@ export default function LandingPage() {
         <div className="lp-mobile-app__overlay" />
         <div className="lp-mobile-app__glow lp-mobile-app__glow--1" />
         <div className="lp-mobile-app__glow lp-mobile-app__glow--2" />
-        <div className="lp-mobile-app__inner">
+        <div className="lp-mobile-app__inner lp-content-container">
 
           <AnimatedSection className="lp-mobile-app__phone-col" animation="slide-left">
             <div className="lp-phone-orb lp-phone-orb--top" />
@@ -428,7 +428,7 @@ export default function LandingPage() {
 
       {/* ── OPERATIONAL SUPPORT / HELP (Scale Reveal) ─── */}
       <AnimatedSection className="lp-help" id="help" animation="scale">
-        <div className="lp-help__inner">
+        <div className="lp-help__inner lp-content-container">
           <div className="lp-help__left">
             <h2 className="lp-help__headline">
               {t.helpTitle}

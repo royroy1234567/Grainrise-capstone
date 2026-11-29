@@ -317,7 +317,7 @@ const ForgotPassword = () => {
           {/* ── STEP 1: ENTER EMAIL ────────────────────────── */}
           {step === 1 && (
             <>
-              <h1 className="text-[22px] font-bold text-gray-900 dark:text-white text-center mb-2 leading-tight font-['Outfit']">
+              <h1 className="text-[22px] font-bold text-gray-900 dark:text-white text-center mb-2 leading-tight font-sans">
                 Forgot Password
               </h1>
 
@@ -375,7 +375,7 @@ const ForgotPassword = () => {
           {/* ── STEP 2: VERIFY OTP ─────────────────────────── */}
           {step === 2 && (
             <>
-              <h1 className="text-[22px] font-bold text-gray-900 dark:text-white text-center mb-2 leading-tight font-['Outfit']">
+              <h1 className="text-[22px] font-bold text-gray-900 dark:text-white text-center mb-2 leading-tight font-sans">
                 Verify Your Email
               </h1>
 
@@ -463,7 +463,7 @@ const ForgotPassword = () => {
           {/* ── STEP 3: CREATE NEW PASSWORD ─────────────────── */}
           {step === 3 && !resetSuccess && (
             <>
-              <h1 className="text-[22px] font-bold text-gray-900 dark:text-white text-center mb-2 leading-tight font-['Outfit']">
+              <h1 className="text-[22px] font-bold text-gray-900 dark:text-white text-center mb-2 leading-tight font-sans">
                 Create New Password
               </h1>
 
@@ -598,7 +598,7 @@ const ForgotPassword = () => {
           {resetSuccess && (
             <div className="flex flex-col items-center text-center py-6">
               <CheckCircle2 size={52} className="text-emerald-600 mb-4" />
-              <h2 className="text-[22px] font-bold text-gray-900 dark:text-white mb-2 font-['Outfit']">Password Reset!</h2>
+              <h2 className="text-[22px] font-bold text-gray-900 dark:text-white mb-2 font-sans">Password Reset!</h2>
               <p className="text-sm text-gray-500 dark:text-gray-400 max-w-[320px] leading-relaxed">
                 Your password has been reset successfully. Redirecting to login…
               </p>

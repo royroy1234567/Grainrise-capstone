@@ -107,7 +107,7 @@ export default function PrivacyModal({ isOpen, onClose }) {
               </button>
             </div>
           </div>
-          <h2 className="text-xl font-bold text-gray-900 font-['Outfit']">Privacy Policy</h2>
+          <h2 className="text-xl font-bold text-gray-900 font-sans">Privacy Policy</h2>
           <p className="text-xs sm:text-sm text-gray-500 mt-1">
             Learn how GrainRise collects, uses, protects, and manages information.
           </p>

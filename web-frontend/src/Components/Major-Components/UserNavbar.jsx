@@ -35,6 +35,7 @@ import useFinanceNotifications from "../hooks/MillerFinance/useFinanceNotificati
 import useSalesNotifications from "../hooks/MillerSales/useSalesNotifications";
 import useLogisticsNotifications from "../hooks/MillerLogistics/useLogisticsNotifications";
 import useDriverNotifications from "../hooks/MillerDriver/useDriverNotifications";
+import NotificationsPage from "./NotificationsPage";
 
 
 
@@ -1216,7 +1217,7 @@ const UserNavbar = ({
         : isEncoder
           ? isLoadingEncoderNotifications
           : isProcurement
-            ? procurementNotifications
+            ? isLoadingProcurementNotifications
             : isFinance
               ? isLoadingFinanceNotifications
               : isSales
@@ -1919,7 +1920,7 @@ const UserNavbar = ({
         />
       ))}
 
-      <header className="dark-readable-navbar h-18.25 w-full bg-white border-b border-gray-200 flex items-center gap-2 sm:gap-4 px-4 sm:px-6 z-30">
+      <header className="dark-readable-navbar h-16 w-full bg-white border-b border-gray-200 flex items-center gap-2 sm:gap-3 px-3 sm:px-5 z-30">
 
       {/* =====================================================
           SIDEBAR TOGGLE
@@ -1930,11 +1931,11 @@ const UserNavbar = ({
         onClick={
           onToggleSidebar
         }
-        className="w-10 h-10 flex items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition shrink-0 cursor-pointer"
+        className="w-9 h-9 flex items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition shrink-0 cursor-pointer"
         aria-label="Toggle sidebar"
       >
         <PanelLeft
-          size={18}
+          size={16}
         />
       </button>
 
@@ -1947,7 +1948,7 @@ const UserNavbar = ({
 
         <Search
           size={16}
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
+          className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
         />
 
         <input
@@ -1960,7 +1961,7 @@ const UserNavbar = ({
               event.target.value
             )
           }
-          className="w-full pl-10 pr-4 py-2.5 rounded-full border border-gray-200 bg-white text-sm text-gray-700 placeholder-gray-400 outline-none focus:ring-2 focus:ring-green-100 focus:border-green-600 transition"
+          className="w-full pl-9 pr-3 py-2 rounded-full border border-gray-200 bg-white text-[13px] text-gray-700 placeholder-gray-400 outline-none focus:ring-2 focus:ring-green-100 focus:border-green-600 transition"
         />
 
       </div>
@@ -1985,12 +1986,12 @@ const UserNavbar = ({
           onClick={
             handleNotificationToggle
           }
-          className="relative w-10 h-10 flex items-center justify-center rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 transition shrink-0 cursor-pointer"
+          className="relative w-9 h-9 flex items-center justify-center rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 transition shrink-0 cursor-pointer"
           aria-label="Notifications"
         >
 
           <Bell
-            size={18}
+            size={16}
           />
 
 
@@ -2013,7 +2014,25 @@ const UserNavbar = ({
 
         {
           notificationOpen && (
-            <div className="dark-readable-notifications absolute right-0 mt-2 w-[min(88vw,20rem)] rounded-xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden">
+            <NotificationsPage
+              notifications={effectiveNotifications}
+              badgeCount={badgeCount}
+              usesDatabaseNotifications={usesDatabaseNotifications}
+              isLoading={isLoadingDatabaseNotifications}
+              isUpdating={isUpdatingDatabaseNotifications}
+              error={databaseNotificationError}
+              showMarkAllAsRead={!isEncoder}
+              formatTime={formatNotificationTime}
+              onClose={() => setNotificationOpen(false)}
+              onMarkAllAsRead={handleMarkAllAsRead}
+              onNotificationView={handleNotificationView}
+            />
+          )
+        }
+
+        {
+          notificationOpen && (
+            <div className="dark-readable-notifications hidden sm:block absolute right-0 mt-2 w-[min(88vw,20rem)] rounded-xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden">
 
               {/* =============================================
                   HEADER
@@ -2338,7 +2357,7 @@ const UserNavbar = ({
               false
             );
           }}
-          className="flex items-center gap-2 sm:gap-3 pl-2 pr-1 py-1 rounded-full hover:bg-gray-50 transition cursor-pointer"
+          className="flex items-center gap-2 sm:gap-2.5 pl-1.5 pr-1 py-1 rounded-full hover:bg-gray-50 transition cursor-pointer"
         >
 
           {
@@ -2351,12 +2370,12 @@ const UserNavbar = ({
                 alt={
                   displayUser.name
                 }
-                className="w-9 h-9 rounded-full object-cover"
+                className="w-8 h-8 rounded-full object-cover"
               />
 
             ) : (
 
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-green-600 to-yellow-400 flex items-center justify-center text-white text-sm font-bold">
+              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-green-600 to-yellow-400 flex items-center justify-center text-white text-[13px] font-bold">
 
                 {
                   displayUser.name
@@ -2373,13 +2392,13 @@ const UserNavbar = ({
 
           <div className="text-left hidden sm:block">
 
-            <p className="text-sm font-semibold text-gray-800 leading-tight">
+            <p className="text-[13px] font-semibold text-gray-800 leading-tight">
               {
                 displayUser.name
               }
             </p>
 
-            <p className="text-xs text-gray-500 leading-tight">
+            <p className="text-[11px] text-gray-500 leading-tight">
               {
                 displayUser.email
               }
@@ -2389,7 +2408,7 @@ const UserNavbar = ({
 
 
           <ChevronDown
-            size={16}
+            size={14}
             className={`text-gray-400 transition-transform hidden sm:block ${menuOpen
                 ? "rotate-180"
                 : ""

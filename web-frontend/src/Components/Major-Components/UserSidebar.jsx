@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
   Truck,
@@ -30,12 +30,10 @@ import {
   Tractor,
   Megaphone,
   ShieldAlert,
-  LogOut,
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { translations, useLanguagePreference } from "../../lib/translations";
 import Logo from "../../assets/Logo.png";
-import { openLogoutModal } from "../Modals/LogoutConfirmModal";
 
 export const getUserSidebarConfig = (role = "admin") => {
   const menuConfigs = {
@@ -1337,8 +1335,95 @@ const UserSidebar = ({
 }) => {
   const location = useLocation();
   const currentPath = location.pathname;
+  const [isSidebarScrolling, setIsSidebarScrolling] = useState(false);
+  const [sidebarThumb, setSidebarThumb] = useState({ height: 0, top: 0 });
+  const sidebarNavigationRef = useRef(null);
+  const sidebarScrollbarTrackRef = useRef(null);
+  const sidebarScrollTimeout = useRef(null);
+  const sidebarScrollbarDrag = useRef(null);
   const [language] = useLanguagePreference();
   const t = translations[language]?.farmer ?? translations.en.farmer;
+
+  const updateSidebarThumb = () => {
+    const navigation = sidebarNavigationRef.current;
+    const track = sidebarScrollbarTrackRef.current;
+    if (!navigation || !track) return;
+
+    const trackHeight = track.clientHeight;
+    const maxScroll = navigation.scrollHeight - navigation.clientHeight;
+    if (trackHeight <= 0 || maxScroll <= 0) {
+      setSidebarThumb({ height: 0, top: 0 });
+      return;
+    }
+
+    const height = Math.min(
+      trackHeight,
+      Math.max(22, (navigation.clientHeight / navigation.scrollHeight) * trackHeight)
+    );
+    const maxThumbTop = trackHeight - height;
+    const top = (navigation.scrollTop / maxScroll) * maxThumbTop;
+    setSidebarThumb({ height, top });
+  };
+
+  const handleSidebarScroll = () => {
+    setIsSidebarScrolling(true);
+    updateSidebarThumb();
+    window.clearTimeout(sidebarScrollTimeout.current);
+    sidebarScrollTimeout.current = window.setTimeout(() => {
+      if (!sidebarScrollbarDrag.current) {
+        setIsSidebarScrolling(false);
+      }
+    }, 800);
+  };
+
+  const handleScrollbarPointerDown = (event) => {
+    const navigation = sidebarNavigationRef.current;
+    if (!navigation) return;
+
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    sidebarScrollbarDrag.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startScrollTop: navigation.scrollTop,
+    };
+    handleSidebarScroll();
+  };
+
+  const handleScrollbarPointerMove = (event) => {
+    const drag = sidebarScrollbarDrag.current;
+    const navigation = sidebarNavigationRef.current;
+    const track = sidebarScrollbarTrackRef.current;
+    if (
+      !drag ||
+      drag.pointerId !== event.pointerId ||
+      !navigation ||
+      !track
+    ) {
+      return;
+    }
+
+    const scrollRange = navigation.scrollHeight - navigation.clientHeight;
+    const thumbRange = track.clientHeight - sidebarThumb.height;
+    if (scrollRange <= 0 || thumbRange <= 0) return;
+
+    navigation.scrollTop =
+      drag.startScrollTop +
+      ((event.clientY - drag.startY) / thumbRange) * scrollRange;
+  };
+
+  const handleScrollbarPointerUp = (event) => {
+    if (sidebarScrollbarDrag.current?.pointerId !== event.pointerId) return;
+
+    sidebarScrollbarDrag.current = null;
+    handleSidebarScroll();
+  };
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(sidebarScrollTimeout.current);
+    };
+  }, []);
 
   const sidebarConfig = getUserSidebarConfig(role);
   const resolvedSections = sections ?? (
@@ -1375,9 +1460,9 @@ const UserSidebar = ({
         ${isMinimized ? "md:w-20" : "md:w-72"} w-72
       `}
     >
-    {/* Header Container - Height matched to Navbar (h-18.25) */}
+    {/* Header Container - Height matched to Navbar (h-16) */}
       <div
-        className={`h-18.25 flex items-center border-b border-gray-200 px-5 transition-all duration-300 ease-in-out shrink-0 ${
+        className={`h-16 flex items-center border-b border-gray-200 px-5 transition-all duration-300 ease-in-out shrink-0 ${
           isMinimized
             ? "md:justify-center md:px-0"
             : "justify-start"
@@ -1387,7 +1472,7 @@ const UserSidebar = ({
           src={logo}
           alt="GrainRise Logo"
           className={`object-contain transition-all duration-300 ease-in-out ${
-            isMinimized ? "md:h-7 h-8" : "h-10 md:h-11 w-auto max-h-12"
+            isMinimized ? "md:h-6 h-7" : "h-9 md:h-10 w-auto max-h-11"
           }`}
         />
 
@@ -1396,117 +1481,115 @@ const UserSidebar = ({
           aria-label="Close sidebar"
           className="md:hidden ml-auto -mr-2 p-2 rounded-md text-slate-600 hover:bg-slate-100 cursor-pointer"
         >
-          <X size={18} />
+          <X size={16} />
         </button>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto py-4">
-        {resolvedSections.map((section) => (
-          <div key={section.title} className="mb-5">
-            {/* Section Title */}
-            <div
-              className={`px-5 mb-1.5 transition-all duration-300 ease-in-out overflow-hidden ${
-                isMinimized
-                  ? "md:h-0 md:mb-0 md:opacity-0"
-                  : "h-4 opacity-100"
-              }`}
-            >
-              <p className="text-[11px] font-bold text-amber-500 tracking-wider uppercase whitespace-nowrap">
-                {section.title}
-              </p>
-            </div>
+      <div className="relative min-h-0 flex-1">
+        <nav
+          ref={sidebarNavigationRef}
+          className="user-sidebar-scrollbar h-full overflow-y-auto py-4"
+          onScroll={handleSidebarScroll}
+        >
+          {resolvedSections.map((section) => (
+            <div key={section.title} className="mb-5">
+              {/* Section Title */}
+              <div
+                className={`px-5 mb-1.5 transition-all duration-300 ease-in-out overflow-hidden ${
+                  isMinimized
+                    ? "md:h-0 md:mb-0 md:opacity-0"
+                    : "h-4 opacity-100"
+                }`}
+              >
+                <p className="text-[11px] font-bold text-amber-500 tracking-wider uppercase whitespace-nowrap">
+                  {section.title}
+                </p>
+              </div>
 
-            {/* Menu Items */}
-            <div className="flex flex-col gap-1 px-3">
-              {section.items.map((item) => {
-                const Icon = item.icon;
+              {/* Menu Items */}
+              <div className="flex flex-col gap-1 px-3">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
 
-                const isActive =
-                  currentPath === item.path ||
-                  (item.path === "/warehouse-manager/pass-fee" &&
-                    (currentPath === "/warehouse-manager/fare-fee" ||
-                      currentPath === "/warehouse-manager/fare-fee-management")) ||
-                  (item.path === "/warehouse-manager/fare-fee" &&
-                    currentPath === "/warehouse-manager/pass-fee") ||
-                  (item.path === "/warehouse-manager/vehicle-management" &&
-                    currentPath === "/warehouse-manager/vehicles") ||
-                  (item.path === "/warehouse-manager/payment-accounts" &&
-                    currentPath === "/warehouse-manager/online-payment-accounts") ||
-                  (item.path === "/warehouse-manager/expenses" &&
-                    currentPath === "/warehouse-manager/expense-management") ||
-                  (item.path === "/warehouse-manager/suppliers" &&
-                    currentPath === "/warehouse-manager/supplier-management") ||
-                  (item.path === "/warehouse-manager/payables" &&
-                    currentPath === "/warehouse-manager/payables-management") ||
-                  (item.path === "/warehouse-manager/performance" &&
-                    currentPath === "/warehouse-manager/performance-monitoring");
+                  const isActive =
+                    currentPath === item.path ||
+                    (item.path === "/warehouse-manager/pass-fee" &&
+                      (currentPath === "/warehouse-manager/fare-fee" ||
+                        currentPath === "/warehouse-manager/fare-fee-management")) ||
+                    (item.path === "/warehouse-manager/fare-fee" &&
+                      currentPath === "/warehouse-manager/pass-fee") ||
+                    (item.path === "/warehouse-manager/vehicle-management" &&
+                      currentPath === "/warehouse-manager/vehicles") ||
+                    (item.path === "/warehouse-manager/payment-accounts" &&
+                      currentPath === "/warehouse-manager/online-payment-accounts") ||
+                    (item.path === "/warehouse-manager/expenses" &&
+                      currentPath === "/warehouse-manager/expense-management") ||
+                    (item.path === "/warehouse-manager/suppliers" &&
+                      currentPath === "/warehouse-manager/supplier-management") ||
+                    (item.path === "/warehouse-manager/payables" &&
+                      currentPath === "/warehouse-manager/payables-management") ||
+                    (item.path === "/warehouse-manager/performance" &&
+                      currentPath === "/warehouse-manager/performance-monitoring");
 
-                return (
-                  <Link
-                    key={item.path}
-                    to={item.path}
-                    onClick={onClose}
-                    title={isMinimized ? item.label : ""}
-                    className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-300 ease-in-out ${
-                      isMinimized
-                        ? "md:justify-center md:px-0"
-                        : "justify-start"
-                    } ${
-                      isActive
-                        ? "bg-[#0B5D1E] text-white shadow-sm"
-                        : "text-gray-600 hover:bg-gray-100"
-                    }`}
-                  >
-                    {Icon && (
-                      <Icon
-                        size={19}
-                        className="shrink-0"
-                      />
-                    )}
-
-                    <span
-                      className={`whitespace-nowrap transition-all duration-300 ease-in-out ${
+                  return (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      onClick={onClose}
+                      title={isMinimized ? item.label : ""}
+                      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-300 ease-in-out ${
                         isMinimized
-                          ? "md:w-0 md:opacity-0 overflow-hidden"
-                          : "w-auto opacity-100"
+                          ? "md:justify-center md:px-0"
+                          : "justify-start"
+                      } ${
+                        isActive
+                          ? "bg-[#0B5D1E] text-white shadow-sm"
+                          : "text-gray-600 hover:bg-gray-100"
                       }`}
                     >
-                      {item.label}
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </nav>
+                      {Icon && <Icon size={19} className="shrink-0" />}
 
-      {/* Sidebar Footer / Logout Action */}
-      <div className="p-3 border-t border-gray-200 mt-auto shrink-0 bg-white">
-        <button
-          type="button"
-          onClick={() => {
-            onClose?.();
-            openLogoutModal();
-          }}
-          title={isMinimized ? "Log Out" : ""}
-          className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-red-600 hover:bg-red-50 hover:text-red-700 transition-all duration-200 ease-in-out cursor-pointer w-full ${
-            isMinimized ? "md:justify-center md:px-0" : "justify-start"
+                      <span
+                        className={`whitespace-nowrap transition-all duration-300 ease-in-out ${
+                          isMinimized
+                            ? "md:w-0 md:opacity-0 overflow-hidden"
+                            : "w-auto opacity-100"
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div
+          ref={sidebarScrollbarTrackRef}
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-1 right-1 z-10 w-[5px] transition-opacity duration-300 ease-in-out ${
+            isSidebarScrolling && sidebarThumb.height > 0
+              ? "opacity-100"
+              : "opacity-0"
           }`}
         >
-          <LogOut size={19} className="shrink-0 text-red-600" />
-          <span
-            className={`whitespace-nowrap transition-all duration-300 ease-in-out ${
-              isMinimized
-                ? "md:w-0 md:opacity-0 overflow-hidden"
-                : "w-auto opacity-100"
-            }`}
-          >
-            Log Out
-          </span>
-        </button>
+          <div
+            className="user-sidebar-custom-scrollbar-thumb pointer-events-auto absolute inset-x-0 cursor-pointer rounded-full"
+            style={{
+              height: `${sidebarThumb.height}px`,
+              transform: `translateY(${sidebarThumb.top}px)`,
+            }}
+            onPointerDown={handleScrollbarPointerDown}
+            onPointerMove={handleScrollbarPointerMove}
+            onPointerUp={handleScrollbarPointerUp}
+            onPointerCancel={handleScrollbarPointerUp}
+          />
+        </div>
       </div>
+
     </aside>
   );
 };
