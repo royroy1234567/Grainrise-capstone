@@ -1,19 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2 } from "lucide-react";
+import { Loader2, LogOut } from "lucide-react";
 
 /**
  * GRAINRISE Global Logout Confirmation Modal
  *
- * Requirements:
- * - Clean, centered modal styling with existing overlay & backdrop-blur.
- * - Message: "Are you sure you want to log out?"
- * - Buttons:
- *     Bottom-left: Cancel (neutral/outlined) -> Closes modal, retains session
- *     Bottom-right: Yes (red) -> Executes confirmed logout & cross-tab sync
- * - Prevent duplicate submissions (isSubmitting / loading state)
- * - Do not allow outside-click dismissal
- * - Unified across all GRAINRISE account roles
+ * Shared logout confirmation for all GrainRise account roles.
  */
 export default function LogoutConfirmModal({
   isOpen = false,
@@ -66,50 +58,52 @@ export default function LogoutConfirmModal({
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[3px] animate-page-fade select-none"
       role="presentation"
     >
-      {/* Modal Dialog Card - Compact, balanced padding, outside clicks do NOT dismiss */}
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="logout-dialog-message"
-        className="relative w-full max-w-[360px] sm:max-w-[380px] overflow-hidden rounded-[22px] border border-slate-200/90 bg-white p-6 shadow-[0_20px_60px_rgba(15,23,42,0.28)]"
+        className="relative w-full max-w-sm overflow-hidden rounded-2xl border border-emerald-100 bg-white p-6 shadow-[0_20px_60px_rgba(15,23,42,0.24)] dark:border-[#234b31] dark:bg-[#101d16]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* MESSAGE: Horizontally centered with balanced spacing */}
-        <div className="mb-6 text-center">
-          <p
-            id="logout-dialog-message"
-            className="text-[17px] sm:text-lg font-bold text-slate-900 leading-snug tracking-tight"
-          >
-            Are you sure you want to log out?
-          </p>
+        <div className="mb-6 flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400">
+            <LogOut size={19} />
+          </div>
+          <div>
+            <h2
+              id="logout-dialog-message"
+              className="text-lg font-bold leading-snug tracking-tight text-slate-900 dark:text-gray-100"
+            >
+              Log out?
+            </h2>
+            <p className="mt-1 text-sm leading-5 text-slate-500 dark:text-gray-400">
+              You'll need to sign in again to access your account.
+            </p>
+          </div>
         </div>
 
-        {/* ACTION BUTTONS: 2-column layout, equal width & height occupying available width */}
-        <div className="grid grid-cols-2 gap-3 w-full">
-          {/* Bottom-left: Cancel (neutral/outlined) */}
+        <div className="grid w-full grid-cols-2 gap-3">
           <button
             type="button"
             onClick={handleDismiss}
             disabled={isSubmitting}
-            className="w-full flex items-center justify-center h-11 sm:h-12 px-4 rounded-xl border border-slate-300 bg-white text-sm sm:text-base font-semibold text-slate-700 hover:bg-slate-50 active:bg-slate-100 transition-all shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#355443] dark:bg-[#16241b] dark:text-gray-200 dark:hover:bg-[#1d3024] dark:focus-visible:ring-[#234b31]"
           >
             Cancel
           </button>
-
-          {/* Bottom-right: Yes (red) */}
           <button
             type="button"
             onClick={handleConfirmedLogout}
             disabled={isSubmitting}
-            className="w-full flex items-center justify-center gap-2 h-11 sm:h-12 px-4 rounded-xl bg-red-600 hover:bg-red-700 active:bg-red-800 text-sm sm:text-base font-bold text-white transition-all shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-bold text-white shadow-sm transition-colors hover:bg-red-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-100 disabled:cursor-not-allowed disabled:opacity-60 dark:focus-visible:ring-red-900/50"
           >
             {isSubmitting ? (
               <>
                 <Loader2 size={18} className="animate-spin" />
-                <span className="text-sm">Logging out...</span>
+                <span>Logging out...</span>
               </>
             ) : (
-              <span>Yes</span>
+              <span>Log out</span>
             )}
           </button>
         </div>

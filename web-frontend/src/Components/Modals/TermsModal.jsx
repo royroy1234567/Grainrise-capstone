@@ -108,7 +108,7 @@ export default function TermsModal({ isOpen, onClose }) {
               </button>
             </div>
           </div>
-          <h2 className="text-xl font-bold text-gray-900 font-['Outfit']">Terms of Service</h2>
+          <h2 className="text-xl font-bold text-gray-900 font-sans">Terms of Service</h2>
           <p className="text-xs sm:text-sm text-gray-500 mt-1">
             Please review the terms governing your access and use of GrainRise.
           </p>

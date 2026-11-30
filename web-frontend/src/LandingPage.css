@@ -4,7 +4,7 @@ html {
 
 /* ─── Landing Page Root ──────────────────────────────────────── */
 .lp-root {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: 'Montserrat', sans-serif;
   color: #1a2e1a;
   background: #dceedd;
   overflow-x: clip;
@@ -31,7 +31,7 @@ html:not(.light) .lp-root .lp-nav__login-btn {
 html:not(.light) .lp-root .lp-nav__links li button:hover,
 html:not(.light) .lp-root .lp-nav__login-btn:hover,
 html:not(.light) .lp-root .lp-hamburger:hover {
-  color: #ffffff;
+  color: var(--link-hover-color);
   background: rgba(255, 255, 255, 0.08);
 }
 
@@ -199,6 +199,19 @@ html:not(.light) .lp-root .lp-ecosystem__badge {
   color: #a7f3d0;
 }
 
+html:not(.light) .lp-root .lp-explore-card__icon-wrap {
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0;
+  border: 1px solid rgba(110, 231, 183, 0.22);
+  border-radius: 9px;
+  background: rgba(16, 185, 129, 0.12);
+  color: #6ee7b7;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
 
 html:not(.light) .lp-root .lp-footer {
   background: #07100b;
@@ -213,7 +226,7 @@ html:not(.light) .lp-root .lp-footer__nav-links button {
 }
 
 html:not(.light) .lp-root .lp-footer__nav-links button:hover {
-  color: #ffffff;
+  color: var(--link-hover-color);
 }
 
 /* Hero Section Dark Mode Overrides */
@@ -382,7 +395,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 .lp-nav__links li button {
   background: none;
   border: none;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 14px;
   font-weight: 500;
   color: #4b5563;
@@ -394,7 +407,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 
 .lp-nav__links li button:hover {
   background: rgba(0, 88, 12, 0.06);
-  color: #00580C;
+  color: var(--link-hover-color);
 }
 
 .lp-nav__actions {
@@ -409,7 +422,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
   gap: 6px;
   background: none;
   border: none;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 14px;
   font-weight: 600;
   color: #1f2937;
@@ -427,7 +440,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 .lp-nav__partner-btn {
   background: #00580C;
   color: #ffffff;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 13.5px;
   font-weight: 600;
   padding: 9px 18px;
@@ -503,7 +516,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 
 /* ─── Buttons ────────────────────────────────────────────────── */
 .lp-btn {
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 14px;
   font-weight: 600;
   border: none;
@@ -670,7 +683,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 
 /* Main headline */
 .lp-hero__headline {
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: clamp(32px, 3vw, 48px);
   font-weight: 800;
   line-height: 1.15;
@@ -712,7 +725,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 .lp-hero__btn-partner {
   background: #00580C;
   color: #ffffff;
-  font-family: 'Inter', 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 13.5px;
   font-weight: 600;
   padding: 10px 20px;
@@ -737,7 +750,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
   background: rgba(255, 255, 255, 0.85);
   backdrop-filter: blur(4px);
   color: #1e293b;
-  font-family: 'Inter', 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 13.5px;
   font-weight: 600;
   padding: 10px 22px;
@@ -1276,7 +1289,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-stats__number {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 38px;
   font-weight: 800;
   color: #fff;
@@ -1315,7 +1328,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-section-headline {
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: clamp(29px, 3.1vw, 38px);
   font-weight: 800;
   line-height: 1.2;
@@ -1444,7 +1457,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 .lp-ecosystem__badge {
   background: #00580C;
   color: #ffffff;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.2px;
@@ -1510,7 +1523,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
   font-size: 13.5px;
   font-weight: 600;
   color: #111827;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   text-align: center;
 }
 
@@ -1595,7 +1608,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-portal-card__title {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 18.5px;
   font-weight: 700;
   color: #111827;
@@ -1653,6 +1666,22 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
   opacity: 0.55;
   pointer-events: none;
   z-index: 0;
+}
+
+html:not(.light) .lp-root .lp-explore__bg {
+  top: 50%;
+  width: 320px;
+  height: 320px;
+  transform: translate(-50%, -50%);
+  opacity: 0.18;
+}
+
+@media (max-width: 640px) {
+  html:not(.light) .lp-root .lp-explore__bg {
+    width: 240px;
+    height: 240px;
+    opacity: 0.12;
+  }
 }
 
 .lp-explore__inner {
@@ -1726,7 +1755,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-explore-card__title {
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 16.5px;
   font-weight: 700;
   color: #00580C;
@@ -1800,7 +1829,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
   color: #00580C;
   border: 1px solid #c8e6c9;
   border-radius: 9999px;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 12px;
   font-weight: 600;
   padding: 4px 14px;
@@ -1809,7 +1838,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-partner-cta__headline {
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: clamp(26px, 2.9vw, 36px);
   font-weight: 800;
   color: #00580C;
@@ -1819,7 +1848,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-partner-cta__sub {
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 14.5px;
   color: #4b5563;
   line-height: 1.55;
@@ -1830,7 +1859,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 .lp-partner-cta__btn {
   background: #00580C;
   color: #ffffff;
-  font-family: 'Inter', 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 13.5px;
   font-weight: 600;
   padding: 10px 22px;
@@ -1927,7 +1956,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-stakeholders__title {
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: clamp(28px, 3.2vw, 38px);
   font-weight: 800;
   color: #00580C;
@@ -1937,7 +1966,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-stakeholders__sub {
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 14.5px;
   color: #4b5563;
   max-width: 700px;
@@ -1982,7 +2011,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-stakeholder-card__title {
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 18px;
   font-weight: 700;
   color: #00580C;
@@ -1991,7 +2020,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-stakeholder-card__desc {
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 13.5px;
   color: #4b5563;
   line-height: 1.55;
@@ -2008,7 +2037,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-stakeholders__footer-text {
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 13px;
   color: #6b7280;
   font-weight: 500;
@@ -2017,7 +2046,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 .lp-stakeholders__login-btn {
   background: #00580C;
   color: #ffffff;
-  font-family: 'Inter', 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 13.5px;
   font-weight: 600;
   padding: 10px 24px;
@@ -2171,7 +2200,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-mobile-app__headline {
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: clamp(38px, 4.4vw, 52px);
   font-weight: 800;
   line-height: 1.15;
@@ -2191,7 +2220,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 .lp-mobile-app__btn {
   background: #ffffff;
   color: #111827;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 13.5px;
   font-weight: 600;
   padding: 10px 20px;
@@ -2393,7 +2422,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-cta-banner__headline {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: clamp(32px, 4vw, 48px);
   font-weight: 800;
   color: #ffffff;
@@ -2418,7 +2447,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 .lp-cta-banner__btn {
   background: #E4A81D;
   color: #1a2e1a;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 15px;
   font-weight: 700;
   padding: 14px 38px;
@@ -2466,7 +2495,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
   align-items: center;
   background: #00580C;
   color: #ffffff;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.2px;
@@ -2477,7 +2506,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-help__headline {
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: clamp(30px, 3.4vw, 42px);
   font-weight: 800;
   line-height: 1.15;
@@ -2535,7 +2564,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-help-card__title {
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 16px;
   font-weight: 700;
   color: #00580C;
@@ -2658,7 +2687,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 .lp-footer__nav-links button {
   background: none;
   border: none;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 14px;
   font-weight: 500;
   color: #ffffff;
@@ -2757,7 +2786,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 
   .lp-nav__links--open li button:hover {
     background: rgba(0, 88, 12, 0.06);
-    color: #00580C;
+    color: var(--link-hover-color);
   }
 
   /* Mobile close button inside open menu */
@@ -2885,7 +2914,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-why__title {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: clamp(28px, 4vw, 42px);
   font-weight: 800;
   color: #1a2e1a;
@@ -2958,7 +2987,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-why-card__tag {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 15px;
   font-weight: 800;
   color: #ffffff;
@@ -3016,7 +3045,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-testimonials__title {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: clamp(32px, 4.5vw, 48px);
   font-weight: 800;
   color: #00580C;
@@ -3057,7 +3086,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
   position: absolute;
   top: 20px;
   right: 24px;
-  font-family: 'Outfit', serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 52px;
   color: #cfd9cf;
   line-height: 1;
@@ -3218,7 +3247,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
 }
 
 .lp-mobile-promo__headline {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: clamp(32px, 4.5vw, 48px);
   font-weight: 800;
   line-height: 1.1;
@@ -3240,7 +3269,7 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
   gap: 12px;
   background-color: #ffffff;
   color: #0b6623;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   font-size: 15px;
   font-weight: 700;
   padding: 14px 32px;
@@ -4041,5 +4070,67 @@ html {
   .lp-help__grid {
     grid-template-columns: repeat(2, 1fr) !important;
     gap: 14px !important;
+  }
+}
+
+/* Shared horizontal alignment across the public landing page. */
+.lp-root {
+  --lp-content-max-width: 1560px;
+  --lp-page-gutter: clamp(16px, 3vw, 40px);
+}
+
+.lp-root .lp-hero,
+.lp-root .lp-ecosystem,
+.lp-root .lp-explore,
+.lp-root .lp-partner-cta,
+.lp-root .lp-stakeholders,
+.lp-root .lp-mobile-app,
+.lp-root .lp-help {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+.lp-root .lp-hero__inner,
+.lp-root .lp-ecosystem__flow {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+@media (max-width: 600px) {
+  .lp-root .lp-hero__content {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+}
+
+@media (min-width: 1280px) {
+  .lp-root {
+    --lp-page-gutter: clamp(48px, 4vw, 56px);
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1279.98px) {
+  .lp-root .lp-help__inner {
+    grid-template-columns: 1fr !important;
+    gap: 28px !important;
+  }
+
+  .lp-root .lp-help__left {
+    align-items: center !important;
+    text-align: center !important;
+  }
+
+  .lp-root .lp-help__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 16px !important;
+  }
+
+}
+
+@media (min-width: 768px) and (max-width: 1279.98px) and (orientation: portrait) {
+  .lp-root .lp-hero__sub {
+    margin-left: auto !important;
+    margin-right: auto !important;
+    text-align: center !important;
   }
 }

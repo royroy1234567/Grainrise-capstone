@@ -1,6 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Montserrat', sans-serif;
+}
 
 :root {
   --bg-primary: #080f0b;
@@ -11,6 +14,7 @@
   
   --accent-emerald: #10b981;
   --accent-emerald-hover: #059669;
+  --link-hover-color: #22c55e;
   --accent-sage: #a7f3d0;
   --accent-amber: #eab308;
   --accent-amber-hover: #ca8a04;
@@ -18,8 +22,13 @@
   --text-primary: #f3f4f6;
   --text-secondary: #9ca3af;
   --text-muted: #6b7280;
+  --scrollbar-track: #14251c;
+  --scrollbar-thumb: #398b5c;
+  --scrollbar-thumb-hover: #55b879;
+  --lp-content-max-width: 1560px;
+  --lp-page-gutter: clamp(16px, 3vw, 40px);
   
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Montserrat', sans-serif;
   line-height: 1.5;
   font-weight: 400;
   
@@ -72,7 +81,7 @@ html.light #root {
 }
 
 h1, h2, h3, h4, h5, h6 {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Montserrat', sans-serif;
   margin: 0;
 }
 
@@ -80,19 +89,96 @@ h1, h2, h3, h4, h5, h6 {
   box-sizing: border-box;
 }
 
+.lp-content-container {
+  width: calc(100% - var(--lp-page-gutter) - var(--lp-page-gutter)) !important;
+  max-width: var(--lp-content-max-width) !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  box-sizing: border-box;
+}
+
+.lp-nav__mobile-menu {
+  padding-left: var(--lp-page-gutter);
+  padding-right: var(--lp-page-gutter);
+  max-height: calc(100vh - 5rem);
+  max-height: calc(100dvh - 5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (min-width: 1280px) {
+  :root {
+    --lp-page-gutter: clamp(48px, 4vw, 56px);
+  }
+}
+
+@media (max-width: 1727.98px) {
+  .lp-public-footer-links,
+  .lp-footer__bottom-row {
+    padding-right: max(0px, calc(96px - var(--lp-page-gutter))) !important;
+  }
+}
+
+@media (max-width: 1279.98px) {
+  .lp-public-footer-links {
+    width: 100%;
+  }
+
+  .lp-footer__bottom-row {
+    flex-direction: column !important;
+    justify-content: center !important;
+  }
+}
+
 /* Custom Scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--bg-primary);
+  background: var(--scrollbar-track);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(16, 185, 129, 0.3);
-  border-radius: 4px;
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(16, 185, 129, 0.5);
+  background: var(--scrollbar-thumb-hover);
+}
+::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
+}
+
+.user-sidebar-scrollbar {
+  scrollbar-width: none;
+}
+
+.user-sidebar-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.user-sidebar-scrollbar::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.user-sidebar-custom-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  touch-action: none;
+  transition: background-color 150ms ease-in-out;
+}
+
+.user-sidebar-custom-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
 }
 
 /* Glassmorphism Class */
@@ -169,6 +255,7 @@ h1, h2, h3, h4, h5, h6 {
 
   --accent-emerald: #10b981;
   --accent-emerald-hover: #059669;
+  --link-hover-color: #22c55e;
   --accent-sage: #a7f3d0;
   --accent-amber: #eab308;
   --accent-amber-hover: #ca8a04;
@@ -177,12 +264,19 @@ h1, h2, h3, h4, h5, h6 {
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #6b7280;
+  --scrollbar-track: #e8f1eb;
+  --scrollbar-thumb: #83b995;
+  --scrollbar-thumb-hover: #278246;
 
   background-color: var(--bg-primary);
   color: var(--text-primary);
 }
 
 /* Common utility overrides for components that use Tailwind color classes */
+html:not(.light) {
+  --link-hover-color: #00e676;
+}
+
 .light .bg-white { background-color: #ffffff !important; }
 .light .text-slate-900, .light .text-gray-900 { color: #0f172a !important; }
 .light .text-gray-800 { color: #1f2937 !important; }
@@ -412,7 +506,7 @@ html:not(.light) .dark-readable-registration-form footer {
 }
 
 html:not(.light) .dark-readable-auth-panel {
-  background-color: #0b1711 !important;
+  background-color: #080f0b !important;
 }
 
 html:not(.light) .dark-readable-auth-hero {
@@ -420,12 +514,12 @@ html:not(.light) .dark-readable-auth-hero {
 }
 
 html:not(.light) .dark-readable-auth-hero > .bg-gradient-to-b {
-  background-image: linear-gradient(to bottom, #063b17, #725b12) !important;
-  opacity: 0.9 !important;
+  background-image: linear-gradient(to bottom, #0b2416, #101d16) !important;
+  opacity: 0.96 !important;
 }
 
 html:not(.light) .dark-readable-auth-hero.bg-gradient-to-b {
-  background-image: linear-gradient(to bottom, #063b17, #725b12) !important;
+  background-image: linear-gradient(to bottom, #0b2416, #101d16) !important;
 }
 
 html:not(.light) .dark-readable-auth .bg-\[\#FFFFFF\] {
@@ -443,8 +537,8 @@ html:not(.light) .dark-readable-auth-hero > .bg-cover {
 }
 
 html:not(.light) .dark-readable-auth-panel > .bg-\[\#F9F9FF\] {
-  background-color: #0b1711 !important;
-  opacity: 0.82 !important;
+  background-color: #080f0b !important;
+  opacity: 0.96 !important;
 }
 
 html:not(.light) .dark-readable-auth-card {
@@ -839,5 +933,20 @@ html:not(.light) .dark-readable-graph .hover\:text-slate-700:hover {
 
 .animate-page-fade {
   animation: pageFade 0.35s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+html:not(.light) .text-link-hover:hover,
+html:not(.light) .text-link-hover:hover *,
+html:not(.light) a:not(.lp-social-icon-link):hover,
+html:not(.light) a:not(.lp-social-icon-link):hover *,
+html:not(.light) .support-back-link:hover,
+html:not(.light) .support-return-btn:hover,
+.text-link-hover:hover,
+.text-link-hover:hover *,
+a:not(.lp-social-icon-link):hover,
+a:not(.lp-social-icon-link):hover *,
+.support-back-link:hover,
+.support-return-btn:hover {
+  color: var(--link-hover-color) !important;
 }
 

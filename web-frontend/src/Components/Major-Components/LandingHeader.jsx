@@ -118,14 +118,14 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
           zIndex={12}
         />
       ))}
-      <div className="bg-[#00580c] dark:bg-[#0d1a11] text-white dark:text-emerald-300 text-[11px] sm:text-xs py-1 px-6 sm:px-12 border-b border-emerald-900/30">
-        <div className="max-w-[1240px] mx-auto flex items-center justify-between">
+      <div className="relative z-50 bg-[#00580c] dark:bg-[#0d1a11] text-white dark:text-emerald-300 text-[11px] sm:text-xs py-1.5 border-b border-emerald-900/30">
+        <div className="lp-content-container max-w-[1240px] mx-auto flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-medium">
             <ShieldCheck size={14} className="text-emerald-200 dark:text-emerald-400" />
             <span>{t.officialPortal}</span>
           </div>
           <div
-            className="flex items-center gap-1.5 font-medium cursor-pointer hover:underline text-emerald-100 dark:text-emerald-300"
+            className="text-link-hover flex items-center gap-1.5 font-medium cursor-pointer hover:underline text-emerald-100 dark:text-emerald-300"
             onClick={() => navigate('/contact-support')}
             role="button"
             tabIndex={0}
@@ -137,22 +137,22 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
       </div>
 
       <nav
-        className={`sticky top-0 z-50 w-full transition-all duration-300 px-6 sm:px-12 ${
+        className={`sticky top-0 z-50 w-full transition-all duration-300 ${
           scrolled
             ? 'bg-white/95 dark:bg-[#101d16]/95 backdrop-blur-md shadow-md border-b border-gray-200/80 dark:border-white/10 py-2.5'
             : 'bg-white dark:bg-[#101d16] border-b border-gray-100 dark:border-white/10 py-3.5'
         }`}
       >
-        <div className="max-w-[1240px] mx-auto flex items-center justify-between">
+        <div className="lp-content-container relative z-50 max-w-[1240px] mx-auto flex items-center justify-between">
           <div className="cursor-pointer" onClick={() => scrollTo('hero')}>
             <GrainRiseLogo />
           </div>
 
-          <ul className="hidden md:flex items-center gap-6 lg:gap-8">
+          <ul className="hidden xl:flex items-center gap-6 lg:gap-8">
             <li>
               <button
                 onClick={() => scrollTo('hero')}
-                className="text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                className="text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
               >
                 {t.home}
               </button>
@@ -160,7 +160,7 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
             <li>
               <button
                 onClick={() => scrollTo('stakeholders')}
-                className="text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                className="text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
               >
                 {t.stakeholders}
               </button>
@@ -168,7 +168,7 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
             <li>
               <button
                 onClick={() => scrollTo('explore-grainrise')}
-                className="text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                className="text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
               >
                 {t.explore}
               </button>
@@ -176,14 +176,14 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
             <li>
               <button
                 onClick={() => scrollTo('help')}
-                className="text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                className="text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
               >
                 {t.helpSupport}
               </button>
             </li>
           </ul>
 
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden xl:flex items-center gap-3">
             <div className="flex items-center rounded-lg border border-gray-200 dark:border-white/15 bg-white/70 dark:bg-[#0f1c16] overflow-hidden">
               <button
                 type="button"
@@ -226,7 +226,7 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
             </button>
           </div>
 
-          <div className="flex md:hidden items-center gap-2">
+          <div className="flex xl:hidden items-center gap-2">
             <div className="flex items-center rounded-lg border border-gray-200 dark:border-white/15 bg-white/70 dark:bg-[#0f1c16] overflow-hidden text-[10px] font-semibold">
               <button type="button" onClick={() => handleLanguageChange('en')} className={`px-1.5 py-1 ${language === 'en' ? 'bg-emerald-700 text-white' : 'text-gray-700 dark:text-gray-200'}`}>EN</button>
               <button type="button" onClick={() => handleLanguageChange('tl')} className={`px-1.5 py-1 ${language === 'tl' ? 'bg-emerald-700 text-white' : 'text-gray-700 dark:text-gray-200'}`}>TL</button>
@@ -250,28 +250,28 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
         </div>
 
         {menuOpen && (
-          <div className="md:hidden relative z-10 border-t border-gray-200 dark:border-white/10 bg-white dark:bg-[#101d16] -mx-6 sm:-mx-12 px-6 sm:px-12 py-4 flex flex-col gap-3 shadow-xl">
+          <div className="lp-nav__mobile-menu xl:hidden absolute left-0 right-0 top-full z-50 border-t border-gray-200 dark:border-white/10 bg-white dark:bg-[#101d16] py-4 flex flex-col gap-3 shadow-xl">
             <button
               onClick={() => scrollTo('hero')}
-              className="text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200 hover:text-emerald-700"
+              className="text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
             >
               {t.home}
             </button>
             <button
               onClick={() => scrollTo('stakeholders')}
-              className="text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200 hover:text-emerald-700"
+              className="text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
             >
               {t.stakeholders}
             </button>
             <button
               onClick={() => scrollTo('explore-grainrise')}
-              className="text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200 hover:text-emerald-700"
+              className="text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
             >
               {t.explore}
             </button>
             <button
               onClick={() => scrollTo('help')}
-              className="text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200 hover:text-emerald-700"
+              className="text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
             >
               {t.helpSupport}
             </button>
@@ -301,6 +301,15 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
           </div>
         )}
       </nav>
+
+      {menuOpen && (
+        <button
+          type="button"
+          className="lp-nav-overlay fixed inset-0 z-40 xl:hidden bg-black/25 backdrop-blur-sm touch-none"
+          aria-label="Close navigation menu"
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
     </>
   );
 }

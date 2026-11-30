@@ -389,6 +389,7 @@ const UserLogin = () => {
         {/* Login Form Column - Shared identical card styling for both Mobile and Desktop */}
         <div
           className="
+            dark-readable-auth-panel
             relative
             w-full
             md:w-1/2
@@ -435,7 +436,6 @@ const UserLogin = () => {
           <div
             className="
               dark-readable-auth-card
-              dark-readable-auth-panel
               relative
               z-10
               w-full

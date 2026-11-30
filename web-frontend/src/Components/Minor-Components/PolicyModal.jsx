@@ -307,7 +307,7 @@ export default function PolicyModal({ isOpen, onClose, onAgree }) {
               </span>
               <span className="text-[11px] text-gray-400 dark:text-gray-500">v1.0 · 2026</span>
             </div>
-            <h2 className="font-['Outfit'] text-base sm:text-lg font-bold text-gray-900 dark:text-white mt-1 leading-snug">
+            <h2 className="font-sans text-base sm:text-lg font-bold text-gray-900 dark:text-white mt-1 leading-snug">
               Terms & Conditions and Privacy Policy
             </h2>
           </div>
@@ -366,7 +366,7 @@ export default function PolicyModal({ isOpen, onClose, onAgree }) {
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#00580C] dark:text-emerald-400">
                   Part 1 of 2
                 </span>
-                <h3 className="font-['Outfit'] text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-tight">
+                <h3 className="font-sans text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-tight">
                   Terms and Conditions
                 </h3>
               </div>
@@ -408,7 +408,7 @@ export default function PolicyModal({ isOpen, onClose, onAgree }) {
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#00580C] dark:text-emerald-400">
                   Part 2 of 2
                 </span>
-                <h3 className="font-['Outfit'] text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-tight">
+                <h3 className="font-sans text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-tight">
                   Privacy Policy
                 </h3>
               </div>
