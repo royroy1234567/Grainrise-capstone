@@ -483,11 +483,11 @@ def _send_to_recipients(
     failed = []
 
 
+    from api.services.email_sender import is_fatal_email_auth_error
+
     try:
-        for recipient in recipients:
-            email = recipient.get(
-                "email"
-            )
+        for idx, recipient in enumerate(recipients):
+            email = recipient.get("email")
 
             if not email:
                 failed.append(
@@ -499,18 +499,17 @@ def _send_to_recipients(
                 continue
 
             try:
+                # Let send_grainrise_email resolve GMAIL_SENDER_EMAIL cleanly so
+                # placeholder DEFAULT_FROM_EMAIL ('no-reply@grainrise.local') cannot trigger Gmail HTTP 400.
                 sent, err_msg = send_grainrise_email(
                     subject=subject,
                     text_content=plain_body,
                     html_content=html_body,
                     recipient_email=email,
-                    from_email=from_email,
                 )
 
                 if sent:
-                    successful.append(
-                        recipient
-                    )
+                    successful.append(recipient)
                 else:
                     failed.append(
                         {
@@ -518,6 +517,16 @@ def _send_to_recipients(
                             "error": err_msg or "Email was not accepted for delivery.",
                         }
                     )
+                    # Abort remaining recipients immediately on fatal OAuth/config errors (prevents HTTP 503 timeout)
+                    if is_fatal_email_auth_error(err_msg):
+                        for remaining in recipients[idx + 1 :]:
+                            failed.append(
+                                {
+                                    **remaining,
+                                    "error": err_msg,
+                                }
+                            )
+                        break
 
             except Exception as exc:
                 failed.append(

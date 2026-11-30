@@ -376,6 +376,9 @@ export default function PayNowModal({
 
             <DetailRow label="Variant" value={payable.variant || payable.product_name} />
             <DetailRow label="Supplier" value={payable.supplier} />
+            {payable.supplier_source === "grainrise_farmer" && payable.farmer_name && (
+              <DetailRow label="Farmer" value={payable.farmer_name} />
+            )}
 
             {/* Product Photo Row */}
             <div className="flex items-center justify-between gap-3 py-1.5 text-xs sm:text-sm">

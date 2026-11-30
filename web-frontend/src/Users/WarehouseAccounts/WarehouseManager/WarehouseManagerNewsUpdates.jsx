@@ -25,7 +25,8 @@ export default function WarehouseManagerNewsUpdates() {
             date: item.published_at
               ? new Date(item.published_at).toLocaleString()
               : "Just now",
-            isoDate: item.published_at ? item.published_at.slice(0, 10) : "2026-08-20",
+            published_at: item.published_at || "",
+            isoDate: item.published_at ? item.published_at.slice(0, 10) : "",
             year: item.published_at
               ? new Date(item.published_at).getFullYear().toString()
               : "2026",
@@ -112,9 +113,12 @@ export default function WarehouseManagerNewsUpdates() {
 
     return true;
   }).sort((a, b) => {
-    if (sortBy === "Most Liked") return b.likes - a.likes;
-    if (sortBy === "Most Commented") return b.comments - a.comments;
-    return b.id - a.id; // Default "Latest"
+    const tsA = a.published_at ? new Date(a.published_at).getTime() : 0;
+    const tsB = b.published_at ? new Date(b.published_at).getTime() : 0;
+    if (sortBy === "Most Liked") return (b.likes - a.likes) || (tsB - tsA);
+    if (sortBy === "Most Commented") return (b.comments - a.comments) || (tsB - tsA);
+    if (sortBy === "Oldest") return tsA - tsB;
+    return tsB - tsA; // Default "Latest"
   });
 
   return (

@@ -400,10 +400,12 @@ def create_request_order_view(request):
         )
 
     except RequestOrderValidationError as exc:
-        return JsonResponse(
-            {"success": False, "message": str(exc)},
-            status=400,
-        )
+        resp_body = {"success": False, "message": str(exc)}
+        if getattr(exc, "field", None):
+            resp_body["field"] = exc.field
+        if getattr(exc, "errors", None):
+            resp_body["errors"] = exc.errors
+        return JsonResponse(resp_body, status=400)
     except Exception as exc:
         logger.exception("Unexpected error creating request order: %s", exc)
         return JsonResponse(

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { useNavigate } from "react-router-dom";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
 import SearchFilter from "../../../Components/Minor-Components/SearchFilter";
@@ -313,7 +314,7 @@ export default function WarehouseFinancePaymentHistory() {
   const safePage = Math.min(page, totalPages);
   const startIndex = (safePage - 1) * itemsPerPage;
   const paginated = filtered.slice(startIndex, startIndex + itemsPerPage);
-  const sections = [{ rows: paginated }];
+  const sections = groupRowsByDate(paginated);
 
   const handleOpenReceipt = useCallback(
     (row) => {

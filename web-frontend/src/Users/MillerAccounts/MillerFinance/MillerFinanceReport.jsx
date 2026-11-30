@@ -12,7 +12,9 @@ import {
 } from "lucide-react";
 import { jsPDF } from "jspdf";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
+import DateRangePicker from "../../../Components/Minor-Components/DateRangePicker";
 import useApi from "../../../Components/hooks/useApi";
+import exportFinancialReportXlsx from "../../../utils/exportFinancialReportXlsx";
 
 const sanitizePdfText = (val) => {
   if (val === null || val === undefined || val === "") return "N/A";
@@ -177,7 +179,7 @@ export default function MillerFinanceReport() {
       if (statusFilter === "pending" && isPaid) return false;
 
       if (startDate || endDate) {
-        if (startDate && endDate && endDate < startDate) return true;
+        if (startDate && endDate && endDate < startDate) return false;
         const rowDate = row.date_iso || "";
         if (!rowDate) return false;
         if (startDate && rowDate < startDate) return false;
@@ -254,228 +256,29 @@ export default function MillerFinanceReport() {
     : "Miller_Finance"
   ).replace(/[^\w.-]/g, "_")}_Financial_Report`;
 
-  // ── 1. DOWNLOAD EXCEL (.XLS HTML Workbook) ───────────────────────────────────
-  const handleDownloadExcel = () => {
-    const generatedDate = new Date().toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
+  // ── 1. DOWNLOAD EXCEL (.XLSX Genuine OOXML Workbook) ─────────────────────────
+  const handleDownloadExcel = async () => {
+    await exportFinancialReportXlsx({
+      filename: exportFilename,
+      reportTitle: "Miller Financial Report",
+      businessName,
+      statusFilter:
+        statusFilter === "all"
+          ? "All"
+          : statusFilter === "paid"
+            ? "Paid"
+            : "Pending",
+      startDate,
+      endDate,
+      payables: filteredPayables,
+      expenses: filteredExpenses,
+      reimbursements: filteredReimbursements,
+      totalExpenses,
+      totalPending,
+      totalPaid,
+      includeBranchColumn: false,
+      includePaymentRefColumn: false,
     });
-
-    let html = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <!--[if gte mso 9]>
-        <xml>
-          <x:ExcelWorkbook>
-            <x:ExcelWorksheets>
-              <x:ExcelWorksheet>
-                <x:Name>Financial Report</x:Name>
-                <x:WorksheetOptions>
-                  <x:DisplayGridlines/>
-                </x:WorksheetOptions>
-              </x:ExcelWorksheet>
-            </x:ExcelWorksheets>
-          </x:ExcelWorkbook>
-        </xml>
-        <![endif]-->
-        <style>
-          body { font-family: Calibri, Arial, sans-serif; }
-          .header-title { font-size: 18pt; font-weight: bold; color: #0B5D1E; text-align: center; }
-          .header-subtitle { font-size: 10pt; color: #555555; text-align: center; }
-          .report-heading { font-size: 14pt; font-weight: bold; color: #1e293b; text-align: center; margin-top: 10px; }
-          .section-heading { font-size: 12pt; font-weight: bold; color: #0B5D1E; text-align: center; margin-top: 18px; margin-bottom: 6px; }
-          .metadata { font-size: 9pt; color: #64748b; text-align: center; font-style: italic; }
-          table { border-collapse: collapse; width: 100%; margin-top: 8px; margin-bottom: 16px; }
-          th { background-color: #0B5D1E; color: #ffffff; font-weight: bold; border: 1px solid #084b18; padding: 7px 6px; font-size: 9.5pt; text-align: left; }
-          td { border: 1px solid #cbd5e1; padding: 6px; font-size: 9pt; color: #0f172a; vertical-align: top; white-space: normal; }
-          .num { text-align: right; }
-          .center { text-align: center; }
-          .text-ref { mso-number-format: "\@"; word-break: break-all; white-space: normal; }
-          .text-desc { word-wrap: break-word; white-space: normal; }
-          .summary-box { background-color: #f8fafc; font-weight: bold; }
-        </style>
-      </head>
-      <body>
-        <div class="header-title">${businessName}</div>
-        <div class="header-subtitle">${businessHeaderLine}</div>
-        <div class="report-heading">MILLER FINANCIAL REPORT</div>
-        <div class="metadata">Generated on: ${generatedDate}</div>
-        <br/>
-
-        <div class="section-heading">PROCUREMENT PAYABLES</div>
-        <table border="1">
-          <thead>
-            <tr>
-              <th>Batch</th>
-              <th>Variant</th>
-              <th>Supplier</th>
-              <th>Order Qty</th>
-              <th>Receiving Ref</th>
-              <th>Total Received</th>
-              <th>Good</th>
-              <th>Price/kg</th>
-              <th>Payable</th>
-              <th>Received By</th>
-              <th>Status</th>
-              <th>Payment Method</th>
-              <th>Paid Date</th>
-              <th>Paid By</th>
-            </tr>
-          </thead>
-          <tbody>
-    `;
-
-    if (filteredPayables.length === 0) {
-      html += `<tr><td colspan="14" class="center">N/A</td></tr>`;
-    } else {
-      filteredPayables.forEach((r) => {
-        html += `
-          <tr>
-            <td>${valueOrNa(r.batch_code)}</td>
-            <td>${valueOrNa(r.rice_variant)}</td>
-            <td>${valueOrNa(r.supplier_name)}</td>
-            <td class="num">${formatQtyKgOrNa(r.ordered_quantity)}</td>
-            <td class="text-ref">${valueOrNa(r.receiving_reference_id)}</td>
-            <td class="num">${formatQtyKgOrNa(r.received_quantity)}</td>
-            <td class="num">${formatQtyKgOrNa(r.good_quantity)}</td>
-            <td class="num">${formatPesoDisplay(r.price_per_kg)}</td>
-            <td class="num" style="font-weight: bold; color: #0B5D1E;">${formatPesoDisplay(r.total_payable_amount)}</td>
-            <td>${valueOrNa(r.received_by)}</td>
-            <td class="center">${valueOrNa(r.status)}</td>
-            <td class="center">${valueOrNa(r.payment_method)}</td>
-            <td class="center">${valueOrNa(r.paid_at)}</td>
-            <td>${valueOrNa(r.paid_by)}</td>
-          </tr>
-        `;
-      });
-    }
-
-    html += `
-          </tbody>
-        </table>
-
-        <div class="section-heading">EXPENSES</div>
-        <table border="1">
-          <thead>
-            <tr>
-              <th>Setting Reference No.</th>
-              <th>Set By</th>
-              <th>Type</th>
-              <th>Description</th>
-              <th>Price</th>
-              <th>Payment Method</th>
-              <th>Payment Reference No.</th>
-              <th>Payment Date</th>
-              <th>Paid By</th>
-            </tr>
-          </thead>
-          <tbody>
-    `;
-
-    if (filteredExpenses.length === 0) {
-      html += `<tr><td colspan="9" class="center">N/A</td></tr>`;
-    } else {
-      filteredExpenses.forEach((r) => {
-        html += `
-          <tr>
-            <td class="text-ref">${valueOrNa(r.setting_reference_no)}</td>
-            <td>${valueOrNa(r.set_by)}</td>
-            <td>${valueOrNa(r.type)}</td>
-            <td class="text-desc">${valueOrNa(r.description)}</td>
-            <td class="num" style="font-weight: bold; color: #0B5D1E;">${formatPesoDisplay(r.price)}</td>
-            <td class="center">${valueOrNa(r.payment_method)}</td>
-            <td class="text-ref">${valueOrNa(r.payment_reference_no)}</td>
-            <td class="center">${valueOrNa(r.payment_date)}</td>
-            <td>${valueOrNa(r.paid_by)}</td>
-          </tr>
-        `;
-      });
-    }
-
-    html += `
-          </tbody>
-        </table>
-
-        <div class="section-heading">REIMBURSEMENT</div>
-        <table border="1">
-          <thead>
-            <tr>
-              <th>Request Reference No.</th>
-              <th>Requested By</th>
-              <th>Category</th>
-              <th>Type</th>
-              <th>Description</th>
-              <th>Price</th>
-              <th>Payment Method</th>
-              <th>Payment Reference No.</th>
-              <th>Payment Date</th>
-              <th>Paid By</th>
-            </tr>
-          </thead>
-          <tbody>
-    `;
-
-    if (filteredReimbursements.length === 0) {
-      html += `<tr><td colspan="10" class="center">N/A</td></tr>`;
-    } else {
-      filteredReimbursements.forEach((r) => {
-        html += `
-          <tr>
-            <td class="text-ref">${valueOrNa(r.request_reference_no)}</td>
-            <td>${valueOrNa(r.requested_by)}</td>
-            <td>${valueOrNa(r.category)}</td>
-            <td>${valueOrNa(r.type)}</td>
-            <td class="text-desc">${valueOrNa(r.description)}</td>
-            <td class="num" style="font-weight: bold; color: #0B5D1E;">${formatPesoDisplay(r.price)}</td>
-            <td class="center">${valueOrNa(r.payment_method)}</td>
-            <td class="text-ref">${valueOrNa(r.payment_reference_no)}</td>
-            <td class="center">${valueOrNa(r.payment_date)}</td>
-            <td>${valueOrNa(r.paid_by)}</td>
-          </tr>
-        `;
-      });
-    }
-
-    html += `
-          </tbody>
-        </table>
-
-        <table border="1">
-          <tbody>
-            <tr class="summary-box">
-              <td colspan="8" style="text-align: right; font-weight: bold;">TOTAL EXPENSES:</td>
-              <td class="num" style="font-weight: bold; color: #0B5D1E;">${formatPesoDisplay(totalExpenses)}</td>
-            </tr>
-            <tr class="summary-box">
-              <td colspan="8" style="text-align: right; vertical-align: top;">
-                <b>BREAKDOWN:</b><br/>
-                PENDING:<br/>
-                PAID:
-              </td>
-              <td class="num" style="vertical-align: top;">
-                &nbsp;<br/>
-                ${formatPesoDisplay(totalPending)}<br/>
-                ${formatPesoDisplay(totalPaid)}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `;
-
-    const blob = new Blob(["\uFEFF" + html], {
-      type: "application/vnd.ms-excel;charset=utf-8;",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${exportFilename}.xls`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   // ── 2. DOWNLOAD PDF (Landscape Multi-page jsPDF Document) ────────────────────
@@ -1026,7 +829,7 @@ export default function MillerFinanceReport() {
           <button
             type="button"
             onClick={() => navigate("/miller-finance/payment-history")}
-            className="p-2 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-2xs"
+            className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-2xs"
           >
             <ArrowLeft size={16} />
             <span>Back</span>
@@ -1061,40 +864,15 @@ export default function MillerFinanceReport() {
           />
         </div>
 
-        {/* Date Range: From Date <= To Date */}
-        <div className="flex items-center gap-1.5 border border-gray-200 bg-white px-3 py-2 rounded-lg text-sm font-medium text-gray-700 h-[38px]">
-          <Calendar size={15} className="text-gray-400 shrink-0" />
-          <input
-            type="date"
-            value={startDate}
-            max={endDate || undefined}
-            onChange={(e) => handleStartDateChange(e.target.value)}
-            className="bg-transparent text-xs sm:text-sm text-gray-700 focus:outline-none cursor-pointer"
-            title="From Date"
-          />
-          <span className="text-gray-400 text-xs">to</span>
-          <input
-            type="date"
-            value={endDate}
-            min={startDate || undefined}
-            onChange={(e) => handleEndDateChange(e.target.value)}
-            className="bg-transparent text-xs sm:text-sm text-gray-700 focus:outline-none cursor-pointer"
-            title="To Date (Must be on or after From Date)"
-          />
-          {(startDate || endDate) && (
-            <button
-              type="button"
-              onClick={() => {
-                setStartDate("");
-                setEndDate("");
-              }}
-              className="text-gray-400 hover:text-gray-600 ml-1 cursor-pointer"
-              title="Clear Date Range"
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
+        {/* Shared Validated Date Range Picker */}
+        <DateRangePicker
+          startDate={startDate}
+          endDate={endDate}
+          onDateChange={({ startDate: nextStart, endDate: nextEnd }) => {
+            setStartDate(nextStart || "");
+            setEndDate(nextEnd || "");
+          }}
+        />
       </div>
 
       {error && (

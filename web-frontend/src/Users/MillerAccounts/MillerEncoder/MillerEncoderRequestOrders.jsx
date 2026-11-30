@@ -877,14 +877,40 @@ export default function MillerEncoderRequestOrders() {
       return;
     }
 
-    const orderNum = Number(orderQty);
-    if (!orderQty || isNaN(orderNum) || orderNum <= 0) {
+    const cleanOrderQty = String(orderQty ?? "").trim().replace(/,/g, "");
+    const orderNum = Number(cleanOrderQty);
+    if (
+      !cleanOrderQty ||
+      !/^\d+(\.\d{1,2})?$/.test(cleanOrderQty) ||
+      !Number.isFinite(orderNum) ||
+      orderNum <= 0
+    ) {
       setToast({
         type: "error",
         title: "Invalid Order Quantity",
-        message: "Please enter an order quantity greater than 0 kg.",
+        message: "Please enter a valid positive order quantity (up to 2 decimal places).",
       });
       return;
+    }
+
+    if (isGrainriseFarmer && selectedFarmerProduct) {
+      const availStock = Number(selectedFarmerProduct.stock_quantity_kg ?? 0);
+      if (!Number.isFinite(availStock) || availStock <= 0) {
+        setToast({
+          type: "error",
+          title: "No Available Stock",
+          message: "Selected Farmer Inventory Product has no available stock.",
+        });
+        return;
+      }
+      if (orderNum > availStock) {
+        setToast({
+          type: "error",
+          title: "Exceeds Farmer Stock",
+          message: `Requested quantity (${orderNum.toLocaleString()} kg) exceeds available Farmer stock (${availStock.toLocaleString()} kg).`,
+        });
+        return;
+      }
     }
 
     const todayStr = getTodayDateString();

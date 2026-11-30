@@ -468,6 +468,10 @@ export default function MillerVehicleManagement() {
       setEditPlateError("Plate number is required.");
       return;
     }
+    if (cleanPlate.length > 30) {
+      setEditPlateError("Plate number cannot exceed 30 characters.");
+      return;
+    }
     if (editPlateError) {
       return;
     }
@@ -475,16 +479,31 @@ export default function MillerVehicleManagement() {
       showToast({ type: "warning", title: "Validation Error", message: "Vehicle model is required." });
       return;
     }
-    if (!wheels || wheels <= 0) {
-      showToast({ type: "warning", title: "Validation Error", message: "Valid number of wheels is required." });
+    if (cleanModel.length > 150) {
+      showToast({ type: "warning", title: "Validation Error", message: "Vehicle model cannot exceed 150 characters." });
       return;
     }
-    const capNum = parseFloat(cleanCapacity);
-    if (!cleanCapacity || isNaN(capNum) || capNum <= 0) {
+    const allowedWheels = getWheelsForType(editFormData.type);
+    if (!Number.isInteger(wheels) || wheels <= 0 || !allowedWheels.includes(wheels)) {
       showToast({
         type: "warning",
         title: "Validation Error",
-        message: "Capacity must be a positive numeric value in kg.",
+        message: `Invalid number of wheels for ${editFormData.type}. Allowed: ${allowedWheels.join(", ")}.`,
+      });
+      return;
+    }
+    const normalizedCap = cleanCapacity.replace(/,/g, "");
+    const capNum = Number(normalizedCap);
+    if (
+      !normalizedCap ||
+      !/^\d+(\.\d{1,2})?$/.test(normalizedCap) ||
+      !Number.isFinite(capNum) ||
+      capNum <= 0
+    ) {
+      showToast({
+        type: "warning",
+        title: "Validation Error",
+        message: "Capacity must be a positive numeric value in kg (up to 2 decimal places).",
       });
       return;
     }
@@ -713,6 +732,10 @@ export default function MillerVehicleManagement() {
       setAddPlateError("Plate number is required.");
       return;
     }
+    if (cleanPlate.length > 30) {
+      setAddPlateError("Plate number cannot exceed 30 characters.");
+      return;
+    }
     if (addPlateError) {
       return;
     }
@@ -720,16 +743,31 @@ export default function MillerVehicleManagement() {
       showToast({ type: "warning", title: "Validation Error", message: "Vehicle model is required." });
       return;
     }
-    if (!wheels || wheels <= 0) {
-      showToast({ type: "warning", title: "Validation Error", message: "Valid number of wheels is required." });
+    if (cleanModel.length > 150) {
+      showToast({ type: "warning", title: "Validation Error", message: "Vehicle model cannot exceed 150 characters." });
       return;
     }
-    const capNum = parseFloat(cleanCapacity);
-    if (!cleanCapacity || isNaN(capNum) || capNum <= 0) {
+    const allowedWheels = getWheelsForType(addFormData.type);
+    if (!Number.isInteger(wheels) || wheels <= 0 || !allowedWheels.includes(wheels)) {
       showToast({
         type: "warning",
         title: "Validation Error",
-        message: "Capacity must be a positive numeric value in kg.",
+        message: `Invalid number of wheels for ${addFormData.type}. Allowed: ${allowedWheels.join(", ")}.`,
+      });
+      return;
+    }
+    const normalizedCap = cleanCapacity.replace(/,/g, "");
+    const capNum = Number(normalizedCap);
+    if (
+      !normalizedCap ||
+      !/^\d+(\.\d{1,2})?$/.test(normalizedCap) ||
+      !Number.isFinite(capNum) ||
+      capNum <= 0
+    ) {
+      showToast({
+        type: "warning",
+        title: "Validation Error",
+        message: "Capacity must be a positive numeric value in kg (up to 2 decimal places).",
       });
       return;
     }

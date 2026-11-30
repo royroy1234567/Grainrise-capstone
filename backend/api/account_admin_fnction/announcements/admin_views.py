@@ -1703,7 +1703,72 @@ def admin_climate_forecast(
         )
 
         # ----------------------------------------------------
-        # 1. FAST CACHE CHECK
+        # 0. SHARED PHILIPPINES REGIONAL DATASET (MYSQL CURRENT/BACKUP)
+        # Serves ALL supported Philippine locations in <50ms without CDS wait.
+        # ----------------------------------------------------
+        from .climate_lifecycle import (
+            _tables_available,
+            get_active_regional_dataset,
+            get_lifecycle_status_snapshot,
+            slice_location_forecast_from_regional_grid,
+            sync_climate_dataset,
+        )
+
+        regional_dataset = get_active_regional_dataset(touch_access=True)
+        if regional_dataset is not None:
+            coords = resolved.get("coordinates") or {}
+            lat_val = coords.get("latitude", resolved_location.get("latitude"))
+            lon_val = coords.get("longitude", resolved_location.get("longitude"))
+            forecast = slice_location_forecast_from_regional_grid(
+                regional_dataset,
+                location=resolved_location,
+                latitude=lat_val,
+                longitude=lon_val,
+            )
+            lifecycle_snap = get_lifecycle_status_snapshot()
+            forecast["processing_status"] = (
+                "PROCESSING" if lifecycle_snap.get("processing_job") else regional_dataset.get("status")
+            )
+            return _success(
+                data=forecast,
+                message="Climate forecast loaded successfully.",
+            )
+
+        if _tables_available():
+            # Lifecycle tables exist, but no CURRENT/BACKUP dataset is ready yet (initial bootstrap).
+            # Trigger non-blocking async CDS submit/poll and return 202 instead of blocking HTTP worker.
+            sync_result = sync_climate_dataset(trigger_source="admin_on_demand")
+            regional_dataset = get_active_regional_dataset(touch_access=True)
+            if regional_dataset is not None:
+                coords = resolved.get("coordinates") or {}
+                forecast = slice_location_forecast_from_regional_grid(
+                    regional_dataset,
+                    location=resolved_location,
+                    latitude=coords.get("latitude", resolved_location.get("latitude")),
+                    longitude=coords.get("longitude", resolved_location.get("longitude")),
+                )
+                forecast["processing_status"] = regional_dataset.get("status")
+                return _success(
+                    data=forecast,
+                    message="Climate forecast retrieved successfully.",
+                )
+            return Response(
+                {
+                    "success": False,
+                    "processing": True,
+                    "status": "PROCESSING",
+                    "error_code": "CLIMATE_DATASET_PROCESSING",
+                    "detail": (
+                        "The shared Philippines monthly climate dataset is currently being prepared "
+                        "from Copernicus Climate Data Store. Please click Retry shortly."
+                    ),
+                    "sync": sync_result,
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
+        # ----------------------------------------------------
+        # 1. FAST CACHE CHECK (Fallback before lifecycle tables are deployed)
         # ----------------------------------------------------
         try:
             cached_forecast = (
@@ -1770,16 +1835,35 @@ def admin_climate_forecast(
 
         try:
             # ----------------------------------------------------
-            # 3. COPERNICUS CDS (LEADER RETRIEVAL)
+            # 3. COPERNICUS CDS (LEADER RETRIEVAL WITH TIMEOUT GUARD)
             # ----------------------------------------------------
-            forecast = (
-                fetch_location_six_month_forecast(
-                    location=
-                        resolved_location,
-                    area=
-                        area,
-                )
+            import concurrent.futures
+
+            admin_timeout_seconds = int(
+                os.getenv("GRAINRISE_ADMIN_CLIMATE_TIMEOUT_SECONDS", "240")
             )
+            executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+            future = executor.submit(
+                fetch_location_six_month_forecast,
+                location=resolved_location,
+                area=area,
+            )
+            try:
+                forecast = future.result(timeout=admin_timeout_seconds)
+            except concurrent.futures.TimeoutError:
+                executor.shutdown(wait=False)
+                logger.warning(
+                    "Admin Copernicus CDS forecast request exceeded %ss timeout for %s.",
+                    admin_timeout_seconds,
+                    resolved_location.get("display_name"),
+                )
+                return _error(
+                    "The Copernicus Climate Data Store queue is taking longer than expected. Please wait a moment and click Retry.",
+                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                    error_code="CDS_PROCESSING_TIMEOUT",
+                )
+            else:
+                executor.shutdown(wait=False)
 
             # ----------------------------------------------------
             # 4. CACHE PROCESSED JSON ONLY
@@ -1890,6 +1974,45 @@ def admin_climate_forecast(
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
 
         )
+
+
+@api_view(["POST"])
+def internal_climate_sync_view(request):
+    """
+    Secured internal endpoint (Option B) for scheduled monthly climate dataset
+    synchronization and daily lifecycle cleanup via GitHub Actions / cron.
+    """
+    import hmac
+    from .climate_lifecycle import cleanup_climate_lifecycle, sync_climate_dataset
+
+    expected_secret = os.getenv("CLIMATE_CRON_SECRET", "").strip()
+    provided_secret = (
+        request.headers.get("X-Climate-Cron-Secret")
+        or request.META.get("HTTP_X_CLIMATE_CRON_SECRET")
+        or ""
+    ).strip()
+
+    if not expected_secret or not provided_secret or not hmac.compare_digest(provided_secret, expected_secret):
+        return Response(
+            {"success": False, "detail": "Unauthorized."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    payload = _request_data(request)
+    with_daily_cleanup = bool(payload.get("with_daily_cleanup", True))
+    force_cleanup = bool(payload.get("force_cleanup", False))
+
+    result = sync_climate_dataset(
+        trigger_source="scheduled_webhook",
+        with_daily_cleanup=with_daily_cleanup,
+    )
+    if force_cleanup and "cleanup" not in result:
+        result["cleanup"] = cleanup_climate_lifecycle()
+
+    return Response(
+        {"success": True, "data": result},
+        status=status.HTTP_200_OK,
+    )
 
 # ============================================================
 

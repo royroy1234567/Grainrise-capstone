@@ -3,9 +3,151 @@ Selectors for Miller Manager Performance Monitoring across all owned branches.
 Read-only queries with server-side reviewer name masking.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from django.db import connection
+from django.utils import timezone
+
+
+VALID_PERIODS = ("weekly", "monthly", "quarterly", "yearly")
+
+
+def _get_manila_now(now: datetime | None = None) -> datetime:
+    if now is not None:
+        return now.replace(tzinfo=None) if now.tzinfo else now
+    try:
+        local_now = timezone.localtime(timezone.now())
+        return local_now.replace(tzinfo=None)
+    except Exception:
+        return datetime.now()
+
+
+def _build_period_config(period: str = "monthly", now: datetime | None = None) -> dict:
+    """
+    Build SQL date boundaries, bucket expressions, keys, and display labels
+    for Weekly, Monthly, Quarterly, or Yearly product trends.
+    """
+    clean_period = (period or "monthly").strip().lower()
+    if clean_period not in VALID_PERIODS:
+        clean_period = "monthly"
+
+    ref = _get_manila_now(now)
+    bucket_keys: list[str] = []
+    bucket_labels: list[str] = []
+
+    if clean_period == "weekly":
+        today_start = ref.replace(hour=0, minute=0, second=0, microsecond=0)
+        start_dt = today_start - timedelta(days=6)
+        end_dt = today_start + timedelta(days=1)
+        for i in range(7):
+            day = start_dt + timedelta(days=i)
+            bucket_keys.append(day.strftime("%Y-%m-%d"))
+            bucket_labels.append(day.strftime("%b %d"))
+        return {
+            "period": "weekly",
+            "label": "Weekly (7 Days)",
+            "current_label": "Today",
+            "sales_title": "Sales Overtime (Weekly)",
+            "volume_title": "Volume Overtime (Weekly)",
+            "start_dt": start_dt,
+            "end_dt": end_dt,
+            "sql_bucket": lambda col: f"DATE_FORMAT({col}, '%%Y-%%m-%%d')",
+            "bucket_keys": bucket_keys,
+            "bucket_labels": bucket_labels,
+            "current_key": today_start.strftime("%Y-%m-%d"),
+        }
+
+    if clean_period == "quarterly":
+        current_q = (ref.month - 1) // 3 + 1
+        quarters = []
+        y, q = ref.year, current_q
+        for _ in range(4):
+            quarters.append((y, q))
+            q -= 1
+            if q == 0:
+                q = 4
+                y -= 1
+        quarters.reverse()
+        first_y, first_q = quarters[0]
+        start_dt = datetime(first_y, (first_q - 1) * 3 + 1, 1)
+        next_q = current_q + 1
+        next_y = ref.year
+        if next_q > 4:
+            next_q = 1
+            next_y += 1
+        end_dt = datetime(next_y, (next_q - 1) * 3 + 1, 1)
+        for qy, qq in quarters:
+            bucket_keys.append(f"{qy:04d}-Q{qq}")
+            bucket_labels.append(f"Q{qq} {qy}")
+        return {
+            "period": "quarterly",
+            "label": "Quarterly (4 Quarters)",
+            "current_label": "This Quarter",
+            "sales_title": "Sales Overtime (Quarterly)",
+            "volume_title": "Volume Overtime (Quarterly)",
+            "start_dt": start_dt,
+            "end_dt": end_dt,
+            "sql_bucket": lambda col: f"CONCAT(YEAR({col}), '-Q', QUARTER({col}))",
+            "bucket_keys": bucket_keys,
+            "bucket_labels": bucket_labels,
+            "current_key": f"{ref.year:04d}-Q{current_q}",
+        }
+
+    if clean_period == "yearly":
+        start_year = ref.year - 4
+        start_dt = datetime(start_year, 1, 1)
+        end_dt = datetime(ref.year + 1, 1, 1)
+        for yr in range(start_year, ref.year + 1):
+            bucket_keys.append(f"{yr:04d}")
+            bucket_labels.append(f"{yr:04d}")
+        return {
+            "period": "yearly",
+            "label": "Yearly (5 Years)",
+            "current_label": "This Year",
+            "sales_title": "Sales Overtime (Yearly)",
+            "volume_title": "Volume Overtime (Yearly)",
+            "start_dt": start_dt,
+            "end_dt": end_dt,
+            "sql_bucket": lambda col: f"DATE_FORMAT({col}, '%%Y')",
+            "bucket_keys": bucket_keys,
+            "bucket_labels": bucket_labels,
+            "current_key": f"{ref.year:04d}",
+        }
+
+    # Default: monthly (rolling 12 months)
+    months = []
+    for i in range(11, -1, -1):
+        m = ref.month - i
+        y = ref.year
+        while m <= 0:
+            m += 12
+            y -= 1
+        months.append((y, m))
+        bucket_keys.append(f"{y:04d}-{m:02d}")
+        bucket_labels.append(datetime(y, m, 1).strftime("%b %y"))
+
+    start_y, start_m = months[0]
+    start_dt = datetime(start_y, start_m, 1)
+    next_m = ref.month + 1
+    next_y = ref.year
+    if next_m > 12:
+        next_m = 1
+        next_y += 1
+    end_dt = datetime(next_y, next_m, 1)
+
+    return {
+        "period": "monthly",
+        "label": "Monthly (12 Months)",
+        "current_label": "This Month",
+        "sales_title": "Sales Overtime (Monthly)",
+        "volume_title": "Volume Overtime (Monthly)",
+        "start_dt": start_dt,
+        "end_dt": end_dt,
+        "sql_bucket": lambda col: f"DATE_FORMAT({col}, '%%Y-%%m')",
+        "bucket_keys": bucket_keys,
+        "bucket_labels": bucket_labels,
+        "current_key": ref.strftime("%Y-%m"),
+    }
 
 
 def mask_online_order_reviewer(first_name=None, business_name=None) -> str:
@@ -212,17 +354,28 @@ def get_manager_performance_data(
     miller_user_id: int,
     branch_id: int | None = None,
     product_name: str | None = None,
+    period: str = "monthly",
+    now: datetime | None = None,
 ) -> dict:
     """
     Fetch comprehensive performance data for Miller Manager:
     - All owned branches (including 0 transactions)
     - Available products
-    - Reviews and ratings summary
-    - Sales overtime (12 months, in-store + completed online)
-    - Volume overtime (12 months kg)
-    - Purchase breakdown (Completed vs Pending online sales)
+    - Reviews and ratings summary (scoped strictly to branch_id, decoupled from product filter)
+    - Sales overtime (in-store + completed online, scoped to branch, product, and period)
+    - Volume overtime (kg, scoped to branch, product, and period)
+    - Purchase breakdown (Completed vs Pending online sales, scoped to branch, product, and period)
     - Real statistics / monetary badges
     """
+    period_cfg = _build_period_config(period=period, now=now)
+    period_meta = {
+        "period": period_cfg["period"],
+        "label": period_cfg["label"],
+        "current_label": period_cfg["current_label"],
+        "sales_title": period_cfg["sales_title"],
+        "volume_title": period_cfg["volume_title"],
+    }
+
     branches = get_manager_branches(miller_user_id)
     valid_branch_ids = [b["supplier_profile_id"] for b in branches]
 
@@ -247,10 +400,11 @@ def get_manager_performance_data(
     if product_name and product_name != "all" and product_name.strip():
         clean_product_name = product_name.strip()
 
+    # Branch Customer Ratings & Reviews are strictly scoped to branch_id (decoupled from product_name)
     reviews = get_manager_online_order_ratings(
         miller_user_id,
         branch_id=target_branch_ids[0] if len(target_branch_ids) == 1 else None,
-        product_name=clean_product_name,
+        product_name=None,
     )
 
     # Ratings summary
@@ -268,21 +422,18 @@ def get_manager_performance_data(
 
     # Empty branch check
     if not target_branch_ids:
-        timeline = []
-        now = datetime.now()
-        for i in range(11, -1, -1):
-            m = now.month - i
-            y = now.year
-            while m <= 0:
-                m += 12
-                y -= 1
-            timeline.append({"label": datetime(y, m, 1).strftime("%b %y"), "value": 0.0})
+        timeline = [
+            {"label": label, "value": 0.0}
+            for label in period_cfg["bucket_labels"]
+        ]
 
         return {
             "branches": branches,
             "products": products,
             "selected_branch": branch_id or "all",
-            "selected_product": product_name or "all",
+            "selected_product": clean_product_name or "all",
+            "selected_period": period_cfg["period"],
+            "period_meta": period_meta,
             "ratings_summary": {
                 "average_rating": avg_rating,
                 "total_reviews": total_reviews,
@@ -297,59 +448,63 @@ def get_manager_performance_data(
             ],
             "statistics": {
                 "this_month_sales": 0.0,
+                "current_period_sales": 0.0,
+                "current_period_label": period_cfg["current_label"],
                 "total_sales": 0.0,
                 "this_month_qty": 0.0,
+                "current_period_qty": 0.0,
                 "total_qty": 0.0,
             },
         }
 
-    # Build 12-month timeline labels
-    now = datetime.now()
-    month_keys = []
-    timeline_labels = []
-    for i in range(11, -1, -1):
-        m = now.month - i
-        y = now.year
-        while m <= 0:
-            m += 12
-            y -= 1
-        month_keys.append(f"{y:04d}-{m:02d}")
-        timeline_labels.append(datetime(y, m, 1).strftime("%b %y"))
-
+    bucket_keys = period_cfg["bucket_keys"]
+    bucket_labels = period_cfg["bucket_labels"]
+    start_dt = period_cfg["start_dt"]
+    end_dt = period_cfg["end_dt"]
     pl_target = ",".join(["%s"] * len(target_branch_ids))
 
-    # 1. FTF Sales
-    ftf_where = [f"mfs.supplier_profile_id IN ({pl_target})"]
-    ftf_params = list(target_branch_ids)
+    # 1. FTF Sales (bounded to selected period)
+    ftf_where = [
+        f"mfs.supplier_profile_id IN ({pl_target})",
+        "mfs.created_at >= %s",
+        "mfs.created_at < %s",
+    ]
+    ftf_params = [*target_branch_ids, start_dt, end_dt]
     if clean_product_name:
         ftf_where.append("mp.product_name = %s")
         ftf_params.append(clean_product_name)
 
+    ftf_bucket_expr = period_cfg["sql_bucket"]("mfs.created_at")
     ftf_query = f"""
         SELECT
-            DATE_FORMAT(mfs.created_at, '%%Y-%%m') AS m,
+            {ftf_bucket_expr} AS b,
             COALESCE(SUM(mfs.total_payment), 0) AS total_amount,
             COALESCE(SUM(mfs.quantity_sold), 0) AS total_qty
         FROM miller_ftf_sales mfs
         LEFT JOIN miller_products mp ON mp.product_id = mfs.miller_product_id
         WHERE {' AND '.join(ftf_where)}
-        GROUP BY m
+        GROUP BY b
     """
 
     with connection.cursor() as cursor:
         cursor.execute(ftf_query, ftf_params)
-        ftf_monthly = {r[0]: (float(r[1]), float(r[2])) for r in cursor.fetchall()}
+        ftf_by_bucket = {str(r[0]): (float(r[1]), float(r[2])) for r in cursor.fetchall()}
 
-    # 2. Completed / Paid Online Sales
-    online_where = [f"moc.supplier_profile_id IN ({pl_target})"]
-    online_params = list(target_branch_ids)
+    # 2. Completed / Paid Online Sales (bounded to selected period)
+    online_where = [
+        f"moc.supplier_profile_id IN ({pl_target})",
+        "moc.created_at >= %s",
+        "moc.created_at < %s",
+    ]
+    online_params = [*target_branch_ids, start_dt, end_dt]
     if clean_product_name:
         online_where.append("mp.product_name = %s")
         online_params.append(clean_product_name)
 
+    online_bucket_expr = period_cfg["sql_bucket"]("moc.created_at")
     online_query = f"""
         SELECT
-            DATE_FORMAT(moc.created_at, '%%Y-%%m') AS m,
+            {online_bucket_expr} AS b,
             COALESCE(SUM(moc.total_price), 0) AS total_amount,
             COALESCE(SUM(moc.ordered_quantity), 0) AS total_qty
         FROM miller_online_customer moc
@@ -357,22 +512,22 @@ def get_manager_performance_data(
         LEFT JOIN miller_online_orders_payment moop ON moop.online_order_id = moc.online_order_id
         WHERE {' AND '.join(online_where)}
           AND (moop.status = 'paid' OR moc.status IN ('Delivered', 'Completed'))
-        GROUP BY m
+        GROUP BY b
     """
 
     with connection.cursor() as cursor:
         cursor.execute(online_query, online_params)
-        online_monthly = {r[0]: (float(r[1]), float(r[2])) for r in cursor.fetchall()}
+        online_by_bucket = {str(r[0]): (float(r[1]), float(r[2])) for r in cursor.fetchall()}
 
     sales_overtime = []
     quantity_overtime = []
-    for key, label in zip(month_keys, timeline_labels):
-        ftf_amt, ftf_qty = ftf_monthly.get(key, (0.0, 0.0))
-        onl_amt, onl_qty = online_monthly.get(key, (0.0, 0.0))
+    for key, label in zip(bucket_keys, bucket_labels):
+        ftf_amt, ftf_qty = ftf_by_bucket.get(key, (0.0, 0.0))
+        onl_amt, onl_qty = online_by_bucket.get(key, (0.0, 0.0))
         sales_overtime.append({"label": label, "value": round(ftf_amt + onl_amt, 2)})
         quantity_overtime.append({"label": label, "value": round(ftf_qty + onl_qty, 2)})
 
-    # 3. Purchase Breakdown (Completed vs Pending online sales)
+    # 3. Purchase Breakdown (Completed vs Pending online sales within selected period)
     breakdown_query = f"""
         SELECT
             SUM(CASE WHEN moop.status = 'paid' OR moc.status IN ('Delivered', 'Completed') THEN 1 ELSE 0 END) AS completed_count,
@@ -394,13 +549,13 @@ def get_manager_performance_data(
         {"label": "Pending (Online Sales)", "value": pend, "color": "#EAB308"},
     ]
 
-    # 4. Statistics (Current Month & All-Time Totals)
-    current_month_key = now.strftime("%Y-%m")
-    this_m_ftf, this_m_ftf_qty = ftf_monthly.get(current_month_key, (0.0, 0.0))
-    this_m_onl, this_m_onl_qty = online_monthly.get(current_month_key, (0.0, 0.0))
+    # 4. Statistics (Current Bucket & Period Window Totals)
+    current_key = period_cfg["current_key"]
+    cur_ftf, cur_ftf_qty = ftf_by_bucket.get(current_key, (0.0, 0.0))
+    cur_onl, cur_onl_qty = online_by_bucket.get(current_key, (0.0, 0.0))
 
-    this_month_sales = round(this_m_ftf + this_m_onl, 2)
-    this_month_qty = round(this_m_ftf_qty + this_m_onl_qty, 2)
+    current_period_sales = round(cur_ftf + cur_onl, 2)
+    current_period_qty = round(cur_ftf_qty + cur_onl_qty, 2)
 
     total_sales = round(sum(item["value"] for item in sales_overtime), 2)
     total_qty = round(sum(item["value"] for item in quantity_overtime), 2)
@@ -410,6 +565,8 @@ def get_manager_performance_data(
         "products": products,
         "selected_branch": branch_id or "all",
         "selected_product": clean_product_name or "all",
+        "selected_period": period_cfg["period"],
+        "period_meta": period_meta,
         "ratings_summary": {
             "average_rating": avg_rating,
             "total_reviews": total_reviews,
@@ -420,9 +577,12 @@ def get_manager_performance_data(
         "quantity_overtime": quantity_overtime,
         "purchase_breakdown": purchase_breakdown,
         "statistics": {
-            "this_month_sales": this_month_sales,
+            "this_month_sales": current_period_sales,
+            "current_period_sales": current_period_sales,
+            "current_period_label": period_cfg["current_label"],
             "total_sales": total_sales,
-            "this_month_qty": this_month_qty,
+            "this_month_qty": current_period_qty,
+            "current_period_qty": current_period_qty,
             "total_qty": total_qty,
         },
     }

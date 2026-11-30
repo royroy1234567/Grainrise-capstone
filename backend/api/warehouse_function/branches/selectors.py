@@ -38,7 +38,21 @@ def list_warehouse_branches(warehouse_user_id):
                     SELECT COUNT(*)
                     FROM warehouse_employees we
                     WHERE we.warehouse_profile_id = wp.warehouse_profile_id
-                ) AS employee_count
+                ) AS employee_count,
+                (
+                    SELECT wbd.business_document
+                    FROM warehouse_branch_documents wbd
+                    WHERE wbd.warehouse_profile_id = wp.warehouse_profile_id
+                    ORDER BY wbd.updated_at DESC, wbd.warehouse_branch_document_id DESC
+                    LIMIT 1
+                ) AS business_document,
+                (
+                    SELECT wbd.mayors_permit
+                    FROM warehouse_branch_documents wbd
+                    WHERE wbd.warehouse_profile_id = wp.warehouse_profile_id
+                    ORDER BY wbd.updated_at DESC, wbd.warehouse_branch_document_id DESC
+                    LIMIT 1
+                ) AS mayors_permit
             FROM warehouse_profiles wp
             WHERE wp.user_id = %s
             ORDER BY wp.created_at ASC, wp.warehouse_profile_id ASC
@@ -67,7 +81,21 @@ def get_warehouse_branch(warehouse_user_id, branch_id):
                 wp.official_email,
                 wp.official_contact_number,
                 wp.created_at,
-                wp.updated_at
+                wp.updated_at,
+                (
+                    SELECT wbd.business_document
+                    FROM warehouse_branch_documents wbd
+                    WHERE wbd.warehouse_profile_id = wp.warehouse_profile_id
+                    ORDER BY wbd.updated_at DESC, wbd.warehouse_branch_document_id DESC
+                    LIMIT 1
+                ) AS business_document,
+                (
+                    SELECT wbd.mayors_permit
+                    FROM warehouse_branch_documents wbd
+                    WHERE wbd.warehouse_profile_id = wp.warehouse_profile_id
+                    ORDER BY wbd.updated_at DESC, wbd.warehouse_branch_document_id DESC
+                    LIMIT 1
+                ) AS mayors_permit
             FROM warehouse_profiles wp
             WHERE wp.warehouse_profile_id = %s
               AND wp.user_id = %s

@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { createPortal } from "react-dom";
 import { Search, Calendar, ChevronDown, X, PackageCheck } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
@@ -133,7 +134,7 @@ export default function MillerBranchFulfillmentHistory() {
   // 3. Slice current page records
   const tableSections = useMemo(() => {
     const pageItems = filteredAndSortedRecords.slice(startIndex, startIndex + itemsPerPage);
-    return [{ rows: pageItems }];
+    return groupRowsByDate(pageItems);
   }, [filteredAndSortedRecords, startIndex, itemsPerPage]);
 
   return (

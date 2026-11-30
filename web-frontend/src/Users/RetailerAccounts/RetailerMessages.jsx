@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { CheckCheck, Loader2, MessageCircle, Search, Send, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, CheckCheck, Loader2, MessageCircle, Search, Send, ShieldCheck } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import Breadcrumbs from "../../Components/Minor-Components/Breadcrumbs";
 import { ArticleMessageContent } from "../../Components/Minor-Components/ArticleAttachmentCard";
+import {
+  ConversationSearchBar,
+  ConversationSearchEmptyState,
+} from "../../Components/Minor-Components/ConversationSearchBar";
 import ProfanityWarningModal from "../../Components/Modals/ProfanityWarningModal";
 import useRetailerMessages from "../../Components/hooks/Retailer/useRetailerMessages";
+import { filterConversationMessages } from "../../utils/chatMessageSearch";
 
 const getInitials = (name) =>
   String(name || "User")
@@ -49,7 +54,11 @@ export default function RetailerMessages() {
   const location = useLocation();
   const [search, setSearch] = useState("");
   const [inputText, setInputText] = useState("");
+  const [draftsByThread, setDraftsByThread] = useState({});
   const [replyingTo, setReplyingTo] = useState(null);
+  const [mobileView, setMobileView] = useState("list");
+  const [showMessageSearch, setShowMessageSearch] = useState(false);
+  const [messageSearchQuery, setMessageSearchQuery] = useState("");
   const [profanity, setProfanity] = useState({ isOpen: false, message: "", detectedWords: [] });
   const endRef = useRef(null);
   const openedTargetRef = useRef("");
@@ -74,6 +83,9 @@ export default function RetailerMessages() {
     const targetKey = target.thread_id || `${participantType}_${participantId}`;
     if (openedTargetRef.current === targetKey) return;
     openedTargetRef.current = targetKey;
+    setMobileView("chat");
+    setShowMessageSearch(false);
+    setMessageSearchQuery("");
     selectThread({
       thread_id: targetKey,
       participant_type: participantType,
@@ -85,18 +97,38 @@ export default function RetailerMessages() {
   }, [location.state, selectThread]);
 
   useEffect(() => {
-    if (!activeThread || isMessagesLoading) return;
+    if (!activeThread || isMessagesLoading || messageSearchQuery.trim()) return;
     const timer = window.setTimeout(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
     return () => window.clearTimeout(timer);
-  }, [activeThread, isMessagesLoading, messages]);
+  }, [activeThread, isMessagesLoading, messages, messageSearchQuery]);
 
   const handleSelect = (thread) => {
+    const prevKey = activeThread?.thread_id || "";
+    const nextKey = thread?.thread_id || "";
+    setMobileView("chat");
+    if (prevKey && prevKey === nextKey) return;
+
+    if (prevKey) {
+      setDraftsByThread((prev) => ({ ...prev, [prevKey]: inputText }));
+    }
     stopTyping();
     clearSendError();
-    setInputText("");
+    setInputText(draftsByThread[nextKey] || "");
     setReplyingTo(null);
+    setShowMessageSearch(false);
+    setMessageSearchQuery("");
     selectThread(thread).catch(() => {});
   };
+
+  const displayedMessages = useMemo(
+    () =>
+      filterConversationMessages(
+        messages,
+        messageSearchQuery,
+        (m) => m.message_content || m.message_text || ""
+      ),
+    [messages, messageSearchQuery]
+  );
 
   const handleSend = async (event) => {
     event.preventDefault();
@@ -131,8 +163,8 @@ export default function RetailerMessages() {
         <p className="text-sm text-slate-500">Communicate directly with registered GrainRise partners.</p>
       </div>
 
-      <div className="grid min-h-[680px] grid-cols-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:grid-cols-[360px_1fr]">
-        <aside className="flex max-h-[330px] flex-col border-b border-slate-200 lg:max-h-none lg:border-b-0 lg:border-r">
+      <div className="grid min-h-[680px] grid-cols-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:h-[680px] lg:grid-cols-[360px_1fr]">
+        <aside className={`${mobileView === "chat" ? "hidden lg:flex" : "flex"} h-[680px] flex-col border-b border-slate-200 lg:h-auto lg:border-b-0 lg:border-r`}>
           <div className="border-b border-slate-200 p-4">
             <div className="relative">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -163,19 +195,66 @@ export default function RetailerMessages() {
           </div>
         </aside>
 
-        <section className="flex min-h-[500px] flex-col bg-slate-50/50">
+        <section className={`${mobileView === "chat" ? "flex" : "hidden lg:flex"} h-[680px] min-h-[500px] flex-col bg-slate-50/50 lg:h-auto`}>
           {activeThread ? (
             <>
-              <header className="flex items-center gap-3 border-b border-slate-200 bg-white p-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-700 text-sm font-bold text-white">{getInitials(activeThread.name)}</div>
-                <div><h3 className="text-sm font-bold text-gray-900">{activeThread.name}</h3><p className="flex items-center gap-1 text-xs font-medium text-emerald-700"><ShieldCheck size={13} />{activeThread.role || "Contact"}</p></div>
+              <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white p-4">
+                <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setMobileView("list")}
+                    aria-label="Back to conversations"
+                    className="inline-flex lg:hidden items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft size={15} />
+                    <span>Back</span>
+                  </button>
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-sm font-bold text-white">{getInitials(activeThread.name)}</div>
+                  <div className="min-w-0"><h3 className="truncate text-sm font-bold text-gray-900">{activeThread.name}</h3><p className="flex items-center gap-1 text-xs font-medium text-emerald-700"><ShieldCheck size={13} />{activeThread.role || "Contact"}</p></div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMessageSearch((prev) => {
+                      if (prev) setMessageSearchQuery("");
+                      return !prev;
+                    });
+                  }}
+                  title="Search in conversation"
+                  aria-label="Search in conversation"
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                    showMessageSearch
+                      ? "border-[#0B5D1E] bg-emerald-50 text-[#0B5D1E]"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <Search size={13} />
+                  <span className="hidden sm:inline">Search</span>
+                </button>
               </header>
+              {showMessageSearch && (
+                <ConversationSearchBar
+                  query={messageSearchQuery}
+                  onChange={setMessageSearchQuery}
+                  onClear={() => {
+                    setMessageSearchQuery("");
+                    setShowMessageSearch(false);
+                  }}
+                  matchCount={displayedMessages.length}
+                  totalCount={messages.length}
+                />
+              )}
               <div className="flex-1 overflow-y-auto p-5">
-                {isMessagesLoading ? <div className="flex h-full items-center justify-center"><Loader2 className="animate-spin text-[#0B5D1E]" size={22} /></div> : messagesError ? <p className="text-center text-xs text-red-600">{messagesError}</p> : messages.map((message) => (
+                {isMessagesLoading ? <div className="flex h-full items-center justify-center"><Loader2 className="animate-spin text-[#0B5D1E]" size={22} /></div> : messagesError ? <p className="text-center text-xs text-red-600">{messagesError}</p> : displayedMessages.length === 0 && messageSearchQuery.trim() ? (
+                  <ConversationSearchEmptyState
+                    query={messageSearchQuery}
+                    onClear={() => setMessageSearchQuery("")}
+                  />
+                ) : displayedMessages.map((message) => (
                   <div key={message.message_id} className={`mb-3 flex flex-col ${message.is_mine ? "items-end" : "items-start"}`}>
                     {message.replied_message && <button type="button" onClick={() => setReplyingTo(message.replied_message)} className="mb-1 max-w-[80%] truncate rounded-lg bg-slate-100 px-3 py-1 text-left text-[10px] text-slate-500">Replying to: {message.replied_message.message_content}</button>}
                     <button type="button" onClick={() => setReplyingTo(message)} className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-left text-sm ${message.is_mine ? "rounded-br-none bg-emerald-700 text-white" : "rounded-bl-none border border-slate-200 bg-white text-gray-800 shadow-xs"}`}>
-                      <ArticleMessageContent content={message.message_content || message.message_text} isMine={message.is_mine} className="leading-relaxed" />
+                      <ArticleMessageContent content={message.message_content || message.message_text} isMine={message.is_mine} highlightQuery={messageSearchQuery} className="leading-relaxed" />
                     </button>
                     <span className="mt-1 flex items-center gap-1 px-1 text-[10px] text-gray-400">{formatTimestamp(message.created_at)} {message.is_mine && <CheckCheck size={12} />}</span>
                   </div>

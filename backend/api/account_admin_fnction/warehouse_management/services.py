@@ -433,45 +433,16 @@ def _send_warehouse_confirmation_email(
     """
 
 
-    message = EmailMultiAlternatives(
-        subject,
-        text_message,
-        settings.DEFAULT_FROM_EMAIL,
-        [
-            recipient,
-        ],
+    from api.services.email_sender import send_grainrise_email
+
+    sent, err_msg = send_grainrise_email(
+        subject=subject,
+        text_content=text_message,
+        html_content=html_message,
+        recipient_email=recipient,
     )
-
-
-    message.attach_alternative(
-        html_message,
-        "text/html",
-    )
-
-
-    try:
-
-        sent_count = (
-            message.send(
-                fail_silently=False
-            )
-        )
-
-
-    except smtplib.SMTPAuthenticationError as exc:
-
-        raise RuntimeError(
-            "Gmail rejected the configured "
-            "EMAIL_USER / EMAIL_APP_PASSWORD."
-        ) from exc
-
-
-    if sent_count < 1:
-
-        raise RuntimeError(
-            "The confirmation email could not be sent."
-        )
-
+    if not sent:
+        raise RuntimeError(err_msg or "The confirmation email could not be sent.")
 
     return True
 

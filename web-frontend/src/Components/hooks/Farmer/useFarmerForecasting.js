@@ -203,11 +203,12 @@ const DEFAULT_ERRORS = {
 const useFarmerForecasting = () => {
   const [farms, setFarms] = useState([]);
   const [demandProducts, setDemandProducts] = useState([]);
-  const [climateForecast, setClimateForecast] = useState(SAMPLE_CLIMATE_FORECAST);
+  const [climateForecast, setClimateForecast] = useState(null);
   const [demandForecast, setDemandForecast] = useState(null);
   const [competitorAnalysis, setCompetitorAnalysis] = useState(SAMPLE_COMPETITOR_ANALYSIS);
   const [aiInterpretation, setAiInterpretation] = useState(null);
   const aiInProgressRef = useRef(false);
+  const climateInProgressRef = useRef(false);
   const activeDemandRequestRef = useRef(0);
 
   const [loading, setLoading] = useState(DEFAULT_LOADING);
@@ -295,6 +296,10 @@ const useFarmerForecasting = () => {
 
   // 3. Generate Climate Forecast (Backend with instant snapshot reuse & max 5m timeout)
   const generateClimateForecast = useCallback(async (options = {}) => {
+    if (climateInProgressRef.current) {
+      return null;
+    }
+    climateInProgressRef.current = true;
     setLoading((prev) => ({ ...prev, climate: true }));
     setErrors((prev) => ({ ...prev, climate: "" }));
 
@@ -313,6 +318,7 @@ const useFarmerForecasting = () => {
 
     if (!token) {
       const authMsg = "Please log in to generate climate forecasts.";
+      climateInProgressRef.current = false;
       setClimateForecast(null);
       setLoading((prev) => ({ ...prev, climate: false }));
       setErrors((prev) => ({ ...prev, climate: authMsg }));
@@ -345,7 +351,6 @@ const useFarmerForecasting = () => {
             "Copernicus Climate Data Store is currently processing your request in queue. The request exceeded the 5-minute limit. Please check back shortly.",
         };
         setClimateForecast(null);
-        setLoading((prev) => ({ ...prev, climate: false }));
         setErrors((prev) => ({
           ...prev,
           climate: timeoutResult.message,
@@ -356,7 +361,6 @@ const useFarmerForecasting = () => {
       if (response.ok && resJson?.success && resJson?.data) {
         const forecastData = resJson.data;
         setClimateForecast(forecastData);
-        setLoading((prev) => ({ ...prev, climate: false }));
         return forecastData;
       }
 
@@ -365,7 +369,6 @@ const useFarmerForecasting = () => {
         resJson?.message ||
         "Copernicus Climate Data Store request could not be processed. Please try again.";
       setClimateForecast(null);
-      setLoading((prev) => ({ ...prev, climate: false }));
       setErrors((prev) => ({ ...prev, climate: errMsg }));
       return null;
     } catch (err) {
@@ -375,9 +378,12 @@ const useFarmerForecasting = () => {
           ? "Copernicus CDS request exceeded the 5-minute foreground waiting limit. Please try again shortly."
           : (err?.message || "Copernicus Climate Data Store request could not be processed. Please check your network and try again.");
       setClimateForecast(null);
-      setLoading((prev) => ({ ...prev, climate: false }));
       setErrors((prev) => ({ ...prev, climate: timeoutMsg }));
       return null;
+    } finally {
+      clearTimeout(timeoutId);
+      climateInProgressRef.current = false;
+      setLoading((prev) => ({ ...prev, climate: false }));
     }
   }, []);
 

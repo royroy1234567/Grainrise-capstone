@@ -26,6 +26,10 @@ import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
 import SectionedTableCard from "../../../Components/Minor-Components/SectionedTableCard";
 import useApi from "../../../Components/hooks/useApi";
 import usePhilippineAddress from "../../../Components/hooks/usePhilippineAddress";
+import {
+  parsePhilippineAddress,
+  runPhilippineAddressPrefill,
+} from "../../../utils/parsePhilippineAddress";
 import ReceivingHistoryDetailsModal from "../../../Components/Modals/MillerProcurement/ReceivingHistoryDetailsModal";
 
 const resolvePhotoUrl = (raw) => {
@@ -67,28 +71,6 @@ const formatDate = (dateStr) => {
     }
   } catch {}
   return String(dateStr);
-};
-
-const parseAddressString = (fullAddress = "") => {
-  if (!fullAddress) {
-    return { street: "", barangay: "", municipality: "", province: "", postalCode: "" };
-  }
-  const parts = fullAddress.split(",").map((s) => s.trim()).filter(Boolean);
-  if (parts.length >= 5) {
-    const postalCode = parts[parts.length - 1];
-    const province = parts[parts.length - 2];
-    const municipality = parts[parts.length - 3];
-    const barangay = parts[parts.length - 4];
-    const street = parts.slice(0, parts.length - 4).join(", ");
-    return { street, barangay, municipality, province, postalCode };
-  } else if (parts.length === 4) {
-    const province = parts[3];
-    const municipality = parts[2];
-    const barangay = parts[1];
-    const street = parts[0];
-    return { street, barangay, municipality, province, postalCode: "" };
-  }
-  return { street: fullAddress, barangay: "", municipality: "", province: "", postalCode: "" };
 };
 
 const INITIAL_EDIT_FORM = {
@@ -224,7 +206,7 @@ export default function SupplierDetails() {
   // Open Edit Modal with prefilled supplier information
   const handleOpenEditModal = () => {
     if (!supplier) return;
-    const parsed = parseAddressString(supplier.address);
+    const parsed = parsePhilippineAddress(supplier.address, address.provinceOptions);
     const initialData = {
       supplier_profile_id: String(supplier.supplier_profile_id || ""),
       supplier_farm: supplier.supplier_farm || "",
@@ -238,6 +220,7 @@ export default function SupplierDetails() {
       municipality: parsed.municipality || "",
       barangay: parsed.barangay || "",
       postalCode: parsed.postalCode || "",
+      rawAddress: supplier.address || "",
     };
     setInitialEditValues(initialData);
     setEditForm({
@@ -277,6 +260,10 @@ export default function SupplierDetails() {
       setShowClearConfirm(false);
       return;
     }
+    const reparsed = parsePhilippineAddress(
+      initialEditValues.rawAddress || supplier?.address || "",
+      address.provinceOptions
+    );
     setEditForm({
       supplier_profile_id: initialEditValues.supplier_profile_id,
       supplier_farm: initialEditValues.supplier_farm,
@@ -284,7 +271,7 @@ export default function SupplierDetails() {
       contact_person: initialEditValues.contact_person,
       contact_number: initialEditValues.contact_number,
       email: initialEditValues.email,
-      street_address: initialEditValues.street_address,
+      street_address: reparsed.street || initialEditValues.street_address,
       status: initialEditValues.status,
     });
     setFormError("");
@@ -293,13 +280,7 @@ export default function SupplierDetails() {
     if (!address.provinceOptions || address.provinceOptions.length === 0) {
       address.reloadProvinces?.();
     }
-    setPendingPrefill({
-      province: initialEditValues.province,
-      municipality: initialEditValues.municipality,
-      barangay: initialEditValues.barangay,
-      postalCode: initialEditValues.postalCode,
-      street: initialEditValues.street_address,
-    });
+    setPendingPrefill(reparsed);
     setShowClearConfirm(false);
   };
 
@@ -307,73 +288,27 @@ export default function SupplierDetails() {
   useEffect(() => {
     if (!showEditModal || !pendingPrefill) return;
 
-    const runPrefill = async () => {
-      // 1. Select Province if not yet matched
-      if (pendingPrefill.province && address.province !== pendingPrefill.province) {
-        if (!address.provinceOptions || address.provinceOptions.length === 0) return;
-        const match = address.provinceOptions.find(
-          (p) => p.toLowerCase() === pendingPrefill.province.toLowerCase()
-        );
-        if (match) {
-          await address.selectProvince(match);
-        } else {
-          setPendingPrefill(null);
+    runPhilippineAddressPrefill({
+      pendingPrefill,
+      address,
+      setPendingPrefill,
+      onStreetFallback: (streetText, replace) => {
+        setEditForm((prev) => ({
+          ...prev,
+          street_address: replace
+            ? streetText
+            : prev.street_address || streetText,
+        }));
+      },
+      onUnmatchedAddress: (rawAddr) => {
+        if (rawAddr) {
+          setEditForm((prev) => ({
+            ...prev,
+            street_address: prev.street_address || rawAddr,
+          }));
         }
-        return;
-      }
-
-      // 2. Select Municipality if not yet matched
-      if (
-        pendingPrefill.municipality &&
-        address.province &&
-        address.municipality !== pendingPrefill.municipality
-      ) {
-        if (!address.municipalityOptions || address.municipalityOptions.length === 0) return;
-        const match = address.municipalityOptions.find(
-          (m) => m.toLowerCase() === pendingPrefill.municipality.toLowerCase()
-        );
-        if (match) {
-          await address.selectMunicipality(match);
-        } else {
-          setPendingPrefill(null);
-        }
-        return;
-      }
-
-      // 3. Select Barangay & Postal Code
-      if (
-        pendingPrefill.barangay &&
-        address.municipality &&
-        address.barangay !== pendingPrefill.barangay
-      ) {
-        if (!address.barangayOptions || address.barangayOptions.length === 0) return;
-        const match = address.barangayOptions.find(
-          (b) => b.toLowerCase() === pendingPrefill.barangay.toLowerCase()
-        );
-        if (match) {
-          address.selectBarangay(match);
-        }
-        if (pendingPrefill.postalCode) {
-          address.updatePostalCode(pendingPrefill.postalCode);
-        }
-        setPendingPrefill(null);
-        return;
-      }
-
-      if (
-        address.province &&
-        address.municipality &&
-        !address.loading.municipalities &&
-        !address.loading.barangays
-      ) {
-        if (pendingPrefill.postalCode && !address.postalCode) {
-          address.updatePostalCode(pendingPrefill.postalCode);
-        }
-        setPendingPrefill(null);
-      }
-    };
-
-    runPrefill();
+      },
+    });
   }, [
     showEditModal,
     pendingPrefill,
@@ -383,6 +318,7 @@ export default function SupplierDetails() {
     address.provinceOptions,
     address.municipalityOptions,
     address.barangayOptions,
+    address.loading.provinces,
     address.loading.municipalities,
     address.loading.barangays,
     address.postalCode,
@@ -533,7 +469,10 @@ export default function SupplierDetails() {
       console.error("Failed to update supplier:", err);
       const errMsg = err.message || "Failed to update supplier. Please try again.";
       setFormError(errMsg);
-      if (errMsg.toLowerCase().includes("farm name")) {
+      const serverFieldErrors = err?.data?.errors;
+      if (serverFieldErrors && typeof serverFieldErrors === "object") {
+        setFieldErrors((prev) => ({ ...prev, ...serverFieldErrors }));
+      } else if (errMsg.toLowerCase().includes("farm name")) {
         setFieldErrors((prev) => ({ ...prev, supplier_farm: errMsg }));
       } else if (errMsg.toLowerCase().includes("organization")) {
         setFieldErrors((prev) => ({ ...prev, organization: errMsg }));
@@ -1241,7 +1180,7 @@ export default function SupplierDetails() {
                 </div>
               )}
 
-              <form onSubmit={handleUpdateSupplier} className="space-y-3.5">
+              <form onSubmit={handleUpdateSupplier} noValidate className="space-y-3.5">
                 {/* Associated Branch */}
                 <div>
                   <label className="text-xs font-semibold text-gray-700 block mb-1">
@@ -1554,7 +1493,7 @@ export default function SupplierDetails() {
                 <div className="flex gap-2.5 pt-3 border-t border-gray-100">
                   <button
                     type="button"
-                    disabled={!hasFormChanged || submitting}
+                    disabled={submitting}
                     onClick={() => setShowClearConfirm(true)}
                     className="flex-1 px-4 py-2 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
@@ -1562,7 +1501,7 @@ export default function SupplierDetails() {
                   </button>
                   <button
                     type="submit"
-                    disabled={!canSave}
+                    disabled={submitting}
                     className="flex-1 px-4 py-2 text-xs font-semibold text-white bg-[#0B5D1E] hover:bg-[#084b18] rounded-xl transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     {submitting ? (

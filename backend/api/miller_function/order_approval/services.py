@@ -1,6 +1,7 @@
 import datetime
 import logging
-from decimal import Decimal
+import math
+from decimal import Decimal, InvalidOperation
 from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
@@ -11,7 +12,10 @@ logger = logging.getLogger(__name__)
 
 class OrderApprovalError(Exception):
     """Base exception for order approval operations."""
-    pass
+    def __init__(self, message, field=None, errors=None):
+        super().__init__(message)
+        self.field = field
+        self.errors = errors or ({field: message} if field else {})
 
 
 class OrderNotFoundError(OrderApprovalError):
@@ -22,6 +26,99 @@ class OrderNotFoundError(OrderApprovalError):
 class InvalidOrderStateError(OrderApprovalError):
     """Raised when an action is performed on an order with incompatible status."""
     pass
+
+
+def _format_kg(dec_val):
+    if dec_val == dec_val.to_integral_value():
+        return f"{int(dec_val):,}"
+    return f"{dec_val:,.2f}"
+
+
+def _parse_positive_order_quantity(raw_qty, field="ordered_quantity"):
+    """
+    Strictly parse order quantity as a finite positive Decimal (max 2 decimal places).
+    Rejects empty, bool, nonnumeric, NaN, Infinity, zero, negative, and >2 decimal places.
+    """
+    if raw_qty is None or isinstance(raw_qty, bool) or str(raw_qty).strip() == "":
+        raise OrderApprovalError("Order quantity is required.", field=field)
+
+    clean = str(raw_qty).strip().replace(",", "")
+    try:
+        dec = Decimal(clean)
+    except (InvalidOperation, ValueError, TypeError):
+        raise OrderApprovalError("Order quantity must be a valid number.", field=field)
+
+    if not dec.is_finite():
+        raise OrderApprovalError("Order quantity must be a finite number.", field=field)
+
+    if dec <= 0:
+        raise OrderApprovalError("Order quantity must be greater than 0 kg.", field=field)
+
+    exponent = dec.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -2:
+        raise OrderApprovalError(
+            "Order quantity cannot have more than 2 decimal places.",
+            field=field,
+        )
+
+    if not math.isfinite(float(dec)):
+        raise OrderApprovalError("Order quantity must be a finite number.", field=field)
+
+    return dec
+
+
+def _validate_farmer_product_stock(cursor, farm_profile_id, farm_product_id, qty_dec):
+    """
+    For registered GRAINRISE Farmers ONLY, lock and revalidate live Farmer stock.
+    Does NOT deduct stock (deduction occurs once upon Farmer confirmation).
+    Non-GRAINRISE orders (farm_profile_id is None) are skipped.
+    """
+    if farm_profile_id is None:
+        return
+
+    if farm_product_id is None:
+        raise OrderApprovalError(
+            "This registered Farmer order is missing a linked Farmer Inventory Product.",
+            field="farm_product_id",
+        )
+
+    cursor.execute(
+        """
+        SELECT stock_quantity_kg, status
+        FROM existing_grainrise_farmer_products
+        WHERE farm_product_id = %s
+          AND farm_profile_id = %s
+        FOR UPDATE
+        """,
+        [farm_product_id, farm_profile_id],
+    )
+    fp_row = cursor.fetchone()
+    if not fp_row:
+        raise OrderApprovalError(
+            "Linked Farmer Inventory Product no longer exists.",
+            field="ordered_quantity",
+        )
+
+    avail_stock = Decimal(str(fp_row[0] if fp_row[0] is not None else "0"))
+    fp_status = str(fp_row[1] or "").strip().lower()
+
+    if fp_status != "active":
+        raise OrderApprovalError(
+            "Linked Farmer Inventory Product is no longer active.",
+            field="ordered_quantity",
+        )
+
+    if avail_stock <= 0:
+        raise OrderApprovalError(
+            "Linked Farmer Inventory Product has no available stock.",
+            field="ordered_quantity",
+        )
+
+    if qty_dec > avail_stock:
+        raise OrderApprovalError(
+            f"Order quantity ({_format_kg(qty_dec)} kg) exceeds available Farmer stock ({_format_kg(avail_stock)} kg).",
+            field="ordered_quantity",
+        )
 
 
 def edit_manager_order(
@@ -58,22 +155,17 @@ def edit_manager_order(
     - set miller_inbound_date_requirements.adjusted_by_user_id = logged-in Manager user ID
     """
     # 1. Require all four fields
-    if ordered_quantity is None or str(ordered_quantity).strip() == "":
-        raise OrderApprovalError("Order quantity is required.")
+    if ordered_quantity is None or isinstance(ordered_quantity, bool) or str(ordered_quantity).strip() == "":
+        raise OrderApprovalError("Order quantity is required.", field="ordered_quantity")
     if not expected_arrival_date:
-        raise OrderApprovalError("Expected Arrival Date is required.")
+        raise OrderApprovalError("Expected Arrival Date is required.", field="expected_arrival_date")
     if not target_arrival_date:
-        raise OrderApprovalError("Target Arrival Date is required.")
+        raise OrderApprovalError("Target Arrival Date is required.", field="target_arrival_date")
     if not required_by_date:
-        raise OrderApprovalError("Required By Date is required.")
+        raise OrderApprovalError("Required By Date is required.", field="required_by_date")
 
-    # 2. Validate quantity > 0
-    try:
-        qty_val = Decimal(str(ordered_quantity).strip())
-        if qty_val <= 0:
-            raise ValueError()
-    except Exception:
-        raise OrderApprovalError("Order quantity must be greater than 0 kg.")
+    # 2. Validate quantity strictly (finite positive Decimal, max 2 decimal places)
+    qty_val = _parse_positive_order_quantity(ordered_quantity, field="ordered_quantity")
 
     # 3. Validate date formats
     try:
@@ -125,10 +217,10 @@ def edit_manager_order(
 
     with transaction.atomic():
         with connection.cursor() as cursor:
-            # Check order existence and status
+            # Check order existence, status, and linked registered Farmer product
             cursor.execute(
                 """
-                SELECT status
+                SELECT status, farm_profile_id, farm_product_id
                 FROM inbound_order
                 WHERE inbound_order_id = %s
                   AND supplier_profile_id = %s
@@ -141,10 +233,15 @@ def edit_manager_order(
                 raise OrderNotFoundError("Order not found or access denied.")
 
             current_status = str(row[0]).lower().strip()
+            farm_profile_id = row[1]
+            farm_product_id = row[2]
             if current_status != "requested":
                 raise InvalidOrderStateError(
                     f"Only requested orders can be edited. Current status is '{current_status}'."
                 )
+
+            # Revalidate live Farmer stock for registered GRAINRISE Farmers only
+            _validate_farmer_product_stock(cursor, farm_profile_id, farm_product_id, qty_val)
 
             # Update inbound_order
             cursor.execute(
@@ -289,7 +386,7 @@ def approve_manager_order(supplier_profile_id, inbound_order_id):
         with connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT product_name, ordered_quantity, status
+                SELECT product_name, ordered_quantity, status, farm_profile_id, farm_product_id
                 FROM inbound_order
                 WHERE inbound_order_id = %s
                   AND supplier_profile_id = %s
@@ -302,21 +399,31 @@ def approve_manager_order(supplier_profile_id, inbound_order_id):
                 raise OrderNotFoundError("Order not found or access denied.")
 
             product_name = str(row[0] or "Product")
-            ordered_qty = float(row[1]) if row[1] is not None else 0.0
+            raw_ordered_qty = row[1]
             current_status = str(row[2]).lower().strip()
+            farm_profile_id = row[3]
+            farm_product_id = row[4]
 
             if current_status != "requested":
                 raise InvalidOrderStateError(
                     f"Only requested orders can be approved. Current status is '{current_status}'."
                 )
 
-            # Format quantity string (e.g. 2,300 or 2,300.5)
-            if ordered_qty % 1 == 0:
-                qty_str = f"{int(ordered_qty):,}"
-            else:
-                qty_str = f"{ordered_qty:,.2f}"
+            # Revalidate stored quantity strictly and revalidate live Farmer stock for registered Farmers
+            ordered_qty_dec = _parse_positive_order_quantity(
+                raw_ordered_qty,
+                field="ordered_quantity",
+            )
+            _validate_farmer_product_stock(
+                cursor,
+                farm_profile_id,
+                farm_product_id,
+                ordered_qty_dec,
+            )
 
-            # 3. Update status to ordered
+            qty_str = _format_kg(ordered_qty_dec)
+
+            # 3. Update status to ordered (atomic guard against concurrent approval)
             cursor.execute(
                 """
                 UPDATE inbound_order
@@ -328,6 +435,10 @@ def approve_manager_order(supplier_profile_id, inbound_order_id):
                 """,
                 [inbound_order_id, supplier_profile_id],
             )
+            if cursor.rowcount == 0:
+                raise InvalidOrderStateError(
+                    "This order has already been processed by another request."
+                )
 
             # 4. Insert Encoder notification
             encoder_content = (

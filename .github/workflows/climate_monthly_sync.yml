@@ -1,0 +1,49 @@
+name: GrainRise Monthly Climate Dataset Sync
+
+on:
+  schedule:
+    # Runs every 15 minutes (short-lived idempotent submit/poll + daily 03:00 PHT cleanup)
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      run_cleanup:
+        description: "Force run safe climate lifecycle cleanup"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+concurrency:
+  group: grainrise-climate-monthly-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-climate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger secured GrainRise internal climate sync endpoint
+        env:
+          BACKEND_URL: ${{ secrets.GRAINRISE_BACKEND_URL }}
+          CRON_SECRET: ${{ secrets.CLIMATE_CRON_SECRET }}
+          FORCE_CLEANUP: ${{ github.event.inputs.run_cleanup || 'false' }}
+        run: |
+          if [ -z "$BACKEND_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Missing GRAINRISE_BACKEND_URL or CLIMATE_CRON_SECRET repository secret."
+            exit 1
+          fi
+          TARGET_URL="${BACKEND_URL%/}/api/internal/climate/sync/"
+          HTTP_CODE=$(curl -sS -o /tmp/climate_sync_resp.json -w "%{http_code}" \
+            --max-time 60 \
+            -X POST "$TARGET_URL" \
+            -H "Content-Type: application/json" \
+            -H "X-Climate-Cron-Secret: ${CRON_SECRET}" \
+            -d "{\"with_daily_cleanup\": true, \"force_cleanup\": ${FORCE_CLEANUP}}")
+          echo "HTTP Status: ${HTTP_CODE}"
+          cat /tmp/climate_sync_resp.json
+          echo ""
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            exit 1
+          fi

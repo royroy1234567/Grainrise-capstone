@@ -163,10 +163,12 @@ def edit_manager_order_view(request, inbound_order_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
     except OrderApprovalError as exc:
-        return Response(
-            {"success": False, "message": str(exc)},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        body = {"success": False, "message": str(exc)}
+        if getattr(exc, "field", None):
+            body["field"] = exc.field
+        if getattr(exc, "errors", None):
+            body["errors"] = exc.errors
+        return Response(body, status=status.HTTP_400_BAD_REQUEST)
     except Exception as exc:
         logger.exception("Failed to edit order %s: %s", inbound_order_id, exc)
         return Response(
@@ -214,10 +216,12 @@ def decline_manager_order_view(request, inbound_order_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
     except OrderApprovalError as exc:
-        return Response(
-            {"success": False, "message": str(exc)},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        body = {"success": False, "message": str(exc)}
+        if getattr(exc, "field", None):
+            body["field"] = exc.field
+        if getattr(exc, "errors", None):
+            body["errors"] = exc.errors
+        return Response(body, status=status.HTTP_400_BAD_REQUEST)
     except Exception as exc:
         logger.exception("Failed to decline order %s: %s", inbound_order_id, exc)
         return Response(
@@ -263,10 +267,12 @@ def approve_manager_order_view(request, inbound_order_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
     except OrderApprovalError as exc:
-        return Response(
-            {"success": False, "message": str(exc)},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        body = {"success": False, "message": str(exc)}
+        if getattr(exc, "field", None):
+            body["field"] = exc.field
+        if getattr(exc, "errors", None):
+            body["errors"] = exc.errors
+        return Response(body, status=status.HTTP_400_BAD_REQUEST)
     except Exception as exc:
         logger.exception("Failed to approve order %s: %s", inbound_order_id, exc)
         return Response(

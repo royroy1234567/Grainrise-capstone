@@ -1,4 +1,5 @@
 import Toast from "../../../Components/Modals/Toast";
+import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Search, FileText, Download, X, CheckCircle2, Calendar, ChevronDown, ChevronUp } from "lucide-react";
@@ -315,7 +316,7 @@ export default function MillerBranchFinanceManagementHistory() {
   const TOTAL_PAGES = Math.max(1, Math.ceil(totalCount / itemsPerPage));
   const startIndex = (currentPage - 1) * itemsPerPage;
   const paginatedRows = filteredData.slice(startIndex, startIndex + itemsPerPage);
-  const tableSections = useMemo(() => [{ rows: paginatedRows }], [paginatedRows]);
+  const tableSections = useMemo(() => groupRowsByDate(paginatedRows), [paginatedRows]);
 
   const currentSortLabel = SORT_OPTIONS.find((opt) => opt.value === sortBy)?.label || "Sort By";
 

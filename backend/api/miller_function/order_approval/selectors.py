@@ -484,6 +484,7 @@ def get_manager_order_detail(supplier_profile_id, inbound_order_id):
             egfp.rice_variety AS farm_product_variety,
             egfp.product_type AS farm_product_type,
             egfp.product_code AS farm_product_code,
+            egfp.stock_quantity_kg AS farm_product_stock_kg,
             dr.target_arrival_date,
             dr.required_by_date,
             dr.set_by_employee_id,
@@ -560,6 +561,11 @@ def get_manager_order_detail(supplier_profile_id, inbound_order_id):
         "farm_product_id": order_row.get("farm_product_id"),
         "farm_product_name": farm_product_name,
         "farm_product_code": (str(order_row.get("farm_product_code") or "").strip() or None) if is_grainrise and order_row.get("farm_product_id") is not None else None,
+        "farm_product_stock_kg": (
+            float(order_row["farm_product_stock_kg"])
+            if is_grainrise and order_row.get("farm_product_stock_kg") is not None
+            else None
+        ),
         "supplier_source": "grainrise" if is_grainrise else "non_grainrise",
         "farmer_name": resolved_farmer_name,
         "supplier_contact_number": resolved_contact_number,

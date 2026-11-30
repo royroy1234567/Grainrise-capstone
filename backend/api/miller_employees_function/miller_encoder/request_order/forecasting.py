@@ -53,6 +53,37 @@ def fetch_branch_cds_climate(branch_info):
         resolved = resolve_forecast_location(loc_payload)
         resolved_loc = resolved["location"]
         area = resolved["area"]
+        coords = resolved.get("coordinates") or {}
+
+        # 1. Prefer shared Philippines-wide regional dataset (CURRENT / BACKUP)
+        try:
+            from api.account_admin_fnction.announcements.climate_lifecycle import (
+                get_active_regional_dataset,
+                slice_location_forecast_from_regional_grid,
+            )
+            regional_dataset = get_active_regional_dataset(touch_access=True)
+        except Exception:
+            regional_dataset = None
+
+        if regional_dataset is not None and coords.get("latitude") is not None and coords.get("longitude") is not None:
+            sliced = slice_location_forecast_from_regional_grid(
+                regional_dataset,
+                location=resolved_loc,
+                latitude=coords["latitude"],
+                longitude=coords["longitude"],
+            )
+            full_months = sliced.get("months", [])
+            return {
+                "source": "Copernicus Climate Data Store (CDS) Regional Grid",
+                "location": resolved_loc.get("display_name", display_name),
+                "province": province,
+                "city": city,
+                "initialization": sliced.get("initialization"),
+                "forecast_period_label": sliced.get("forecast_period_label"),
+                "dataset_status": sliced.get("dataset_status"),
+                "months": full_months[:3],
+                "available": True,
+            }
 
         now = timezone.now()
         cache_key = build_forecast_cache_key(

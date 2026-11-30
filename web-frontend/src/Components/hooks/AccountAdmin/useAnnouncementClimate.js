@@ -105,6 +105,9 @@ const useAnnouncementClimate = () => {
         setGeneratedArticle(null);
 
 
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 250000);
+
         try {
 
           const response =
@@ -118,16 +121,27 @@ const useAnnouncementClimate = () => {
                   location,
                 },
 
+                signal: controller.signal,
+
                 throwOnError:
                   true,
               }
             );
 
+          clearTimeout(timeoutId);
 
           const data =
             response?.data ||
             null;
 
+          if (response?.processing || response?.status === "PROCESSING") {
+            const procMsg =
+              response?.detail ||
+              "The shared Philippines monthly climate dataset is currently being prepared from Copernicus CDS. Please click Retry shortly.";
+            setForecast(null);
+            setForecastError(procMsg);
+            return null;
+          }
 
           if (!data) {
             throw new Error(
@@ -146,8 +160,17 @@ const useAnnouncementClimate = () => {
             location
           );
 
+          return data;
+
 
         } catch (error) {
+
+          clearTimeout(timeoutId);
+
+          const isTimeout =
+            error?.name === "AbortError" ||
+            error?.status === 504 ||
+            error?.data?.error_code === "CDS_PROCESSING_TIMEOUT";
 
           const isQueueLimit =
             error?.status === 429 ||
@@ -155,7 +178,9 @@ const useAnnouncementClimate = () => {
             /queue/i.test(error?.message || "") ||
             /sequentially/i.test(error?.message || "");
 
-          const message = isQueueLimit
+          const message = isTimeout
+            ? (error?.data?.detail || error?.message || "Copernicus Climate Data Store is taking longer than expected. Please wait a moment and click Retry.")
+            : isQueueLimit
             ? (error?.data?.detail || error?.message || "The Copernicus Climate Data Store queue is temporarily busy processing other requests. Please wait a moment and click Retry.")
             : (error?.message || "Unable to retrieve climate forecast.");
 
@@ -166,6 +191,8 @@ const useAnnouncementClimate = () => {
           throw error;
 
         } finally {
+
+          clearTimeout(timeoutId);
 
           inFlightForecastRef.current = false;
 

@@ -8,6 +8,11 @@ urlpatterns = [
         name="warehouse-branches-list",
     ),
     path(
+        "<str:branch_id>/",
+        views.branch_detail_view,
+        name="warehouse-branch-detail",
+    ),
+    path(
         "<str:branch_id>/employees/",
         views.branch_employees_view,
         name="warehouse-branch-employees",

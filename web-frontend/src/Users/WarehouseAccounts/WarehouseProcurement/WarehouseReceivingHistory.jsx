@@ -1,4 +1,5 @@
 import { useState } from "react";
+import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { Search, ChevronDown, Calendar } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
 import SectionedTableCard from "../../../Components/Minor-Components/SectionedTableCard";
@@ -83,7 +84,7 @@ const WarehouseReceivingHistory = () => {
 
       <SectionedTableCard
         columns={columns}
-        sections={[{ rows }]}
+        sections={groupRowsByDate(rows)}
         currentPage={currentPage}
         totalPages={totalPages}
         onPageChange={(page) => setCurrentPage(page)}

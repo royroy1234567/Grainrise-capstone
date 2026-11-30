@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, Megaphone, Newspaper } from "lucide-react";
 import { resolveMediaUrl } from "./RichArticleContent";
+import { HighlightedMessageText } from "./ConversationSearchBar";
 
 // In-memory cache to prevent repeated API calls for previously shared articles
 const articleMetaCache = new Map();
@@ -330,6 +331,7 @@ export function ArticleMessageContent({
   attachment = null,
   isMine = false,
   className = "",
+  highlightQuery = "",
 }) {
   const { hasArticle, article, introText } = parseArticleFromMessage(
     content,
@@ -339,7 +341,11 @@ export function ArticleMessageContent({
   if (!hasArticle) {
     return (
       <p className={`whitespace-pre-wrap break-words ${className}`}>
-        {content}
+        {highlightQuery ? (
+          <HighlightedMessageText text={content} query={highlightQuery} />
+        ) : (
+          content
+        )}
       </p>
     );
   }
@@ -348,7 +354,11 @@ export function ArticleMessageContent({
     <div className="space-y-1">
       {introText ? (
         <p className={`whitespace-pre-wrap break-words ${className}`}>
-          {introText}
+          {highlightQuery ? (
+            <HighlightedMessageText text={introText} query={highlightQuery} />
+          ) : (
+            introText
+          )}
         </p>
       ) : null}
       <ArticleAttachmentCard article={article} isMine={isMine} />

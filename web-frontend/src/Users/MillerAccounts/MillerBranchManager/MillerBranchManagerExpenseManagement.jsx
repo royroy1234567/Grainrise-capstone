@@ -166,13 +166,13 @@ export default function MillerBranchExpenseManagement() {
     setSelectedExpense(null);
   };
 
-  // Table Columns EXACTLY: Branch | Type | Description | Price | Deadline | Action
+  // Table Columns: Branch | Type | Price | Deadline | Action (full Description is shown in View Details modal)
   // NOTE: Strict QA instruction: Do not add Overdue/Near Deadline badges to the Manager table.
   const columns = [
     {
       key: "branch",
       label: "Branch",
-      width: "20%",
+      width: "28%",
       render: (row) => (
         <div>
           <span className="text-[13px] font-medium text-slate-700 block">
@@ -187,7 +187,7 @@ export default function MillerBranchExpenseManagement() {
     {
       key: "type",
       label: "Type",
-      width: "16%",
+      width: "20%",
       render: (row) => (
         <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
           {row.expense_type}
@@ -195,22 +195,9 @@ export default function MillerBranchExpenseManagement() {
       ),
     },
     {
-      key: "description",
-      label: "Description",
-      width: "26%",
-      render: (row) => (
-        <p
-          className="text-[13px] font-medium text-slate-700 line-clamp-2 max-w-xs break-words"
-          title={row.description}
-        >
-          {row.description}
-        </p>
-      ),
-    },
-    {
       key: "price",
       label: "Price",
-      width: "15%",
+      width: "20%",
       render: (row) => (
         <span className="text-[13px] font-medium text-slate-700">
           {row.price}
@@ -220,7 +207,7 @@ export default function MillerBranchExpenseManagement() {
     {
       key: "deadline",
       label: "Deadline",
-      width: "15%",
+      width: "20%",
       render: (row) => {
         const isPaid = row.status === "paid";
         return (
@@ -244,7 +231,7 @@ export default function MillerBranchExpenseManagement() {
     {
       key: "action",
       label: "Action",
-      width: "8%",
+      width: "12%",
       headerClassName: "text-center",
       cellClassName: "text-center",
     },

@@ -18,6 +18,7 @@ from .services import (
     create_miller_branch_employee,
     delete_miller_branch_employee,
     restore_miller_branch_employee,
+    update_miller_branch,
     update_miller_branch_employee,
 )
 
@@ -36,6 +37,87 @@ def list_branches_view(request):
         return _create_branch(request)
 
     return _get_branches_list(request)
+
+
+@api_view(["GET", "PUT", "PATCH", "POST"])
+@miller_manager_required
+def branch_detail_view(request, branch_id):
+    """
+    Handle single owned Miller Branch endpoint:
+    - GET /api/miller/branches/<branch_id>/ -> retrieve owned branch details
+    - PUT/PATCH/POST /api/miller/branches/<branch_id>/ -> update owned branch
+    """
+    miller_user_id = getattr(request, "grainrise_miller_id", None)
+    if miller_user_id is None:
+        return Response(
+            {"success": False, "message": "Authenticated Miller account was not resolved."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    try:
+        branch_id_int = int(branch_id)
+    except (ValueError, TypeError):
+        return Response(
+            {"success": False, "message": "Invalid branch ID."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if request.method == "GET":
+        branch = get_miller_branch(miller_user_id, branch_id_int)
+        if not branch:
+            return Response(
+                {"success": False, "message": "Branch not found or access denied."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response({"success": True, "data": branch}, status=status.HTTP_200_OK)
+
+    try:
+        raw_data = request.data
+        payload = {}
+        for key in (
+            "business_name",
+            "organization_name",
+            "province",
+            "municipality",
+            "postal_code",
+            "barangay",
+            "street_address",
+            "official_email",
+            "official_contact_number",
+        ):
+            if key in raw_data:
+                payload[key] = raw_data.get(key)
+        if "official_email" not in payload and "email" in raw_data:
+            payload["official_email"] = raw_data.get("email")
+        if "official_contact_number" not in payload and "phone" in raw_data:
+            payload["official_contact_number"] = raw_data.get("phone")
+
+        files = request.FILES
+        updated = update_miller_branch(
+            miller_user_id=miller_user_id,
+            supplier_profile_id=branch_id_int,
+            data=payload,
+            business_document=files.get("business_document"),
+            mayors_permit=files.get("mayors_permit"),
+        )
+        return Response(
+            {
+                "success": True,
+                "message": "Branch updated successfully.",
+                "data": updated,
+            },
+            status=status.HTTP_200_OK,
+        )
+    except LookupError as exc:
+        return Response({"success": False, "message": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+    except ValueError as exc:
+        return Response({"success": False, "message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    except Exception as exc:
+        logger.exception("Error updating miller branch %s: %s", branch_id, exc)
+        return Response(
+            {"success": False, "message": "Failed to update branch details."},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
 
 
 def _get_branches_list(request):

@@ -127,41 +127,182 @@ def _build_fallback_six_month_climate(farm):
 
 def ensure_climate_snapshot(farmer_user_id, farm, force_refresh=False):
     """
-    Retrieve cached Copernicus CDS climate snapshot or generate and persist a new one.
-    Monthly cache cycle: valid for 30 days.
+    Retrieve verified Copernicus CDS climate data for the Farmer Dashboard.
+    Prefers the shared Philippines-wide regional climate dataset (CURRENT / BACKUP)
+    so Farmer Dashboard automatically reflects newly promoted monthly releases without
+    triggering per-farm CDS downloads, while preserving historical monthly snapshots.
     """
     farm_profile_id = farm.get("farm_profile_id")
+    province = farm.get("province") or "Nueva Ecija"
+    municipality = farm.get("municipality") or "Pantabangan"
+    loc_display = f"{municipality}, {province}"
+    now = timezone.now()
 
+    # 1. Check shared Philippines-wide regional dataset (CURRENT / BACKUP)
+    try:
+        from api.account_admin_fnction.announcements.climate_lifecycle import (
+            get_active_regional_dataset,
+            slice_location_forecast_from_regional_grid,
+        )
+        regional_dataset = get_active_regional_dataset(touch_access=True)
+    except Exception:
+        regional_dataset = None
+
+    if regional_dataset is not None:
+        lat = float(farm["latitude"]) if farm.get("latitude") is not None else None
+        lon = float(farm["longitude"]) if farm.get("longitude") is not None else None
+        if lat is None or lon is None:
+            try:
+                resolved = resolve_forecast_location({
+                    "country": "Philippines",
+                    "country_code": "PH",
+                    "province": province,
+                    "city": municipality,
+                    "display_name": f"{municipality}, {province}, Philippines",
+                })
+                coords = resolved.get("coordinates") or {}
+                lat = coords.get("latitude", 15.8200)
+                lon = coords.get("longitude", 121.1500)
+            except Exception:
+                lat = 15.8200
+                lon = 121.1500
+
+        sliced = slice_location_forecast_from_regional_grid(
+            regional_dataset,
+            location={
+                "country": "Philippines",
+                "country_code": "PH",
+                "province": province,
+                "city": municipality,
+                "display_name": f"{municipality}, {province}, Philippines",
+            },
+            latitude=lat,
+            longitude=lon,
+        )
+        init_info = sliced.get("initialization") or {}
+        actual_issue_date = (
+            date.fromisoformat(init_info["date"])
+            if init_info.get("date")
+            else now.date()
+        )
+        series = []
+        for m in sliced.get("months", []):
+            p_date = date(int(m["year"]), int(m["month_number"]), 1)
+            m_name = m.get("month", "")
+            series.append({
+                "lead_month": m.get("lead_month", 1),
+                "period_start": p_date.isoformat(),
+                "year": int(m["year"]),
+                "month_number": int(m["month_number"]),
+                "month": m_name,
+                "label": m_name.split()[0] if m_name else f"M{m.get('lead_month', 1)}",
+                "rainfall_mm": m.get("total_precipitation_mm"),
+                "temperature_c": m.get("average_temperature_c"),
+                "average_wind_speed_kmh": m.get("average_wind_speed_kmh"),
+            })
+
+        start_date = date.fromisoformat(series[0]["period_start"]) if series else actual_issue_date
+        end_date = date.fromisoformat(series[-1]["period_start"]) if series else actual_issue_date
+        refresh_due = now + timedelta(days=30)
+        climate_json = json.dumps({
+            "schema_version": 2,
+            "rainfall_verified": True,
+            "location": loc_display,
+            "initialization": init_info,
+            "dataset_status": sliced.get("dataset_status"),
+            "series": series,
+        })
+        rainfall_json = json.dumps([{"period_start": s["period_start"], "rainfall_mm": s["rainfall_mm"]} for s in series])
+        temp_json = json.dumps([{"period_start": s["period_start"], "temperature_c": s["temperature_c"]} for s in series])
+
+        snap_id = None
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO existing_grainrise_farmer_dashboard_climate_snapshots
+                    (farmer_user_id, farm_profile_id, forecast_issue_month, forecast_start_month, forecast_end_month,
+                     farm_location, latitude, longitude, climate_data, rainfall_data, temperature_data,
+                     data_source, generated_at, refresh_due_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE
+                        forecast_start_month = VALUES(forecast_start_month),
+                        forecast_end_month = VALUES(forecast_end_month),
+                        farm_location = VALUES(farm_location),
+                        latitude = VALUES(latitude),
+                        longitude = VALUES(longitude),
+                        climate_data = VALUES(climate_data),
+                        rainfall_data = VALUES(rainfall_data),
+                        temperature_data = VALUES(temperature_data),
+                        data_source = VALUES(data_source),
+                        generated_at = VALUES(generated_at),
+                        refresh_due_at = VALUES(refresh_due_at)
+                    """,
+                    [
+                        farmer_user_id,
+                        farm_profile_id or 0,
+                        actual_issue_date,
+                        start_date,
+                        end_date,
+                        loc_display,
+                        lat,
+                        lon,
+                        climate_json,
+                        rainfall_json,
+                        temp_json,
+                        "Copernicus Climate Data Store (CDS) Regional Grid",
+                        now,
+                        refresh_due,
+                    ],
+                )
+                snap_id = cursor.lastrowid or None
+        except Exception:
+            logger.warning("Farmer Dashboard unable to upsert regional climate snapshot.", exc_info=True)
+
+        return {
+            "available": True,
+            "snapshot_id": snap_id,
+            "farm_id": farm_profile_id,
+            "location": loc_display,
+            "latitude": float(lat),
+            "longitude": float(lon),
+            "source": "Copernicus Climate Data Store (CDS) Regional Grid",
+            "initialization": init_info,
+            "forecast_period_label": sliced.get("forecast_period_label"),
+            "dataset_status": sliced.get("dataset_status"),
+            "series": series,
+            "generated_at": _serialize_value(now),
+            "refresh_due_at": _serialize_value(refresh_due),
+        }
+
+    # 2. Fallback when regional lifecycle tables are not yet deployed
     if not force_refresh:
         cached = get_active_climate_snapshot(farmer_user_id, farm_profile_id)
         if cached:
             c_data = _parse_json_field(cached.get("climate_data")) or {}
             rainfall = _parse_json_field(cached.get("rainfall_data")) or []
-            temperature = _parse_json_field(cached.get("temperature_data")) or []
             series = c_data.get("series") or []
             if not series and rainfall:
                 series = rainfall
 
-            return {
-                "available": True,
-                "snapshot_id": cached.get("climate_snapshot_id"),
-                "farm_id": cached.get("farm_profile_id"),
-                "location": cached.get("farm_location") or c_data.get("location") or "Farm Location",
-                "latitude": float(cached.get("latitude") or 15.8),
-                "longitude": float(cached.get("longitude") or 121.1),
-                "source": cached.get("data_source") or "Copernicus Climate Data Store (CDS)",
-                "series": series,
-                "generated_at": _serialize_value(cached.get("generated_at")),
-                "refresh_due_at": _serialize_value(cached.get("refresh_due_at")),
-            }
+            from api.farmer_function.forecasting.climate_workflow import _is_valid_cached_series
+            if _is_valid_cached_series(c_data, series):
+                return {
+                    "available": True,
+                    "snapshot_id": cached.get("climate_snapshot_id"),
+                    "farm_id": cached.get("farm_profile_id"),
+                    "location": cached.get("farm_location") or c_data.get("location") or "Farm Location",
+                    "latitude": float(cached.get("latitude") or 15.8),
+                    "longitude": float(cached.get("longitude") or 121.1),
+                    "source": cached.get("data_source") or "Copernicus Climate Data Store (CDS)",
+                    "initialization": c_data.get("initialization"),
+                    "dataset_status": c_data.get("dataset_status"),
+                    "series": series,
+                    "generated_at": _serialize_value(cached.get("generated_at")),
+                    "refresh_due_at": _serialize_value(cached.get("refresh_due_at")),
+                }
 
-    # Generate new snapshot
-    province = farm.get("province") or "Nueva Ecija"
-    municipality = farm.get("municipality") or "Pantabangan"
-    farm_name = farm.get("farm_lot_name") or "Farmer Registered Lot"
-    loc_display = f"{municipality}, {province}"
-
-    now = timezone.now()
+    # Generate new snapshot (fallback path)
     lat = 15.8200
     lon = 121.1500
     source_label = "Copernicus Climate Data Store (CDS)"

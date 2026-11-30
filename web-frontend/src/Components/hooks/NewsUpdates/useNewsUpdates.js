@@ -59,7 +59,7 @@ const normalizeCombinedFeed = (payload) => {
       news_id: item.item_type === "news" ? item.id : undefined,
       reaction_count: item.likes,
       comment_count: item.comments,
-      published_at: item.isoDate || item.date,
+      published_at: item.published_at || item.isoDate || item.date,
       description: item.description || "",
     })),
   };

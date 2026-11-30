@@ -854,7 +854,7 @@ export default function SupplierManagement() {
                 </div>
 
                 {/* Modal Form */}
-                <form onSubmit={handleSaveAddSupplier} className="p-6 space-y-4">
+                <form onSubmit={handleSaveAddSupplier} noValidate className="p-6 space-y-4">
                   {formError && (
                     <div className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
                       <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-600" />
@@ -1033,10 +1033,20 @@ export default function SupplierManagement() {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           {/* Province */}
                           <div>
-                            <label className="block text-[11px] text-slate-500 mb-0.5">Province</label>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">
+                              Province <span className="text-rose-500">*</span>
+                            </label>
                             <select
                               value={address.province}
-                              onChange={(e) => address.selectProvince(e.target.value)}
+                              onChange={(e) => {
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  delete next.province;
+                                  delete next.municipality;
+                                  return next;
+                                });
+                                address.selectProvince(e.target.value);
+                              }}
                               disabled={address.loading.provinces}
                               className={`w-full px-3 py-1.5 text-xs rounded-xl border bg-white focus:outline-none focus:ring-1 transition ${
                                 fieldErrors.province
@@ -1051,14 +1061,26 @@ export default function SupplierManagement() {
                                 </option>
                               ))}
                             </select>
+                            {fieldErrors.province && (
+                              <p className="mt-1 text-[11px] text-rose-600">{fieldErrors.province}</p>
+                            )}
                           </div>
 
                           {/* Municipality */}
                           <div>
-                            <label className="block text-[11px] text-slate-500 mb-0.5">City / Municipality</label>
+                            <label className="block text-[11px] text-slate-500 mb-0.5">
+                              City / Municipality <span className="text-rose-500">*</span>
+                            </label>
                             <select
                               value={address.municipality}
-                              onChange={(e) => address.selectMunicipality(e.target.value)}
+                              onChange={(e) => {
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  delete next.municipality;
+                                  return next;
+                                });
+                                address.selectMunicipality(e.target.value);
+                              }}
                               disabled={!address.province || address.loading.municipalities}
                               className={`w-full px-3 py-1.5 text-xs rounded-xl border bg-white focus:outline-none focus:ring-1 transition ${
                                 fieldErrors.municipality
@@ -1073,6 +1095,9 @@ export default function SupplierManagement() {
                                 </option>
                               ))}
                             </select>
+                            {fieldErrors.municipality && (
+                              <p className="mt-1 text-[11px] text-rose-600">{fieldErrors.municipality}</p>
+                            )}
                           </div>
                         </div>
 

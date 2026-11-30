@@ -15,7 +15,23 @@ def _format_name_or_na(*parts):
     return " ".join(cleaned) if cleaned else "N/A"
 
 
-def _compute_supplier_display_name(organization, supplier_farm, contact_person):
+def _compute_supplier_display_name(
+    organization,
+    supplier_farm,
+    contact_person,
+    farm_lot_name=None,
+    farmer_name=None,
+    farm_profile_id=None,
+):
+    if farm_profile_id is not None:
+        farm_lot = str(farm_lot_name or "").strip()
+        if farm_lot:
+            return farm_lot
+        farmer = str(farmer_name or "").strip()
+        if farmer:
+            return farmer
+        return "Registered Farmer"
+
     org = str(organization or "").strip()
     if org:
         return org
@@ -158,6 +174,9 @@ def _get_paid_payables_history(supplier_profile_id, business_info):
             fc.organization,
             fc.supplier_farm,
             fc.contact_person,
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
             io.product_name,
             io.ordered_quantity,
             iph.total_received,
@@ -192,6 +211,11 @@ def _get_paid_payables_history(supplier_profile_id, business_info):
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = iph.farmer_contact_id
            AND fc.supplier_profile_id = iph.supplier_profile_id
+           AND COALESCE(iph.farm_profile_id, io.farm_profile_id) IS NULL
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         LEFT JOIN supplier_employees rec_emp
             ON rec_emp.supplier_employee_id = iph.received_by_employee_id
         LEFT JOIN miller_finance_payables_payment_references mfpr
@@ -222,6 +246,9 @@ def _get_paid_payables_history(supplier_profile_id, business_info):
             organization,
             supplier_farm,
             contact_person,
+            farm_profile_id,
+            farm_lot_name,
+            farmer_name,
             product_name,
             ordered_quantity,
             total_received,
@@ -261,7 +288,12 @@ def _get_paid_payables_history(supplier_profile_id, business_info):
         paid_by_name = _format_name_or_na(paid_first, paid_middle, paid_last, paid_suffix)
 
         supplier_clean = _compute_supplier_display_name(
-            organization, supplier_farm, contact_person
+            organization,
+            supplier_farm,
+            contact_person,
+            farm_lot_name=farm_lot_name,
+            farmer_name=farmer_name,
+            farm_profile_id=farm_profile_id,
         )
         if supplier_clean != "N/A":
             suppliers_set.add(supplier_clean)
@@ -285,6 +317,9 @@ def _get_paid_payables_history(supplier_profile_id, business_info):
                 "batch_code": batch_str,
                 "supplier": supplier_clean,
                 "supplier_name": supplier_clean,
+                "supplier_source": "grainrise_farmer" if farm_profile_id is not None else "non_grainrise_farmer",
+                "farm_profile_id": farm_profile_id,
+                "farmer_name": str(farmer_name or "").strip() if farm_profile_id is not None else "",
                 "variant": (product_name or "").strip() or "N/A",
                 "rice_variant": (product_name or "").strip() or "N/A",
                 "stockQty": good_qty_val,
@@ -714,6 +749,9 @@ def get_finance_report_data(supplier_profile_id):
             fc.organization,
             fc.supplier_farm,
             fc.contact_person,
+            COALESCE(iph.farm_profile_id, io.farm_profile_id) AS farm_profile_id,
+            fp.farm_lot_name,
+            CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
             io.ordered_quantity,
             iph.receiving_reference_no,
             iph.total_received,
@@ -741,6 +779,11 @@ def get_finance_report_data(supplier_profile_id):
         LEFT JOIN farmer_contacts fc
             ON fc.farmer_contact_id = iph.farmer_contact_id
            AND fc.supplier_profile_id = iph.supplier_profile_id
+           AND COALESCE(iph.farm_profile_id, io.farm_profile_id) IS NULL
+        LEFT JOIN farm_profile fp
+            ON fp.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+        LEFT JOIN users fu
+            ON fu.user_id = fp.user_id
         LEFT JOIN supplier_employees rec_emp
             ON rec_emp.supplier_employee_id = iph.received_by_employee_id
         LEFT JOIN miller_finance_payables_payment_references mfpr
@@ -768,6 +811,9 @@ def get_finance_report_data(supplier_profile_id):
             organization,
             supplier_farm,
             contact_person,
+            farm_profile_id,
+            farm_lot_name,
+            farmer_name,
             ordered_quantity,
             receiving_reference_no,
             total_received,
@@ -802,7 +848,12 @@ def get_finance_report_data(supplier_profile_id):
             else "N/A"
         )
         supplier_clean = _compute_supplier_display_name(
-            organization, supplier_farm, contact_person
+            organization,
+            supplier_farm,
+            contact_person,
+            farm_lot_name=farm_lot_name,
+            farmer_name=farmer_name,
+            farm_profile_id=farm_profile_id,
         )
 
         amount_val = float(_to_decimal(total_price))

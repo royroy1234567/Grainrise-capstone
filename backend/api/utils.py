@@ -1519,14 +1519,6 @@ def issue_forgot_password_otp(email):
     </div>
     """
 
-    message = EmailMultiAlternatives(
-        subject,
-        text_message,
-        settings.DEFAULT_FROM_EMAIL,
-        [normalized_email],
-    )
-
-    message.attach_alternative(html_message, "text/html")
     email_sent, email_err = send_grainrise_email(
         subject=subject,
         text_content=text_message,

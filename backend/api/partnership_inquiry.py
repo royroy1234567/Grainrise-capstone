@@ -516,116 +516,16 @@ GrainRise Team"""
     </body>
     </html>
     """
-    gmail_client_id = (os.getenv("GMAIL_API_CLIENT_ID") or "").strip()
-    gmail_client_secret = (os.getenv("GMAIL_API_CLIENT_SECRET") or "").strip()
-    gmail_refresh_token = (os.getenv("GMAIL_API_REFRESH_TOKEN") or "").strip()
+    from api.services.email_sender import send_grainrise_email
 
-    # Production path for Render Free:
-    # Gmail API uses HTTPS (443), so it does not rely on SMTP ports 465/587.
-    if gmail_client_id and gmail_client_secret and gmail_refresh_token:
-        try:
-            sender_email = (
-                os.getenv("GMAIL_SENDER_EMAIL")
-                or getattr(settings, "EMAIL_HOST_USER", "")
-                or getattr(settings, "DEFAULT_FROM_EMAIL", "")
-                or ""
-            ).strip()
-
-            if not sender_email:
-                raise RuntimeError(
-                    "GMAIL_SENDER_EMAIL is not configured and no email fallback is available."
-                )
-
-            # 1) Exchange the long-lived refresh token for a short-lived access token.
-            token_body = urllib.parse.urlencode(
-                {
-                    "client_id": gmail_client_id,
-                    "client_secret": gmail_client_secret,
-                    "refresh_token": gmail_refresh_token,
-                    "grant_type": "refresh_token",
-                }
-            ).encode("utf-8")
-
-            token_request = urllib.request.Request(
-                "https://oauth2.googleapis.com/token",
-                data=token_body,
-                method="POST",
-                headers={
-                    "Content-Type": "application/x-www-form-urlencoded",
-                    "Accept": "application/json",
-                },
-            )
-
-            with urllib.request.urlopen(token_request, timeout=20) as response:
-                token_payload = json.loads(
-                    response.read().decode("utf-8", errors="replace")
-                )
-
-            access_token = str(token_payload.get("access_token") or "").strip()
-            if not access_token:
-                raise RuntimeError(
-                    f"Gmail OAuth response did not include an access token: {token_payload}"
-                )
-
-            # 2) Build the same multipart text + HTML email as a raw RFC 2822 message.
-            msg = EmailMultiAlternatives(
-                subject,
-                text_content,
-                sender_email,
-                [email],
-            )
-            msg.attach_alternative(html_content, "text/html")
-
-            mime_message = msg.message()
-            raw_message = base64.urlsafe_b64encode(
-                mime_message.as_bytes()
-            ).decode("ascii")
-
-            send_payload = json.dumps({"raw": raw_message}).encode("utf-8")
-            send_request = urllib.request.Request(
-                "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
-                data=send_payload,
-                method="POST",
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                },
-            )
-
-            with urllib.request.urlopen(send_request, timeout=30) as response:
-                response_body = response.read().decode("utf-8", errors="replace")
-                if response.status not in (200, 201):
-                    raise RuntimeError(
-                        f"Gmail API returned HTTP {response.status}: {response_body}"
-                    )
-                logger.info(
-                    "Verification email sent via Gmail API to %s (HTTP %s)",
-                    email,
-                    response.status,
-                )
-                return True
-
-        except Exception as exc:
-            logger.warning(
-                "Gmail API delivery failed (%s); falling back to Django email backend.",
-                exc,
-            )
-
-    # Local development / standard fallback:
-    # Retain the existing Django SMTP email backend.
-    logger.info(
-        "Sending verification email via Django email backend."
+    sent, err_msg = send_grainrise_email(
+        subject=subject,
+        text_content=text_content,
+        html_content=html_content,
+        recipient_email=email,
     )
-    msg = EmailMultiAlternatives(
-        subject,
-        text_content,
-        settings.DEFAULT_FROM_EMAIL,
-        [email],
-    )
-    msg.attach_alternative(html_content, "text/html")
-    msg.send(fail_silently=False)
-    logger.info("Verification email sent via Django email backend to %s", email)
+    if not sent:
+        raise RuntimeError(err_msg or "Failed to send verification email.")
     return True
 
 def _send_sms_via_textbee(recipient_phone, message_text):

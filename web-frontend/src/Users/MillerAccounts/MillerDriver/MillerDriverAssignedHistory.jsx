@@ -1,4 +1,5 @@
 import { useMemo, useState, useRef, useEffect, useCallback } from "react";
+import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { createPortal } from "react-dom";
 import {
   Search,
@@ -504,7 +505,7 @@ export default function MillerDriverAssignedHistory() {
   const fulfillmentSafePage = Math.min(fulfillmentPage, fulfillmentTotalPages);
   const fulfillmentStart = (fulfillmentSafePage - 1) * itemsPerPage;
   const fulfillmentPaginated = fulfillmentRecords.slice(fulfillmentStart, fulfillmentStart + itemsPerPage);
-  const fulfillmentSections = useMemo(() => [{ rows: fulfillmentPaginated }], [fulfillmentPaginated]);
+  const fulfillmentSections = useMemo(() => groupRowsByDate(fulfillmentPaginated), [fulfillmentPaginated]);
 
   // ═════════════════════════════════════════════════════════════════════════════
   // VEHICLE ASSIGNEE TAB COLUMNS & PAGINATION
@@ -543,7 +544,7 @@ export default function MillerDriverAssignedHistory() {
   const vehicleSafePage = Math.min(vehiclePage, vehicleTotalPages);
   const vehicleStart = (vehicleSafePage - 1) * itemsPerPage;
   const vehiclePaginated = vehicleAssignments.slice(vehicleStart, vehicleStart + itemsPerPage);
-  const vehicleSections = useMemo(() => [{ rows: vehiclePaginated }], [vehiclePaginated]);
+  const vehicleSections = useMemo(() => groupRowsByDate(vehiclePaginated), [vehiclePaginated]);
 
   return (
     <div className="space-y-6">

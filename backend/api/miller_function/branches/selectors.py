@@ -56,7 +56,21 @@ def list_miller_branches(miller_user_id):
                     SELECT COUNT(*)
                     FROM supplier_employees se
                     WHERE se.supplier_profile_id = sp.supplier_profile_id
-                ) AS employee_count
+                ) AS employee_count,
+                (
+                    SELECT mbd.business_document
+                    FROM miller_branch_documents mbd
+                    WHERE mbd.supplier_profile_id = sp.supplier_profile_id
+                    ORDER BY mbd.updated_at DESC, mbd.miller_branch_document_id DESC
+                    LIMIT 1
+                ) AS business_document,
+                (
+                    SELECT mbd.mayors_permit
+                    FROM miller_branch_documents mbd
+                    WHERE mbd.supplier_profile_id = sp.supplier_profile_id
+                    ORDER BY mbd.updated_at DESC, mbd.miller_branch_document_id DESC
+                    LIMIT 1
+                ) AS mayors_permit
             FROM supplier_profiles sp
             WHERE sp.user_id = %s
             ORDER BY sp.created_at ASC, sp.supplier_profile_id ASC
@@ -91,7 +105,21 @@ def get_miller_branch(miller_user_id, branch_id):
                 sp.official_email,
                 sp.official_contact_number,
                 sp.created_at,
-                sp.updated_at
+                sp.updated_at,
+                (
+                    SELECT mbd.business_document
+                    FROM miller_branch_documents mbd
+                    WHERE mbd.supplier_profile_id = sp.supplier_profile_id
+                    ORDER BY mbd.updated_at DESC, mbd.miller_branch_document_id DESC
+                    LIMIT 1
+                ) AS business_document,
+                (
+                    SELECT mbd.mayors_permit
+                    FROM miller_branch_documents mbd
+                    WHERE mbd.supplier_profile_id = sp.supplier_profile_id
+                    ORDER BY mbd.updated_at DESC, mbd.miller_branch_document_id DESC
+                    LIMIT 1
+                ) AS mayors_permit
             FROM supplier_profiles sp
             WHERE sp.supplier_profile_id = %s
               AND sp.user_id = %s

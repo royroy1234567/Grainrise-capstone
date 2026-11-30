@@ -604,7 +604,19 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
 
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+_GMAIL_API_READY = all(
+    (os.getenv(var) or "").strip()
+    for var in ("GMAIL_API_CLIENT_ID", "GMAIL_API_CLIENT_SECRET", "GMAIL_API_REFRESH_TOKEN")
+)
+_IS_RENDER_DEPLOY = (
+    (os.getenv("RENDER") or "").strip().lower() == "true"
+    or bool((os.getenv("RENDER_SERVICE_ID") or "").strip())
+)
+
+if _GMAIL_API_READY or _IS_RENDER_DEPLOY:
+    EMAIL_BACKEND = "api.services.email_backend.GrainRiseGmailAPIEmailBackend"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 
 
 
@@ -742,27 +754,15 @@ EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", 8))
 
 
 
-if EMAIL_HOST_USER:
+_RESOLVED_DEFAULT_SENDER = (
+    (os.getenv("GMAIL_SENDER_EMAIL") or "").strip()
+    or (EMAIL_HOST_USER or "").strip()
+)
 
-
-
-    DEFAULT_FROM_EMAIL = (
-
-        f"{EMAIL_FROM_NAME} <{EMAIL_HOST_USER}>"
-
-    )
-
-
-
+if _RESOLVED_DEFAULT_SENDER:
+    DEFAULT_FROM_EMAIL = f"{EMAIL_FROM_NAME} <{_RESOLVED_DEFAULT_SENDER}>"
 else:
-
-
-
-    DEFAULT_FROM_EMAIL = (
-
-        "GrainRise <no-reply@grainrise.local>"
-
-    )
+    DEFAULT_FROM_EMAIL = "GrainRise <no-reply@grainrise.local>"
 
 
 

@@ -1,4 +1,5 @@
 import { useMemo, useState, useRef, useEffect, useCallback } from "react";
+import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { createPortal } from "react-dom";
 import {
   Search,
@@ -390,7 +391,7 @@ export default function WarehouseFulfillmentHistory() {
   const safePage = Math.min(page, totalPages);
   const startIndex = (safePage - 1) * itemsPerPage;
   const paginated = filteredRecords.slice(startIndex, startIndex + itemsPerPage);
-  const sections = useMemo(() => [{ rows: paginated }], [paginated]);
+  const sections = useMemo(() => groupRowsByDate(paginated), [paginated]);
 
   return (
     <div className="space-y-6">

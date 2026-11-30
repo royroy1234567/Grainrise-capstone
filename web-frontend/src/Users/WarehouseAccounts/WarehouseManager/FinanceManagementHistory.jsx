@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { createPortal } from "react-dom";
 import { Search, FileText, Download, X, CheckCircle2, Eye, Calendar, ChevronDown } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
@@ -305,7 +306,7 @@ export default function FinanceManagementHistory() {
       return item;
     });
 
-    return [{ rows: formattedRows }];
+    return groupRowsByDate(formattedRows);
   }, [activeTab, search, dateRange, branchFilter]);
 
   const rawCount = getRawData().length;

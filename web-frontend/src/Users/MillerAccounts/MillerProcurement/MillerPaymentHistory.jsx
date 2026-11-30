@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
@@ -503,7 +504,7 @@ const MillerPaymentHistory = () => {
       ) : (
         <SectionedTableCard
           columns={columns}
-          sections={[{ rows: paginatedRows }]}
+          sections={groupRowsByDate(paginatedRows)}
           currentPage={currentPage}
           totalPages={totalPages}
           onPageChange={(page) => setCurrentPage(page)}

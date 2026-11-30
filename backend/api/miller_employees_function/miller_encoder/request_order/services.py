@@ -1,6 +1,8 @@
 import datetime
+from decimal import Decimal, InvalidOperation
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import secrets
@@ -20,7 +22,49 @@ logger = logging.getLogger("grainrise.encoder.request_orders")
 
 class RequestOrderValidationError(ValueError):
     """Raised when request order data validation fails."""
-    pass
+    def __init__(self, message, field=None, errors=None):
+        super().__init__(message)
+        self.field = field
+        self.errors = errors or ({field: message} if field else {})
+
+
+def _parse_positive_order_quantity(raw_qty, field="order_quantity"):
+    """
+    Strictly parse order quantity as a finite positive Decimal (max 2 decimal places).
+    Rejects empty, boolean, nonnumeric, NaN, Infinity, zero, negative, and >2 decimal places.
+    """
+    if raw_qty is None or isinstance(raw_qty, bool) or str(raw_qty).strip() == "":
+        raise RequestOrderValidationError("Order quantity is required.", field=field)
+
+    clean = str(raw_qty).strip().replace(",", "")
+    try:
+        dec = Decimal(clean)
+    except (InvalidOperation, ValueError, TypeError):
+        raise RequestOrderValidationError("Order quantity must be a valid number.", field=field)
+
+    if not dec.is_finite():
+        raise RequestOrderValidationError("Order quantity must be a finite number.", field=field)
+
+    if dec <= 0:
+        raise RequestOrderValidationError("Order quantity must be greater than 0.", field=field)
+
+    exponent = dec.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -2:
+        raise RequestOrderValidationError(
+            "Order quantity cannot have more than 2 decimal places.",
+            field=field,
+        )
+
+    if not math.isfinite(float(dec)):
+        raise RequestOrderValidationError("Order quantity must be a finite number.", field=field)
+
+    return dec
+
+
+def _format_kg(dec_val):
+    if dec_val == dec_val.to_integral_value():
+        return f"{int(dec_val):,}"
+    return f"{dec_val:,.2f}"
 
 
 def generate_batch_number(product_name, business_name, cursor=None):
@@ -333,14 +377,18 @@ def create_encoder_request_order(
                 "Farmer Inventory Product (farm_product_id) cannot be attached to a Non-GRAINRISE supplier request."
             )
 
-    # 3. Validate quantities
-    try:
-        order_qty_val = float(order_quantity)
-    except (TypeError, ValueError):
-        raise RequestOrderValidationError("Order quantity must be a valid number.")
+    # 3. Validate quantities strictly (finite positive Decimal, max 2 decimal places)
+    order_qty_dec = _parse_positive_order_quantity(order_quantity, field="order_quantity")
+    order_qty_val = float(order_qty_dec)
 
-    if order_qty_val <= 0:
-        raise RequestOrderValidationError("Order quantity must be greater than 0.")
+    # 3b. For registered GRAINRISE Farmers ONLY, validate requested quantity <= Farmer available stock
+    if resolved_farm_profile_id is not None and resolved_farm_product_id is not None:
+        avail_stock_dec = Decimal(str(farmer_prod.get("stock_quantity_kg") or "0"))
+        if order_qty_dec > avail_stock_dec:
+            raise RequestOrderValidationError(
+                f"Requested quantity ({_format_kg(order_qty_dec)} kg) exceeds available Farmer stock ({_format_kg(avail_stock_dec)} kg).",
+                field="order_quantity",
+            )
 
     # 4. Validate dates
     clean_target_date, clean_required_date = validate_request_order_dates(
@@ -392,6 +440,42 @@ def create_encoder_request_order(
     # 7. Atomic transaction
     with transaction.atomic():
         with connection.cursor() as cursor:
+            # Re-verify live Farmer stock under row lock for registered GRAINRISE Farmers (no deduction here)
+            if resolved_farm_profile_id is not None and resolved_farm_product_id is not None:
+                cursor.execute(
+                    """
+                    SELECT stock_quantity_kg, status
+                    FROM existing_grainrise_farmer_products
+                    WHERE farm_product_id = %s
+                      AND farm_profile_id = %s
+                    FOR UPDATE
+                    """,
+                    [resolved_farm_product_id, resolved_farm_profile_id],
+                )
+                fp_row = cursor.fetchone()
+                if not fp_row:
+                    raise RequestOrderValidationError(
+                        "Selected Farmer Inventory Product does not exist.",
+                        field="farm_product_id",
+                    )
+                live_stock_dec = Decimal(str(fp_row[0] if fp_row[0] is not None else "0"))
+                live_status = str(fp_row[1] or "").strip().lower()
+                if live_status != "active":
+                    raise RequestOrderValidationError(
+                        "Selected Farmer Inventory Product is no longer active.",
+                        field="farm_product_id",
+                    )
+                if live_stock_dec <= 0:
+                    raise RequestOrderValidationError(
+                        "Selected Farmer Inventory Product has no available stock.",
+                        field="order_quantity",
+                    )
+                if order_qty_dec > live_stock_dec:
+                    raise RequestOrderValidationError(
+                        f"Requested quantity ({_format_kg(order_qty_dec)} kg) exceeds available Farmer stock ({_format_kg(live_stock_dec)} kg).",
+                        field="order_quantity",
+                    )
+
             # Generate unique batch number
             batch_no = generate_batch_number(
                 product_name=product.get("product_name"),

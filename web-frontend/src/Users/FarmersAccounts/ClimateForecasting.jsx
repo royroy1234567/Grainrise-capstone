@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowRight,
   CheckCircle2,
@@ -16,6 +17,7 @@ import {
   Sprout,
   ThermometerSun,
   Tractor,
+  X,
 } from "lucide-react";
 import { jsPDF } from "jspdf";
 import useFarmerForecasting from "../../Components/hooks/Farmer/useFarmerForecasting";
@@ -100,11 +102,22 @@ function normalizeSeries(points) {
       ) {
         return null;
       }
+      if (
+        item?.value === null ||
+        item?.value === undefined ||
+        item?.value === ""
+      ) {
+        return null;
+      }
+      const numericValue = Number(item.value);
+      if (!Number.isFinite(numericValue)) {
+        return null;
+      }
       return {
         label: shortMonthLabel(periodStart),
         monthIndex: date.getMonth(),
         timestamp: date.getTime(),
-        value: safeNumber(item?.value),
+        value: numericValue,
         unit: item?.unit || item?.unit_code || "",
         raw: item,
       };
@@ -606,16 +619,22 @@ function LocationCard({
   farm,
   selected,
   onClick,
+  disabled = false,
 }) {
   const address = farm?.geocoded_address || buildAddressLine(farm);
   return (
     <button
       type="button"
-      onClick={onClick}
-      className={`w-full text-left rounded-2xl border p-4 transition cursor-pointer ${
-        selected
-          ? "border-green-600 bg-green-50/70 shadow-sm ring-1 ring-green-600"
-          : "border-slate-200 bg-white hover:border-green-300 hover:bg-slate-50/50"
+      disabled={disabled}
+      onClick={() => {
+        if (!disabled) onClick?.();
+      }}
+      className={`w-full text-left rounded-2xl border p-4 transition ${
+        disabled
+          ? "opacity-60 cursor-not-allowed border-slate-200 bg-slate-50"
+          : selected
+          ? "border-green-600 bg-green-50/70 shadow-sm ring-1 ring-green-600 cursor-pointer"
+          : "border-slate-200 bg-white hover:border-green-300 hover:bg-slate-50/50 cursor-pointer"
       }`}
     >
       <div className="flex items-start gap-3">
@@ -1018,8 +1037,31 @@ export default function ClimateForecasting() {
     errors,
   } = useFarmerForecasting();
 
-  const [screenMode, setScreenMode] = useState("select");
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [activeSource, setActiveSource] = useState(null); // "country_province_city" | "registered_farm" | "current_location"
+  const isForecastExecuting = Boolean(loading.climate);
+
+  const handleOpenLocationModal = useCallback(() => {
+    if (isForecastExecuting) return;
+    setLocationModalOpen(true);
+  }, [isForecastExecuting]);
+
+  const handleCloseLocationModal = useCallback(() => {
+    if (isForecastExecuting) return;
+    setLocationModalOpen(false);
+  }, [isForecastExecuting]);
+
+  // Lock Escape key while forecast execution is running
+  useEffect(() => {
+    if (!locationModalOpen) return;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape" && !isForecastExecuting) {
+        setLocationModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [locationModalOpen, isForecastExecuting]);
 
   // Location Sources States
   const [selectedCountry] = useState("Philippines");
@@ -1089,6 +1131,7 @@ export default function ClimateForecasting() {
 
   // 1. Source A: Select Province
   const handleSelectProvince = useCallback((prov) => {
+    if (loading.climate) return;
     const provName = typeof prov === "string" ? prov : prov.name;
     const provCode = typeof prov === "string" ? "" : prov.code;
 
@@ -1118,11 +1161,12 @@ export default function ClimateForecasting() {
           setLoadingCities(false);
         });
     }
-  }, []);
+  }, [loading.climate]);
 
   // 1. Source A: Select City
   const handleSelectCity = useCallback(
     async (cityObj) => {
+      if (loading.climate) return;
       const cityName = typeof cityObj === "string" ? cityObj : cityObj.name;
       setActiveSource("country_province_city");
       setSelectedCity(cityName);
@@ -1171,11 +1215,12 @@ export default function ClimateForecasting() {
         setLoadingCoords(false);
       }
     },
-    [resolveLocationCoordinates, selectedProvince]
+    [loading.climate, resolveLocationCoordinates, selectedProvince]
   );
 
   // 2. Source B: Select Registered Farm
   const handleSelectFarm = useCallback((farm) => {
+    if (loading.climate) return;
     setActiveSource("registered_farm");
     setSelectedProvince("");
     setSelectedProvinceCode("");
@@ -1198,10 +1243,11 @@ export default function ClimateForecasting() {
         location_label: farm.farm_name,
       },
     });
-  }, []);
+  }, [loading.climate]);
 
   // 3. Source C: Use Current Location
   const handleUseCurrentLocation = useCallback(() => {
+    if (loading.climate) return;
     setLocationMessage("");
     setSelectedProvince("");
     setSelectedProvinceCode("");
@@ -1251,12 +1297,12 @@ export default function ClimateForecasting() {
         maximumAge: 0,
       }
     );
-  }, [showToast]);
+  }, [loading.climate, showToast]);
 
   // Run Climate Forecast
   const runClimateForecast = useCallback(
     async (selection, yearsOverride = 3) => {
-      if (!selection?.requestPayload) return null;
+      if (!selection?.requestPayload || loading.climate) return null;
       clearAIInterpretation();
       const payload = {
         ...selection.requestPayload,
@@ -1266,16 +1312,17 @@ export default function ClimateForecasting() {
       const result = await generateClimateForecast(payload);
       if (result && !result.timeout) {
         setActiveSelection(selection);
-        setScreenMode("forecast");
+        setLocationModalOpen(false);
         return result;
       }
       return result;
     },
-    [clearAIInterpretation, generateClimateForecast]
+    [clearAIInterpretation, generateClimateForecast, loading.climate]
   );
 
   // Confirm Location Button
   const handleConfirmLocation = useCallback(async () => {
+    if (loading.climate) return;
     if (!selectedLocation) {
       setLocationMessage(
         "Please choose a farm, select a province and municipality, or use current location."
@@ -1296,7 +1343,7 @@ export default function ClimateForecasting() {
     } catch {
       // Handled by hook errors
     }
-  }, [runClimateForecast, selectedLocation, showToast]);
+  }, [loading.climate, runClimateForecast, selectedLocation, showToast]);
 
   const handleChangeHistoryMonths = useCallback((months) => {
     setHistoryMonths(months);
@@ -1887,345 +1934,395 @@ export default function ClimateForecasting() {
   ]);
 
 
-  if (screenMode === "select") {
-    return (
-      <div className="flex flex-col gap-6">
-        <div>
-          <h3 className="font-bold text-slate-900 text-2xl">
-            {t?.forecasting?.climate?.selectLocationTitle || "Select Location"}
-          </h3>
-          <p className="text-slate-500 mt-2">
-            {t?.forecasting?.climate?.selectLocationSubtitle ||
-              "Choose the farm or location that GrainRise will use for the weather forecast."}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-          <div className="xl:col-span-5 flex flex-col gap-4">
-            {/* SOURCE A: Country / Province / City Selection */}
+  const locationModal =
+    locationModalOpen && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !isForecastExecuting) {
+                handleCloseLocationModal();
+              }
+            }}
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4"
+          >
             <div
-              className={`rounded-3xl border bg-white p-5 shadow-sm transition ${
-                activeSource === "country_province_city"
-                  ? "border-green-600 ring-2 ring-green-100"
-                  : "border-slate-200"
-              }`}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="farmer-select-location-title"
+              className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
             >
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <MapPin size={18} className="text-green-700" />
-                  <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-                    Select Location
-                  </h4>
+              {/* Modal Header */}
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-green-100 text-green-700">
+                    <MapPin size={19} />
+                  </div>
+                  <div>
+                    <h3
+                      id="farmer-select-location-title"
+                      className="text-lg font-bold text-slate-900"
+                    >
+                      {t?.forecasting?.climate?.selectLocationTitle || "Select Forecast Location"}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      {t?.forecasting?.climate?.selectLocationSubtitle ||
+                        "Choose the farm or location that GrainRise will use for the weather forecast."}
+                    </p>
+                  </div>
                 </div>
-                {activeSource === "country_province_city" ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-bold text-green-700">
-                    <CheckCircle2 size={12} /> Active Source
-                  </span>
-                ) : null}
-              </div>
-
-              <p className="text-xs text-slate-500 mb-4 leading-relaxed">
-                Choose Country, Province, and City/Municipality across complete Philippine PSGC locations.
-              </p>
-
-              <div className="space-y-3">
-                {/* 1. Country */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Country
-                  </label>
-                  <select
-                    value={selectedCountry}
-                    disabled
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-700 outline-none cursor-default"
-                  >
-                    <option value="Philippines">Philippines</option>
-                  </select>
-                </div>
-
-                {/* 2. Province Dropdown */}
-                <SearchableDropdown
-                  label="Province"
-                  value={selectedProvince}
-                  placeholder="Select Province"
-                  options={provinces}
-                  onChange={handleSelectProvince}
-                  loading={loadingProvinces}
-                  searchPlaceholder="Search province..."
-                />
-
-                {/* 3. City / Municipality Dropdown */}
-                <SearchableDropdown
-                  label="City / Municipality"
-                  value={selectedCity}
-                  placeholder={
-                    selectedProvince
-                      ? "Select City / Municipality"
-                      : "Choose a province first"
-                  }
-                  options={cities}
-                  onChange={handleSelectCity}
-                  disabled={!selectedProvince}
-                  loading={loadingCities}
-                  searchPlaceholder="Search city/municipality..."
-                />
-              </div>
-
-              <div className="my-4 flex items-center gap-3">
-                <div className="h-px flex-1 bg-slate-200" />
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                  {t?.forecasting?.climate?.or || "or"}
-                </span>
-                <div className="h-px flex-1 bg-slate-200" />
-              </div>
-
-              {/* SOURCE C: Use Current Location */}
-              <button
-                type="button"
-                onClick={handleUseCurrentLocation}
-                className={`w-full inline-flex items-center justify-center gap-2 rounded-2xl border px-4 py-3 font-semibold transition cursor-pointer shadow-sm ${
-                  activeSource === "current_location"
-                    ? "bg-green-700 text-white border-green-700 ring-2 ring-green-200"
-                    : "border-green-600 text-green-700 hover:bg-green-50"
-                }`}
-              >
-                <Crosshair size={18} />
-                {activeSource === "current_location"
-                  ? "Current Device Location Active"
-                  : t?.forecasting?.climate?.useCurrentLocation || "Use Current Location"}
-              </button>
-
-              {locationMessage ? (
-                <div
-                  className={`mt-4 rounded-2xl px-4 py-3 text-sm ${
-                    locationMessage.toLowerCase().includes("unable") ||
-                    locationMessage.toLowerCase().includes("please") ||
-                    locationMessage.toLowerCase().includes("not support")
-                      ? "border border-red-200 bg-red-50 text-red-700"
-                      : "border border-green-200 bg-green-50 text-green-700"
-                  }`}
+                <button
+                  type="button"
+                  onClick={handleCloseLocationModal}
+                  disabled={isForecastExecuting}
+                  aria-label="Close"
+                  title={isForecastExecuting ? "Forecast is currently running" : "Close"}
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {locationMessage}
-                </div>
-              ) : null}
-            </div>
-
-            {/* SOURCE B: Registered Farms */}
-            <div
-              className={`rounded-3xl border bg-white p-5 shadow-sm transition ${
-                activeSource === "registered_farm"
-                  ? "border-green-600 ring-2 ring-green-100"
-                  : "border-slate-200"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Tractor size={18} className="text-green-700" />
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-900">
-                    {t?.forecasting?.climate?.registeredFarms || "Registered Farms"}
-                  </p>
-                </div>
-                {loading.farms ? (
-                  <div className="inline-flex items-center gap-2 text-sm text-slate-500">
-                    <LoaderCircle size={14} className="animate-spin text-green-700" />
-                    {t?.forecasting?.climate?.loading || "Loading"}
-                  </div>
-                ) : activeSource === "registered_farm" ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-bold text-green-700">
-                    <CheckCircle2 size={12} /> Active Source
-                  </span>
-                ) : null}
+                  <X size={19} />
+                </button>
               </div>
 
-              <div className="mt-4 space-y-3 max-h-[470px] overflow-y-auto pr-1">
-                {farms?.length ? (
-                  farms.map((farm) => {
-                    const isSelected =
-                      activeSource === "registered_farm" &&
-                      selectedLocation?.farmId === farm?.farm_id;
-                    return (
-                      <LocationCard
-                        key={farm?.farm_id}
-                        farm={farm}
-                        selected={isSelected}
-                        onClick={() => handleSelectFarm(farm)}
-                      />
-                    );
-                  })
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center">
-                    <Tractor size={28} className="mx-auto text-slate-400 mb-2" />
-                    <p className="text-sm font-semibold text-slate-700">
-                      {t?.forecasting?.climate?.noFarmsFound || "No registered farms found."}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
-                      Select a Philippine province and city/municipality above, or use your current location.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {errors.farms ? (
-                <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 break-words">
-                  {errors.farms}
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          {/* Right Column: Location Preview */}
-          <div className="xl:col-span-7">
-            <div className="rounded-[28px] border border-slate-200 bg-[#F8FBF7] p-6 md:p-7 shadow-sm min-h-[520px] flex flex-col">
-              <div>
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                    {t?.forecasting?.climate?.locationPreview || "Location Preview"}
-                  </p>
-                  {activeSource ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800">
-                      <span className="w-2 h-2 rounded-full bg-green-600 animate-pulse" />
-                      {activeSource === "country_province_city"
-                        ? "Province & City Selected"
-                        : activeSource === "registered_farm"
-                        ? "Registered Farm Selected"
-                        : "Current Device Location"}
-                    </span>
-                  ) : null}
-                </div>
-                <h4 className="text-2xl font-bold text-slate-900 mt-2">
-                  {t?.forecasting?.climate?.previewTitle || "We’ll use this place for the climate forecast"}
-                </h4>
-                <p className="text-slate-500 mt-1 text-sm">
-                  {t?.forecasting?.climate?.previewSubtitle ||
-                    "This helps GrainRise know which weather data to check for your farm."}
-                </p>
-              </div>
-
-              <div className="mt-6 flex-1 flex items-center">
-                {selectedLocation ? (
-                  <div className="w-full rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm">
-                    <div className="flex flex-col md:flex-row md:items-start gap-5">
-                      <div className="w-16 h-16 rounded-2xl bg-green-100 text-green-700 flex items-center justify-center shrink-0 shadow-sm">
-                        {selectedLocation.type === "registered_farm" ? (
-                          <Tractor size={30} />
-                        ) : selectedLocation.type === "current_location" ? (
-                          <Crosshair size={30} />
-                        ) : (
-                          <MapPin size={30} />
-                        )}
-                      </div>
-                      <div className="flex-1">
+              {/* Modal Body */}
+              <div className="flex-1 overflow-y-auto bg-slate-50/60 p-6">
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                  <div className="xl:col-span-5 flex flex-col gap-4">
+                    {/* SOURCE A: Country / Province / City Selection */}
+                    <div
+                      className={`rounded-3xl border bg-white p-5 shadow-sm transition ${
+                        activeSource === "country_province_city"
+                          ? "border-green-600 ring-2 ring-green-100"
+                          : "border-slate-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-3">
                         <div className="flex items-center gap-2">
-                          <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                            {selectedLocation.type === "registered_farm"
-                              ? "Registered Farm"
-                              : selectedLocation.type === "current_location"
-                              ? "GPS Coordinates"
-                              : "PSGC Locality"}
+                          <MapPin size={18} className="text-green-700" />
+                          <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
+                            Select Location
+                          </h4>
+                        </div>
+                        {activeSource === "country_province_city" ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-bold text-green-700">
+                            <CheckCircle2 size={12} /> Active Source
                           </span>
+                        ) : null}
+                      </div>
+
+                      <p className="text-xs text-slate-500 mb-4 leading-relaxed">
+                        Choose Country, Province, and City/Municipality across complete Philippine PSGC locations.
+                      </p>
+
+                      <div className="space-y-3">
+                        {/* 1. Country */}
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1">
+                            Country
+                          </label>
+                          <select
+                            value={selectedCountry}
+                            disabled
+                            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-700 outline-none cursor-default"
+                          >
+                            <option value="Philippines">Philippines</option>
+                          </select>
                         </div>
-                        <h5 className="text-2xl font-bold text-slate-900 mt-1">
-                          {selectedLocation.displayName}
-                        </h5>
-                        <p className="text-slate-500 mt-1.5 text-sm">
-                          {selectedLocation.subtitle}
-                        </p>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">
-                          <div className="rounded-2xl bg-slate-50 px-4 py-3.5 border border-slate-100">
-                            <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                              {t?.forecasting?.climate?.latitude || "Latitude"}
-                            </p>
-                            <p className="text-lg font-semibold text-slate-900 mt-1">
-                              {loadingCoords ? (
-                                <span className="inline-flex items-center gap-1.5 text-slate-400 text-sm">
-                                  <LoaderCircle size={14} className="animate-spin text-green-700" /> Resolving...
-                                </span>
-                              ) : (
-                                formatCoordinate(selectedLocation.latitude)
-                              )}
-                            </p>
-                          </div>
-                          <div className="rounded-2xl bg-slate-50 px-4 py-3.5 border border-slate-100">
-                            <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                              {t?.forecasting?.climate?.longitude || "Longitude"}
-                            </p>
-                            <p className="text-lg font-semibold text-slate-900 mt-1">
-                              {loadingCoords ? (
-                                <span className="inline-flex items-center gap-1.5 text-slate-400 text-sm">
-                                  <LoaderCircle size={14} className="animate-spin text-green-700" /> Resolving...
-                                </span>
-                              ) : (
-                                formatCoordinate(selectedLocation.longitude)
-                              )}
-                            </p>
-                          </div>
+
+                        {/* 2. Province Dropdown */}
+                        <SearchableDropdown
+                          label="Province"
+                          value={selectedProvince}
+                          placeholder="Select Province"
+                          options={provinces}
+                          onChange={handleSelectProvince}
+                          disabled={isForecastExecuting}
+                          loading={loadingProvinces}
+                          searchPlaceholder="Search province..."
+                        />
+
+                        {/* 3. City / Municipality Dropdown */}
+                        <SearchableDropdown
+                          label="City / Municipality"
+                          value={selectedCity}
+                          placeholder={
+                            selectedProvince
+                              ? "Select City / Municipality"
+                              : "Choose a province first"
+                          }
+                          options={cities}
+                          onChange={handleSelectCity}
+                          disabled={isForecastExecuting || !selectedProvince}
+                          loading={loadingCities}
+                          searchPlaceholder="Search city/municipality..."
+                        />
+                      </div>
+
+                      <div className="my-4 flex items-center gap-3">
+                        <div className="h-px flex-1 bg-slate-200" />
+                        <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                          {t?.forecasting?.climate?.or || "or"}
+                        </span>
+                        <div className="h-px flex-1 bg-slate-200" />
+                      </div>
+
+                      {/* SOURCE C: Use Current Location */}
+                      <button
+                        type="button"
+                        onClick={handleUseCurrentLocation}
+                        disabled={isForecastExecuting}
+                        className={`w-full inline-flex items-center justify-center gap-2 rounded-2xl border px-4 py-3 font-semibold transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+                          activeSource === "current_location"
+                            ? "bg-green-700 text-white border-green-700 ring-2 ring-green-200"
+                            : "border-green-600 text-green-700 hover:bg-green-50"
+                        }`}
+                      >
+                        <Crosshair size={18} />
+                        {activeSource === "current_location"
+                          ? "Current Device Location Active"
+                          : t?.forecasting?.climate?.useCurrentLocation || "Use Current Location"}
+                      </button>
+
+                      {locationMessage ? (
+                        <div
+                          className={`mt-4 rounded-2xl px-4 py-3 text-sm ${
+                            locationMessage.toLowerCase().includes("unable") ||
+                            locationMessage.toLowerCase().includes("please") ||
+                            locationMessage.toLowerCase().includes("not support")
+                              ? "border border-red-200 bg-red-50 text-red-700"
+                              : "border border-green-200 bg-green-50 text-green-700"
+                          }`}
+                        >
+                          {locationMessage}
                         </div>
-                        <div className="mt-4 rounded-2xl border border-green-100 bg-green-50/70 px-4 py-3">
-                          <p className="text-xs text-green-800 leading-relaxed">
-                            <span className="font-bold">Verified Geocoding:</span> Weather grid cells and seasonal Copernicus models will be centered around these exact coordinates.
+                      ) : null}
+                    </div>
+
+                    {/* SOURCE B: Registered Farms */}
+                    <div
+                      className={`rounded-3xl border bg-white p-5 shadow-sm transition ${
+                        activeSource === "registered_farm"
+                          ? "border-green-600 ring-2 ring-green-100"
+                          : "border-slate-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Tractor size={18} className="text-green-700" />
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-900">
+                            {t?.forecasting?.climate?.registeredFarms || "Registered Farms"}
                           </p>
                         </div>
+                        {loading.farms ? (
+                          <div className="inline-flex items-center gap-2 text-sm text-slate-500">
+                            <LoaderCircle size={14} className="animate-spin text-green-700" />
+                            {t?.forecasting?.climate?.loading || "Loading"}
+                          </div>
+                        ) : activeSource === "registered_farm" ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-bold text-green-700">
+                            <CheckCircle2 size={12} /> Active Source
+                          </span>
+                        ) : null}
                       </div>
+
+                      <div className="mt-4 space-y-3 max-h-[320px] overflow-y-auto pr-1">
+                        {farms?.length ? (
+                          farms.map((farm) => {
+                            const isSelected =
+                              activeSource === "registered_farm" &&
+                              selectedLocation?.farmId === farm?.farm_id;
+                            return (
+                              <LocationCard
+                                key={farm?.farm_id}
+                                farm={farm}
+                                selected={isSelected}
+                                disabled={isForecastExecuting}
+                                onClick={() => handleSelectFarm(farm)}
+                              />
+                            );
+                          })
+                        ) : (
+                          <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center">
+                            <Tractor size={28} className="mx-auto text-slate-400 mb-2" />
+                            <p className="text-sm font-semibold text-slate-700">
+                              {t?.forecasting?.climate?.noFarmsFound || "No registered farms found."}
+                            </p>
+                            <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
+                              Select a Philippine province and city/municipality above, or use your current location.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {errors.farms ? (
+                        <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 break-words">
+                          {errors.farms}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
-                ) : (
-                  <div className="w-full rounded-[24px] border border-dashed border-slate-200 bg-white px-6 py-16 text-center">
-                    <div className="w-16 h-16 mx-auto rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-3">
-                      <MapPin size={26} />
+
+                  {/* Right Column: Location Preview */}
+                  <div className="xl:col-span-7">
+                    <div className="rounded-[28px] border border-slate-200 bg-[#F8FBF7] p-6 shadow-sm flex flex-col h-full">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+                            {t?.forecasting?.climate?.locationPreview || "Location Preview"}
+                          </p>
+                          {activeSource ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-800">
+                              <span className="w-2 h-2 rounded-full bg-green-600 animate-pulse" />
+                              {activeSource === "country_province_city"
+                                ? "Province & City Selected"
+                                : activeSource === "registered_farm"
+                                ? "Registered Farm Selected"
+                                : "Current Device Location"}
+                            </span>
+                          ) : null}
+                        </div>
+                        <h4 className="text-xl font-bold text-slate-900 mt-2">
+                          {t?.forecasting?.climate?.previewTitle || "We’ll use this place for the climate forecast"}
+                        </h4>
+                        <p className="text-slate-500 mt-1 text-sm">
+                          {t?.forecasting?.climate?.previewSubtitle ||
+                            "This helps GrainRise know which weather data to check for your farm."}
+                        </p>
+                      </div>
+
+                      <div className="mt-5 flex-1 flex items-center">
+                        {selectedLocation ? (
+                          <div className="w-full rounded-[24px] border border-slate-200 bg-white p-5 shadow-sm">
+                            <div className="flex flex-col md:flex-row md:items-start gap-4">
+                              <div className="w-14 h-14 rounded-2xl bg-green-100 text-green-700 flex items-center justify-center shrink-0 shadow-sm">
+                                {selectedLocation.type === "registered_farm" ? (
+                                  <Tractor size={26} />
+                                ) : selectedLocation.type === "current_location" ? (
+                                  <Crosshair size={26} />
+                                ) : (
+                                  <MapPin size={26} />
+                                )}
+                              </div>
+                              <div className="flex-1">
+                                <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                                  {selectedLocation.type === "registered_farm"
+                                    ? "Registered Farm"
+                                    : selectedLocation.type === "current_location"
+                                    ? "GPS Coordinates"
+                                    : "PSGC Locality"}
+                                </span>
+                                <h5 className="text-xl font-bold text-slate-900 mt-1">
+                                  {selectedLocation.displayName}
+                                </h5>
+                                <p className="text-slate-500 mt-1 text-sm">
+                                  {selectedLocation.subtitle}
+                                </p>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+                                  <div className="rounded-2xl bg-slate-50 px-4 py-3 border border-slate-100">
+                                    <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+                                      {t?.forecasting?.climate?.latitude || "Latitude"}
+                                    </p>
+                                    <p className="text-base font-semibold text-slate-900 mt-1">
+                                      {loadingCoords ? (
+                                        <span className="inline-flex items-center gap-1.5 text-slate-400 text-sm">
+                                          <LoaderCircle size={14} className="animate-spin text-green-700" /> Resolving...
+                                        </span>
+                                      ) : (
+                                        formatCoordinate(selectedLocation.latitude)
+                                      )}
+                                    </p>
+                                  </div>
+                                  <div className="rounded-2xl bg-slate-50 px-4 py-3 border border-slate-100">
+                                    <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+                                      {t?.forecasting?.climate?.longitude || "Longitude"}
+                                    </p>
+                                    <p className="text-base font-semibold text-slate-900 mt-1">
+                                      {loadingCoords ? (
+                                        <span className="inline-flex items-center gap-1.5 text-slate-400 text-sm">
+                                          <LoaderCircle size={14} className="animate-spin text-green-700" /> Resolving...
+                                        </span>
+                                      ) : (
+                                        formatCoordinate(selectedLocation.longitude)
+                                      )}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="mt-4 rounded-2xl border border-green-100 bg-green-50/70 px-4 py-3">
+                                  <p className="text-xs text-green-800 leading-relaxed">
+                                    <span className="font-bold">Verified Geocoding:</span> Weather grid cells and seasonal Copernicus models will be centered around these exact coordinates.
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="w-full rounded-[24px] border border-dashed border-slate-200 bg-white px-6 py-14 text-center">
+                            <div className="w-14 h-14 mx-auto rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-3">
+                              <MapPin size={24} />
+                            </div>
+                            <h5 className="text-lg font-bold text-slate-900">
+                              {t?.forecasting?.climate?.noLocationSelected || "No location selected yet"}
+                            </h5>
+                            <p className="text-slate-500 mt-2 max-w-md mx-auto text-sm">
+                              {t?.forecasting?.climate?.noLocationSelectedSubtitle ||
+                                "Choose one of your registered farms, select a province and municipality, or use your current location."}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {isForecastExecuting ? (
+                        <div className="mt-4 rounded-2xl border border-green-200 bg-green-50 px-4 py-3 text-xs font-semibold text-green-800 flex items-center gap-2">
+                          <LoaderCircle size={15} className="animate-spin shrink-0" />
+                          <span>
+                            Forecast execution is in progress. Location changes are temporarily locked until completion.
+                          </span>
+                        </div>
+                      ) : null}
+
+                      {errors.climate ? (
+                        <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 break-words">
+                          {errors.climate}
+                        </div>
+                      ) : null}
                     </div>
-                    <h5 className="text-xl font-bold text-slate-900">
-                      {t?.forecasting?.climate?.noLocationSelected || "No location selected yet"}
-                    </h5>
-                    <p className="text-slate-500 mt-2 max-w-md mx-auto text-sm">
-                      {t?.forecasting?.climate?.noLocationSelectedSubtitle ||
-                        "Choose one of your registered farms, select a province and municipality above, or use your current location."}
-                    </p>
                   </div>
-                )}
+                </div>
               </div>
 
-              {errors.climate ? (
-                <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 break-words">
-                  {errors.climate}
-                </div>
-              ) : null}
-
-              <div className="mt-6">
+              {/* Modal Footer */}
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-slate-200 bg-white px-6 py-4">
+                <button
+                  type="button"
+                  onClick={handleCloseLocationModal}
+                  disabled={isForecastExecuting}
+                  className="rounded-2xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Cancel
+                </button>
                 <button
                   type="button"
                   onClick={handleConfirmLocation}
-                  disabled={!selectedLocation || loading.climate || loadingCoords}
-                  className="w-full md:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-green-700 px-7 py-3.5 text-white font-bold hover:bg-green-800 transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shadow-sm text-base"
+                  disabled={!selectedLocation || isForecastExecuting || loadingCoords}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-green-700 px-6 py-2.5 text-white font-bold hover:bg-green-800 transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shadow-sm text-sm"
                 >
-                  {loading.climate ? (
-                    <LoaderCircle size={18} className="animate-spin" />
+                  {isForecastExecuting ? (
+                    <LoaderCircle size={17} className="animate-spin" />
                   ) : (
-                    <CheckCircle2 size={18} />
+                    <CheckCircle2 size={17} />
                   )}
-                  {t?.forecasting?.climate?.useThisLocation || "Use This Location"}
+                  {isForecastExecuting
+                    ? "Loading Forecast..."
+                    : t?.forecasting?.climate?.useThisLocation || "Use This Location"}
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-        <Toast toasts={toasts} removeToast={removeToast} />
-      </div>
-    );
-  }
+          </div>,
+          document.body
+        )
+      : null;
 
-  // SCREEN MODE: "forecast"
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
-        <div>
-          <button
-            type="button"
-            onClick={() => setScreenMode("select")}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-green-700 hover:text-green-800 cursor-pointer transition hover:-translate-x-0.5"
-          >
-            ← Change Location
-          </button>
-        </div>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h3 className="font-bold text-slate-900 text-2xl">
@@ -2235,11 +2332,29 @@ export default function ClimateForecasting() {
               A simpler view of the forecast so farmers can understand it faster.
             </p>
           </div>
-          <div className="flex items-center gap-2.5 self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={handleOpenLocationModal}
+              disabled={isForecastExecuting}
+              className="inline-flex items-center gap-2 rounded-full border border-green-700 bg-green-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-green-800 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              title={
+                isForecastExecuting
+                  ? "Location selection is disabled while forecasting is running"
+                  : "Select forecast location"
+              }
+            >
+              {isForecastExecuting ? (
+                <LoaderCircle size={14} className="animate-spin" />
+              ) : (
+                <MapPin size={14} />
+              )}
+              <span>Select Forecast Location</span>
+            </button>
             <button
               type="button"
               onClick={handleExportCSV}
-              disabled={!climateForecast || loading.climate}
+              disabled={!climateForecast || isForecastExecuting}
               className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 shadow-sm transition hover:bg-emerald-100 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               title="Export forecast details to CSV"
             >
@@ -2249,7 +2364,7 @@ export default function ClimateForecasting() {
             <button
               type="button"
               onClick={handleExportPDF}
-              disabled={!climateForecast || loading.climate}
+              disabled={!climateForecast || isForecastExecuting}
               className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-900 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               title="Export forecast details to PDF"
             >
@@ -2272,6 +2387,23 @@ export default function ClimateForecasting() {
             <p className="text-slate-500 mt-1">
               {locationSubtitle}
             </p>
+            {(climateForecast?.initialization?.date || climateForecast?.forecast_issue_date) && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-full bg-green-50 border border-green-200 px-2.5 py-0.5 text-[11px] font-semibold text-green-800">
+                  Release: {climateForecast?.initialization?.month_label || climateForecast?.initialization?.date || climateForecast?.forecast_issue_date}
+                </span>
+                {climateForecast?.forecast_period_label && (
+                  <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                    Coverage: {climateForecast.forecast_period_label}
+                  </span>
+                )}
+                {climateForecast?.dataset_status && (
+                  <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                    {climateForecast.dataset_status}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap gap-3">
             <div className="rounded-2xl border border-slate-200 px-4 py-3 bg-slate-50 min-w-[140px]">
@@ -2296,6 +2428,46 @@ export default function ClimateForecasting() {
             </div>
           </div>
         </div>
+
+        {!climateForecast && !isForecastExecuting && !errors.climate ? (
+          <div className="mt-8 rounded-[24px] border border-dashed border-slate-200 bg-slate-50/80 px-6 py-12 text-center">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-green-100 text-green-700 flex items-center justify-center mb-4">
+              <MapPin size={26} />
+            </div>
+            <h5 className="font-bold text-slate-900 text-lg">
+              {selectedLocation
+                ? `Ready to load climate forecast for ${selectedLocation.displayName}`
+                : t?.forecasting?.climate?.noLocationSelected || "No forecast location selected yet"}
+            </h5>
+            <p className="text-slate-500 mt-2 max-w-lg mx-auto text-sm leading-relaxed">
+              {selectedLocation
+                ? "Click Load Forecast to retrieve Copernicus CDS projections for this location, or choose a different farm, municipality, or GPS location."
+                : "Select one of your registered farms, a Philippine province and city/municipality, or your current device location to view the 6-month climate forecast."}
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              {selectedLocation ? (
+                <button
+                  type="button"
+                  onClick={handleConfirmLocation}
+                  disabled={isForecastExecuting || loadingCoords}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-green-700 px-6 py-3 text-sm font-bold text-white hover:bg-green-800 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm"
+                >
+                  <CheckCircle2 size={16} />
+                  <span>Load Forecast</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={handleOpenLocationModal}
+                disabled={isForecastExecuting}
+                className="inline-flex items-center gap-2 rounded-2xl border border-green-700 bg-white px-6 py-3 text-sm font-bold text-green-700 hover:bg-green-50 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <MapPin size={16} />
+                <span>Select Forecast Location</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {loading.climate && !climateForecast ? (
           <div className="mt-8 rounded-[24px] border border-slate-200 bg-slate-50 px-6 py-14 text-center">
@@ -2334,20 +2506,22 @@ export default function ClimateForecasting() {
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <button
                 type="button"
+                disabled={isForecastExecuting}
                 onClick={() => {
                   if (activeSelection || selectedLocation) {
                     runClimateForecast(activeSelection || selectedLocation, 3);
                   }
                 }}
-                className="inline-flex items-center gap-2 rounded-xl bg-green-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-green-800 transition cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-green-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-green-800 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 <RefreshCw size={15} />
                 Retry Forecast
               </button>
               <button
                 type="button"
-                onClick={() => setScreenMode("select")}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                disabled={isForecastExecuting}
+                onClick={handleOpenLocationModal}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 Select Another Location
               </button>
@@ -2490,6 +2664,7 @@ export default function ClimateForecasting() {
           </div>
         ) : null}
       </div>
+      {locationModal}
       <Toast toasts={toasts} removeToast={removeToast} />
     </div>
   );

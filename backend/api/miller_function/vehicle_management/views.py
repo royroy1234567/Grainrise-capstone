@@ -307,13 +307,12 @@ def create_vehicle_view(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     except VehicleValidationError as exc:
-        return Response(
-            {
-                "success": False,
-                "message": str(exc),
-            },
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        body = {"success": False, "message": str(exc)}
+        if getattr(exc, "field", None):
+            body["field"] = exc.field
+        if getattr(exc, "errors", None):
+            body["errors"] = exc.errors
+        return Response(body, status=status.HTTP_400_BAD_REQUEST)
     except Exception as exc:
         logger.exception("Failed to create vehicle for miller_user_id=%s: %s", miller_user_id, exc)
         return Response(
@@ -371,10 +370,12 @@ def update_vehicle_view(request, vehicle_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
     except VehicleValidationError as exc:
-        return Response(
-            {"success": False, "message": str(exc)},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        body = {"success": False, "message": str(exc)}
+        if getattr(exc, "field", None):
+            body["field"] = exc.field
+        if getattr(exc, "errors", None):
+            body["errors"] = exc.errors
+        return Response(body, status=status.HTTP_400_BAD_REQUEST)
     except Exception as exc:
         logger.exception("Failed to update vehicle vehicle_id=%s: %s", vehicle_id, exc)
         return Response(

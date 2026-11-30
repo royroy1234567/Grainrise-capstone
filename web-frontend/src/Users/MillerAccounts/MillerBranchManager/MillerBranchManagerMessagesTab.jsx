@@ -6,6 +6,7 @@ import {
 } from "react";
 
 import {
+  ArrowLeft,
   FileCheck2,
   FileText,
   Gavel,
@@ -19,6 +20,11 @@ import {
 
 import useMillerContractMessages from "../../../Components/hooks/Miller/useMillerContractMessages";
 import { ArticleMessageContent } from "../../../Components/Minor-Components/ArticleAttachmentCard";
+import {
+  ConversationSearchBar,
+  ConversationSearchEmptyState,
+} from "../../../Components/Minor-Components/ConversationSearchBar";
+import { filterConversationMessages } from "../../../utils/chatMessageSearch";
 
 
 // ============================================================
@@ -636,6 +642,11 @@ export default function MessagesTab({
     setInputMessage,
   ] = useState("");
 
+  const [draftsByThread, setDraftsByThread] = useState({});
+  const [mobileView, setMobileView] = useState("list");
+  const [showMessageSearch, setShowMessageSearch] = useState(false);
+  const [messageSearchQuery, setMessageSearchQuery] = useState("");
+
 
   const threadEndRef =
     useRef(null);
@@ -717,8 +728,11 @@ export default function MessagesTab({
       clearSendError();
 
       setInputMessage(
-        ""
+        draftsByThread[targetKey] || ""
       );
+      setShowMessageSearch(false);
+      setMessageSearchQuery("");
+      setMobileView("chat");
 
 
       selectThread({
@@ -766,6 +780,7 @@ export default function MessagesTab({
       if (
         !activeThread
         || isMessagesLoading
+        || messageSearchQuery.trim()
       ) {
         return;
       }
@@ -789,6 +804,7 @@ export default function MessagesTab({
       activeThread,
       messages,
       isMessagesLoading,
+      messageSearchQuery,
     ]
   );
 
@@ -801,11 +817,23 @@ export default function MessagesTab({
     async (
       thread
     ) => {
+      const prevKey = threadKey(activeThread);
+      const nextKey = threadKey(thread);
+      setMobileView("chat");
+      if (prevKey && prevKey === nextKey) {
+        return;
+      }
+
+      if (prevKey) {
+        setDraftsByThread((prev) => ({ ...prev, [prevKey]: inputMessage }));
+      }
       clearSendError();
 
       setInputMessage(
-        ""
+        draftsByThread[nextKey] || ""
       );
+      setShowMessageSearch(false);
+      setMessageSearchQuery("");
 
 
       try {
@@ -817,6 +845,16 @@ export default function MessagesTab({
         // Hook exposes the visible error.
       }
     };
+
+  const displayedMessages = useMemo(
+    () =>
+      filterConversationMessages(
+        messages,
+        messageSearchQuery,
+        (m) => m.message_text || m.message_content || ""
+      ),
+    [messages, messageSearchQuery]
+  );
 
 
   // ==========================================================
@@ -929,20 +967,9 @@ export default function MessagesTab({
         ================================================== */}
 
         <aside
-          className="
-            flex
-            max-h-[330px]
-            w-full
-            flex-col
-            border-b
-            border-slate-200
-            bg-white
-            lg:max-h-none
-            lg:w-[360px]
-            lg:shrink-0
-            lg:border-b-0
-            lg:border-r
-          "
+          className={`${
+            mobileView === "chat" ? "hidden lg:flex" : "flex"
+          } h-[680px] w-full flex-col border-b border-slate-200 bg-white lg:h-auto lg:w-[360px] lg:shrink-0 lg:border-b-0 lg:border-r`}
         >
           {/* SEARCH */}
 
@@ -1218,14 +1245,9 @@ export default function MessagesTab({
         ================================================== */}
 
         <main
-          className="
-            flex
-            min-h-[500px]
-            min-w-0
-            flex-1
-            flex-col
-            bg-slate-50/50
-          "
+          className={`${
+            mobileView === "chat" ? "flex" : "hidden lg:flex"
+          } h-[680px] min-h-[500px] min-w-0 flex-1 flex-col bg-slate-50/50 lg:h-auto`}
         >
           {!activeThread ? (
 
@@ -1315,9 +1337,18 @@ export default function MessagesTab({
                     flex
                     min-w-0
                     items-center
-                    gap-3
+                    gap-2.5 sm:gap-3
                   "
                 >
+                  <button
+                    type="button"
+                    onClick={() => setMobileView("list")}
+                    aria-label="Back to conversations"
+                    className="inline-flex lg:hidden items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft size={15} />
+                    <span>Back</span>
+                  </button>
                   <div
                     className="
                       flex
@@ -1372,48 +1403,84 @@ export default function MessagesTab({
                 </div>
 
 
-                <button
-                  type="button"
-                  onClick={
-                    () =>
-                      refreshActiveThread()
-                        .catch(
-                          () => {}
-                        )
-                  }
-                  disabled={
-                    isMessagesLoading
-                  }
-                  className="
-                    inline-flex
-                    items-center
-                    gap-1.5
-                    rounded-xl
-                    border
-                    border-slate-200
-                    bg-white
-                    px-3
-                    py-2
-                    text-xs
-                    font-normal
-                    text-slate-600
-                    transition
-                    hover:bg-slate-50
-                    disabled:opacity-50
-                  "
-                >
-                  <RefreshCw
-                    size={13}
-                    className={
-                      isMessagesLoading
-                        ? "animate-spin"
-                        : ""
-                    }
-                  />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMessageSearch((prev) => {
+                        if (prev) setMessageSearchQuery("");
+                        return !prev;
+                      });
+                    }}
+                    title="Search in conversation"
+                    aria-label="Search in conversation"
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                      showMessageSearch
+                        ? "border-[#0B5D1E] bg-emerald-50 text-[#0B5D1E]"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <Search size={13} />
+                    <span className="hidden sm:inline">Search</span>
+                  </button>
 
-                  Refresh
-                </button>
+                  <button
+                    type="button"
+                    onClick={
+                      () =>
+                        refreshActiveThread()
+                          .catch(
+                            () => {}
+                          )
+                    }
+                    disabled={
+                      isMessagesLoading
+                    }
+                    className="
+                      inline-flex
+                      items-center
+                      gap-1.5
+                      rounded-xl
+                      border
+                      border-slate-200
+                      bg-white
+                      px-3
+                      py-2
+                      text-xs
+                      font-normal
+                      text-slate-600
+                      transition
+                      hover:bg-slate-50
+                      disabled:opacity-50
+                      cursor-pointer
+                    "
+                  >
+                    <RefreshCw
+                      size={13}
+                      className={
+                        isMessagesLoading
+                          ? "animate-spin"
+                          : ""
+                      }
+                    />
+
+                    <span className="hidden sm:inline">Refresh</span>
+                  </button>
+                </div>
               </div>
+
+              {showMessageSearch && (
+                <ConversationSearchBar
+                  query={messageSearchQuery}
+                  onChange={setMessageSearchQuery}
+                  onClear={() => {
+                    setMessageSearchQuery("");
+                    setShowMessageSearch(false);
+                  }}
+                  matchCount={displayedMessages.length}
+                  totalCount={messages.length}
+                />
+              )}
 
 
               {/* ==============================================
@@ -1605,13 +1672,18 @@ export default function MessagesTab({
                     </div>
                   </div>
 
+                ) : displayedMessages.length === 0 && messageSearchQuery.trim() ? (
+                  <ConversationSearchEmptyState
+                    query={messageSearchQuery}
+                    onClear={() => setMessageSearchQuery("")}
+                  />
                 ) : (
                   <div
                     className="
                       space-y-3
                     "
                   >
-                    {messages.map(
+                    {displayedMessages.map(
                       (
                         message
                       ) => {
@@ -1705,6 +1777,7 @@ export default function MessagesTab({
                                     content={message.message_text || message.message_content}
                                     attachment={message.message_attachment}
                                     isMine={mine}
+                                    highlightQuery={messageSearchQuery}
                                   />
                                 </div>
 

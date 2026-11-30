@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
+  ArrowLeft,
   Loader2,
   MessageCircle,
   RefreshCw,
@@ -13,7 +14,12 @@ import {
 } from "lucide-react";
 import useWarehouseMessages from "../../../Components/hooks/Warehouse/useWarehouseMessages";
 import { ArticleMessageContent } from "../../../Components/Minor-Components/ArticleAttachmentCard";
+import {
+  ConversationSearchBar,
+  ConversationSearchEmptyState,
+} from "../../../Components/Minor-Components/ConversationSearchBar";
 import ProfanityWarningModal from "../../../Components/Modals/ProfanityWarningModal";
+import { filterConversationMessages } from "../../../utils/chatMessageSearch";
 
 // ============================================================
 // HELPERS
@@ -178,7 +184,11 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
 
   const [search, setSearch] = useState("");
   const [inputMessage, setInputMessage] = useState("");
+  const [draftsByThread, setDraftsByThread] = useState({});
   const [replyingTo, setReplyingTo] = useState(null);
+  const [mobileView, setMobileView] = useState("list");
+  const [showMessageSearch, setShowMessageSearch] = useState(false);
+  const [messageSearchQuery, setMessageSearchQuery] = useState("");
   const [profanityModal, setProfanityModal] = useState({
     isOpen: false,
     message: "",
@@ -220,8 +230,11 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
 
     openedTargetRef.current = targetKey;
     clearSendError();
-    setInputMessage("");
+    setInputMessage(draftsByThread[targetKey] || "");
     setReplyingTo(null);
+    setShowMessageSearch(false);
+    setMessageSearchQuery("");
+    setMobileView("chat");
 
     selectThread({
       thread_id: targetKey,
@@ -235,7 +248,7 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
 
   // ── Auto Scroll to Latest Message ─────────────────────────
   useEffect(() => {
-    if (!activeThread || isMessagesLoading) {
+    if (!activeThread || isMessagesLoading || messageSearchQuery.trim()) {
       return;
     }
 
@@ -247,14 +260,24 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
     }, 50);
 
     return () => window.clearTimeout(timer);
-  }, [activeThread, messages, isMessagesLoading]);
+  }, [activeThread, messages, isMessagesLoading, messageSearchQuery]);
 
   // ── Select Thread ─────────────────────────────────────────
   const handleSelectThread = async (thread) => {
+    const prevKey = activeThread?.thread_id || "";
+    const nextKey = thread?.thread_id || "";
+    setMobileView("chat");
+    if (prevKey && prevKey === nextKey) return;
+
+    if (prevKey) {
+      setDraftsByThread((prev) => ({ ...prev, [prevKey]: inputMessage }));
+    }
     stopTyping();
     clearSendError();
-    setInputMessage("");
+    setInputMessage(draftsByThread[nextKey] || "");
     setReplyingTo(null);
+    setShowMessageSearch(false);
+    setMessageSearchQuery("");
 
     try {
       await selectThread(thread);
@@ -310,6 +333,15 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
   };
 
   const activeKey = activeThread?.thread_id || "";
+  const displayedMessages = useMemo(
+    () =>
+      filterConversationMessages(
+        messages,
+        messageSearchQuery,
+        (m) => m.message_content || m.message_text || ""
+      ),
+    [messages, messageSearchQuery]
+  );
 
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -317,7 +349,11 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
         {/* ==================================================
             LEFT - CONVERSATION LIST
         ================================================== */}
-        <aside className="flex max-h-[330px] w-full flex-col border-b border-slate-200 bg-white lg:max-h-none lg:w-[360px] lg:shrink-0 lg:border-b-0 lg:border-r">
+        <aside
+          className={`${
+            mobileView === "chat" ? "hidden lg:flex" : "flex"
+          } h-[680px] w-full flex-col border-b border-slate-200 bg-white lg:h-auto lg:w-[360px] lg:shrink-0 lg:border-b-0 lg:border-r`}
+        >
           {/* SEARCH & REFRESH */}
           <div className="border-b border-slate-100 p-4 space-y-3">
             {/* Multi-Branch Selector if Manager owns multiple branches */}
@@ -424,7 +460,11 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
         {/* ==================================================
             RIGHT - CHAT
         ================================================== */}
-        <main className="flex min-h-[500px] min-w-0 flex-1 flex-col bg-slate-50/50">
+        <main
+          className={`${
+            mobileView === "chat" ? "flex" : "hidden lg:flex"
+          } h-[680px] min-h-[500px] min-w-0 flex-1 flex-col bg-slate-50/50 lg:h-auto`}
+        >
           {!activeThread ? (
             /* EMPTY STATE */
             <div className="flex flex-1 items-center justify-center p-8">
@@ -445,8 +485,17 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
           ) : (
             <>
               {/* HEADER */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
-                <div className="flex min-w-0 items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-5 py-4">
+                <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setMobileView("list")}
+                    aria-label="Back to conversations"
+                    className="inline-flex lg:hidden items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft size={15} />
+                    <span>Back</span>
+                  </button>
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5D1E] text-xs font-bold text-white">
                     {getInitials(activeThread.name)}
                   </div>
@@ -469,19 +518,53 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => refreshActiveThread().catch(() => {})}
-                  disabled={isMessagesLoading}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-normal text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-                >
-                  <RefreshCw
-                    size={13}
-                    className={isMessagesLoading ? "animate-spin" : ""}
-                  />
-                  Refresh
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMessageSearch((prev) => {
+                        if (prev) setMessageSearchQuery("");
+                        return !prev;
+                      });
+                    }}
+                    title="Search in conversation"
+                    aria-label="Search in conversation"
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                      showMessageSearch
+                        ? "border-[#0B5D1E] bg-emerald-50 text-[#0B5D1E]"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <Search size={13} />
+                    <span className="hidden sm:inline">Search</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => refreshActiveThread().catch(() => {})}
+                    disabled={isMessagesLoading}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-normal text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw
+                      size={13}
+                      className={isMessagesLoading ? "animate-spin" : ""}
+                    />
+                    <span className="hidden sm:inline">Refresh</span>
+                  </button>
+                </div>
               </div>
+
+              {showMessageSearch && (
+                <ConversationSearchBar
+                  query={messageSearchQuery}
+                  onChange={setMessageSearchQuery}
+                  onClear={() => {
+                    setMessageSearchQuery("");
+                    setShowMessageSearch(false);
+                  }}
+                  matchCount={displayedMessages.length}
+                  totalCount={messages.length}
+                />
+              )}
 
               {/* CHAT MESSAGES */}
               <div className="flex-1 overflow-y-auto p-4 sm:p-6">
@@ -508,9 +591,14 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
                       </p>
                     </div>
                   </div>
+                ) : displayedMessages.length === 0 && messageSearchQuery.trim() ? (
+                  <ConversationSearchEmptyState
+                    query={messageSearchQuery}
+                    onClear={() => setMessageSearchQuery("")}
+                  />
                 ) : (
                   <div className="space-y-3">
-                    {messages.map((message) => {
+                    {displayedMessages.map((message) => {
                       const mine =
                         message.sender_type === "warehouse" ||
                         message.is_mine === true ||
@@ -562,6 +650,7 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
                                   content={message.message_content || message.message_text}
                                   attachment={message.message_attachment}
                                   isMine={mine}
+                                  highlightQuery={messageSearchQuery}
                                 />
                               </div>
 

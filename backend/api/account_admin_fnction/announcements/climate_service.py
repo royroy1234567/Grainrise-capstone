@@ -1,3 +1,4 @@
+import calendar
 import logging
 import math
 import os
@@ -101,6 +102,7 @@ TEMPERATURE_VARIABLE_NAMES = [
 ]
 
 PRECIPITATION_VARIABLE_NAMES = [
+    "tprate",
     "tp",
     "total_precipitation",
     "precipitation",
@@ -709,24 +711,97 @@ def _temperature_to_celsius(
 
 def _precipitation_to_mm(
     value,
+    *,
+    variable_name=None,
+    units=None,
+    forecast_year=None,
+    forecast_month=None,
 ):
     value = _safe_float(
         value
     )
 
-
     if value is None:
         return None
 
+    normalized_name = str(variable_name or "").strip().lower()
+    normalized_units = " ".join(str(units or "").strip().lower().split())
 
-    # CDS total precipitation is normally metres.
-    if abs(value) < 20:
-        return (
-            value * 1000.0
-        )
+    days_in_month = None
+    seconds_in_month = None
+    if forecast_year is not None and forecast_month is not None:
+        days_in_month = calendar.monthrange(int(forecast_year), int(forecast_month))[1]
+        seconds_in_month = days_in_month * 86400
 
+    # Rate per second in metres/s (e.g. CDS seasonal-monthly-single-levels 'tprate': "m s**-1" / "m/s")
+    is_meter_rate_per_sec = (
+        any(token in normalized_units for token in ("m s**-1", "m s-1", "m/s", "meter/s", "metre/s", "meters per second", "metres per second"))
+        and "mm" not in normalized_units
+        and "kg" not in normalized_units
+    )
+    # Mass flux rate in kg m**-2 s**-1 (1 kg/m^2 water == 1 mm depth) or mm/s
+    is_mm_rate_per_sec = any(
+        token in normalized_units
+        for token in ("kg m**-2 s**-1", "kg m-2 s-1", "kg/m2/s", "mm s**-1", "mm s-1", "mm/s")
+    )
+    # Daily rates
+    is_meter_rate_per_day = (
+        any(token in normalized_units for token in ("m d**-1", "m d-1", "m/day", "m/d"))
+        and "mm" not in normalized_units
+    )
+    is_mm_rate_per_day = any(
+        token in normalized_units
+        for token in ("mm d**-1", "mm d-1", "mm/day", "mm/d")
+    )
+    # Accumulated depth in mm
+    is_mm_depth = (
+        normalized_units in ("mm", "millimeter", "millimeters", "millimetre", "millimetres")
+        or ("mm" in normalized_units and "s" not in normalized_units and "d" not in normalized_units)
+    )
+    # Accumulated depth in metres
+    is_meter_depth = (
+        normalized_units in ("m", "meter", "meters", "metre", "metres")
+    )
 
-    return value
+    if is_meter_rate_per_sec or (normalized_name == "tprate" and not normalized_units):
+        if seconds_in_month is None:
+            raise ClimateServiceError(
+                "Forecast year and month are required to convert precipitation rate (m/s) to monthly mm."
+            )
+        converted = value * seconds_in_month * 1000.0
+    elif is_mm_rate_per_sec:
+        if seconds_in_month is None:
+            raise ClimateServiceError(
+                "Forecast year and month are required to convert precipitation flux to monthly mm."
+            )
+        converted = value * seconds_in_month
+    elif is_meter_rate_per_day:
+        if days_in_month is None:
+            raise ClimateServiceError(
+                "Forecast year and month are required to convert daily precipitation (m/day) to monthly mm."
+            )
+        converted = value * days_in_month * 1000.0
+    elif is_mm_rate_per_day:
+        if days_in_month is None:
+            raise ClimateServiceError(
+                "Forecast year and month are required to convert daily precipitation (mm/day) to monthly mm."
+            )
+        converted = value * days_in_month
+    elif is_mm_depth:
+        converted = value
+    elif is_meter_depth:
+        converted = value * 1000.0
+    elif abs(value) < 20:
+        # Legacy fallback when units attribute is missing on non-tprate accumulated metre fields.
+        converted = value * 1000.0
+    else:
+        converted = value
+
+    # Clamp tiny floating-point negative noise (e.g. -1e-12 from GRIB/NetCDF packing) to 0.0
+    if converted < 0 and converted > -0.05:
+        return 0.0
+
+    return max(0.0, converted)
 
 
 def _wind_to_kmh(
@@ -859,6 +934,23 @@ def build_six_month_request(
 # ============================================================
 
 _CDS_RETRIEVAL_LOCK = threading.Lock()
+_AREA_CACHE_TIMEOUT_SECONDS = int(
+    os.getenv("GRAINRISE_CLIMATE_AREA_CACHE_SECONDS", str(6 * 60 * 60))
+)
+_AREA_IN_FLIGHT_LOCK = threading.Lock()
+_AREA_IN_FLIGHT_EVENTS = {}
+
+
+def _build_area_cache_key(*, normalized_area, nominal_year, nominal_month):
+    north, west, south, east = normalized_area
+    return (
+        "grainrise:climate:cds_v2:"
+        f"{round(float(north), 2):.2f}:"
+        f"{round(float(west), 2):.2f}:"
+        f"{round(float(south), 2):.2f}:"
+        f"{round(float(east), 2):.2f}:"
+        f"{int(nominal_year):04d}:{int(nominal_month):02d}"
+    )
 
 
 def _download_forecast(
@@ -1019,62 +1111,33 @@ def _extract_months(
             )
         )
 
+    precip_var_name = (
+        getattr(precipitation, "name", None)
+        if precipitation is not None
+        else None
+    )
+    precip_units = (
+        precipitation.attrs.get("units")
+        if precipitation is not None and hasattr(precipitation, "attrs")
+        else None
+    )
+    if precipitation is not None:
+        logger.info(
+            "Extracted precipitation variable '%s' (units='%s', dims=%s, shape=%s).",
+            precip_var_name,
+            precip_units,
+            getattr(precipitation, "dims", None),
+            getattr(precipitation, "shape", None),
+        )
+    else:
+        logger.warning(
+            "Precipitation variable not found in dataset. Available data_vars: %s",
+            list(dataset.data_vars.keys()),
+        )
 
     months = []
 
-
     for index in range(6):
-
-        temperature_slice = (
-            _select_lead_month(
-                temperature,
-                index,
-            )
-        )
-
-
-        precipitation_slice = (
-            _select_lead_month(
-                precipitation,
-                index,
-            )
-        )
-
-
-        wind_slice = (
-            _select_lead_month(
-                wind,
-                index,
-            )
-        )
-
-
-        temperature_value = (
-            _temperature_to_celsius(
-                _mean_data_array(
-                    temperature_slice
-                )
-            )
-        )
-
-
-        precipitation_value = (
-            _precipitation_to_mm(
-                _mean_data_array(
-                    precipitation_slice
-                )
-            )
-        )
-
-
-        wind_value = (
-            _wind_to_kmh(
-                _mean_data_array(
-                    wind_slice
-                )
-            )
-        )
-
 
         forecast_year, forecast_month = (
             _add_months(
@@ -1084,6 +1147,54 @@ def _extract_months(
             )
         )
 
+        temperature_slice = (
+            _select_lead_month(
+                temperature,
+                index,
+            )
+        )
+
+        precipitation_slice = (
+            _select_lead_month(
+                precipitation,
+                index,
+            )
+        )
+
+        wind_slice = (
+            _select_lead_month(
+                wind,
+                index,
+            )
+        )
+
+        temperature_value = (
+            _temperature_to_celsius(
+                _mean_data_array(
+                    temperature_slice
+                )
+            )
+        )
+
+        precipitation_value = (
+            _precipitation_to_mm(
+                _mean_data_array(
+                    precipitation_slice
+                ),
+                variable_name=precip_var_name,
+                units=precip_units,
+                forecast_year=forecast_year,
+                forecast_month=forecast_month,
+            )
+        )
+
+        wind_value = (
+            _wind_to_kmh(
+                _mean_data_array(
+                    wind_slice
+                )
+            )
+        )
 
         months.append(
             {
@@ -1304,6 +1415,68 @@ def fetch_location_six_month_forecast(
         str(month or reference["month"]).strip()
     )
 
+    location_payload = {
+        "country": location.get("country"),
+        "country_code": location.get("country_code"),
+        "province": location.get("province"),
+        "province_code": location.get("province_code"),
+        "city": location.get("city"),
+        "city_code": location.get("city_code"),
+        "display_name": display_name,
+    }
+
+    area_cache_key = _build_area_cache_key(
+        normalized_area=normalized_area,
+        nominal_year=nominal_year,
+        nominal_month=nominal_month,
+    )
+
+    # 1. Fast shared area cache check (shared across Admin & Farmer without changing location metadata)
+    try:
+        cached_area_result = cache.get(area_cache_key)
+    except Exception:
+        cached_area_result = None
+
+    if isinstance(cached_area_result, dict) and cached_area_result.get("months"):
+        logger.info("Climate area cache hit for %s (%s).", display_name, area_cache_key)
+        return {
+            **cached_area_result,
+            "location": location_payload,
+        }
+
+    # 2. In-flight deduplication per exact normalized CDS area
+    wait_event = None
+    is_leader = False
+    with _AREA_IN_FLIGHT_LOCK:
+        try:
+            cached_area_result = cache.get(area_cache_key)
+        except Exception:
+            cached_area_result = None
+        if isinstance(cached_area_result, dict) and cached_area_result.get("months"):
+            return {
+                **cached_area_result,
+                "location": location_payload,
+            }
+        if area_cache_key in _AREA_IN_FLIGHT_EVENTS:
+            wait_event = _AREA_IN_FLIGHT_EVENTS[area_cache_key]
+        else:
+            wait_event = threading.Event()
+            _AREA_IN_FLIGHT_EVENTS[area_cache_key] = wait_event
+            is_leader = True
+
+    if not is_leader and wait_event is not None:
+        logger.info("Waiting for in-flight CDS retrieval for %s...", area_cache_key)
+        wait_event.wait(timeout=180)
+        try:
+            cached_area_result = cache.get(area_cache_key)
+        except Exception:
+            cached_area_result = None
+        if isinstance(cached_area_result, dict) and cached_area_result.get("months"):
+            return {
+                **cached_area_result,
+                "location": location_payload,
+            }
+
     now = _current_utc()
     cached_working_date = cache.get("grainrise:climate:latest_working_date")
 
@@ -1480,41 +1653,8 @@ def fetch_location_six_month_forecast(
             else None
         )
 
-        return {
-            "location": {
-                "country":
-                    location.get(
-                        "country"
-                    ),
-
-                "country_code":
-                    location.get(
-                        "country_code"
-                    ),
-
-                "province":
-                    location.get(
-                        "province"
-                    ),
-
-                "province_code":
-                    location.get(
-                        "province_code"
-                    ),
-
-                "city":
-                    location.get(
-                        "city"
-                    ),
-
-                "city_code":
-                    location.get(
-                        "city_code"
-                    ),
-
-                "display_name":
-                    display_name,
-            },
+        result_payload = {
+            "location": location_payload,
 
             "source":
                 (
@@ -1585,6 +1725,21 @@ def fetch_location_six_month_forecast(
                 ),
         }
 
+        try:
+            cache.set(
+                area_cache_key,
+                result_payload,
+                timeout=_AREA_CACHE_TIMEOUT_SECONDS,
+            )
+        except Exception:
+            logger.warning(
+                "Unable to cache shared climate area forecast for %s.",
+                area_cache_key,
+                exc_info=True,
+            )
+
+        return result_payload
+
 
     except ClimateServiceError:
         raise
@@ -1609,6 +1764,11 @@ def fetch_location_six_month_forecast(
 
 
     finally:
+
+        if is_leader and wait_event is not None:
+            with _AREA_IN_FLIGHT_LOCK:
+                _AREA_IN_FLIGHT_EVENTS.pop(area_cache_key, None)
+                wait_event.set()
 
         if dataset is not None:
 

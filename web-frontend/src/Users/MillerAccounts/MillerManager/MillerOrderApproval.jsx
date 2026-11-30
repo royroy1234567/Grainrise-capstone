@@ -600,14 +600,35 @@ export default function MillerOrderApproval() {
       return;
     }
 
-    const qty = parseFloat(editFormData.ordered_quantity);
-    if (isNaN(qty) || qty <= 0) {
+    const cleanQtyStr = String(editFormData.ordered_quantity ?? "").trim().replace(/,/g, "");
+    const qty = Number(cleanQtyStr);
+    if (
+      !cleanQtyStr ||
+      !/^\d+(\.\d{1,2})?$/.test(cleanQtyStr) ||
+      !Number.isFinite(qty) ||
+      qty <= 0
+    ) {
       showToast({
         type: "warning",
         title: "Invalid Order Quantity",
-        message: "Order quantity must be greater than 0 kg.",
+        message: "Order quantity must be a valid positive number (up to 2 decimal places).",
       });
       return;
+    }
+
+    if (
+      orderDetail?.supplier_source === "grainrise" &&
+      orderDetail?.farm_product_stock_kg != null
+    ) {
+      const availStock = Number(orderDetail.farm_product_stock_kg);
+      if (Number.isFinite(availStock) && qty > availStock) {
+        showToast({
+          type: "warning",
+          title: "Exceeds Farmer Stock",
+          message: `Order quantity (${qty.toLocaleString()} kg) exceeds available Farmer stock (${availStock.toLocaleString()} kg).`,
+        });
+        return;
+      }
     }
 
     if (!editFormData.expected_arrival_date) {

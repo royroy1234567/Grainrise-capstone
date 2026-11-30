@@ -13,6 +13,7 @@
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.1.1",
     "@tailwindcss/vite": "^4.3.2",
+    "exceljs": "^4.4.0",
     "jspdf": "^4.2.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.28.0",

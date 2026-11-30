@@ -57,6 +57,26 @@ const ClimateForecastModal = ({
     setConfirmedLocation,
   ] = useState(null);
 
+  const [loadingSeconds, setLoadingSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!loading) {
+      setLoadingSeconds(0);
+      return;
+    }
+    const interval = setInterval(() => {
+      setLoadingSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [loading]);
+
+  const loadingStageLabel =
+    loadingSeconds < 3
+      ? "Resolving location coordinates and checking forecast cache..."
+      : loadingSeconds < 15
+      ? "Requesting 6-month seasonal data from Copernicus Climate Data Store..."
+      : "Waiting on Copernicus CDS external queue. First-time area requests may take 1–3 minutes; subsequent nearby requests load from cache.";
+
 
   const {
     province,
@@ -133,6 +153,10 @@ const ClimateForecastModal = ({
   const handleProvinceChange =
     async (event) => {
 
+      if (isProcessing) {
+        return;
+      }
+
       const value =
         event.target.value;
 
@@ -165,6 +189,10 @@ const ClimateForecastModal = ({
 
   const handleMunicipalityChange =
     async (event) => {
+
+      if (isProcessing) {
+        return;
+      }
 
       const value =
         event.target.value;
@@ -204,7 +232,7 @@ const ClimateForecastModal = ({
         !municipality ||
         !selectedProvince ||
         !selectedMunicipality ||
-        loading
+        isProcessing
       ) {
         return;
       }
@@ -314,7 +342,7 @@ const ClimateForecastModal = ({
       selectedMunicipality &&
       !locationLoading?.provinces &&
       !locationLoading?.municipalities &&
-      !loading
+      !isProcessing
     );
 
 
@@ -607,6 +635,7 @@ const ClimateForecastModal = ({
                     handleProvinceChange
                   }
                   disabled={
+                    isProcessing ||
                     locationLoading?.provinces
                   }
                   className="
@@ -690,6 +719,7 @@ const ClimateForecastModal = ({
                     handleMunicipalityChange
                   }
                   disabled={
+                    isProcessing ||
                     !province ||
                     locationLoading?.municipalities
                   }
@@ -833,15 +863,22 @@ const ClimateForecastModal = ({
                 >
                   Selected Location:{" "}
 
-                  <span
-                    className="
-                      font-semibold
-                      text-gray-800
-                    "
-                  >
-                    {selectedLocationLabel}
-                  </span>
-                </p>
+                    <span
+                      className="
+                        font-semibold
+                        text-gray-800
+                      "
+                    >
+                      {selectedLocationLabel}
+                    </span>
+                    {forecast?.initialization?.date && (
+                      <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-white border border-green-200 px-2 py-0.5 text-[11px] font-medium text-green-800">
+                        Release: {forecast.initialization.month_label || forecast.initialization.date}
+                        {forecast.forecast_period_label ? ` • ${forecast.forecast_period_label}` : ""}
+                        {forecast.dataset_status ? ` (${forecast.dataset_status})` : ""}
+                      </span>
+                    )}
+                  </p>
               </div>
             )}
           </div>
@@ -890,13 +927,19 @@ const ClimateForecastModal = ({
               <p
                 className="
                   mt-1
+                  max-w-md
                   text-xs
                   text-gray-500
                 "
               >
-                Retrieving climate data for
-                the selected location.
+                {loadingStageLabel}
               </p>
+
+              {loadingSeconds >= 5 && (
+                <p className="mt-2 text-[11px] font-medium text-gray-400">
+                  Elapsed: {loadingSeconds}s
+                </p>
+              )}
             </div>
           )}
 

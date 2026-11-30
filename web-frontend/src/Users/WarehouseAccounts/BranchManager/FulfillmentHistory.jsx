@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { createPortal } from "react-dom";
 import { Search, Calendar, ChevronDown, X, PackageCheck, Eye } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
@@ -145,7 +146,7 @@ export default function FulfillmentHistory() {
       ),
     }));
 
-    return [{ rows: formattedRows }];
+    return groupRowsByDate(formattedRows);
   }, [search, branchFilter, dateRange, sortBy]);
 
   const TOTAL_PAGES = Math.max(1, Math.ceil(MOCK_RECORDS.length / 10));

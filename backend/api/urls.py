@@ -447,4 +447,16 @@ urlpatterns = [
         partnership_inquiry.admin_update_partnership_inquiry_status,
         name="admin-partnership-inquiry-status",
     ),
+
+    # ========================================================
+    # INTERNAL SCHEDULED CLIMATE LIFECYCLE SYNC (OPTION B)
+    # ========================================================
+    path(
+        "internal/climate/sync/",
+        __import__(
+            "api.account_admin_fnction.announcements.admin_views",
+            fromlist=["internal_climate_sync_view"],
+        ).internal_climate_sync_view,
+        name="internal-climate-sync",
+    ),
 ]

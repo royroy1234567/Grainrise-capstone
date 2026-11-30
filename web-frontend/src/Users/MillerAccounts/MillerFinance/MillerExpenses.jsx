@@ -136,7 +136,7 @@ export default function MillerExpenses() {
     setSelectedExpense(null);
   };
 
-  // Table columns EXACTLY: Setting Reference No. | Type | Description | Price | Deadline | Action
+  // Table columns: Setting Reference No. | Type | Price | Deadline | Action
   const columns = [
     {
       key: "settingReferenceNo",
@@ -154,18 +154,6 @@ export default function MillerExpenses() {
         <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
           {row.expense_type}
         </span>
-      ),
-    },
-    {
-      key: "description",
-      label: "Description",
-      render: (row) => (
-        <p
-          className="text-xs text-slate-600 line-clamp-1 max-w-sm truncate"
-          title={row.description}
-        >
-          {row.description}
-        </p>
       ),
     },
     {

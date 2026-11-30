@@ -231,6 +231,203 @@ def create_warehouse_branch(
         raise
 
 
+def update_warehouse_branch(
+    *,
+    warehouse_user_id,
+    warehouse_profile_id,
+    data,
+    business_document=None,
+    mayors_permit=None,
+):
+    """
+    Update an owned Warehouse branch (warehouse_profiles) and optionally replace branch documents.
+    - Preserves branch ID, ownership, employee assignments, inventory, and transactions.
+    - Enforces existing case-insensitive, whitespace-normalized branch-name uniqueness excluding self.
+    - Updates ONLY changed/provided fields; never overwrites unchanged values with empty strings.
+    - Preserves existing uploaded documents unless a new file is explicitly uploaded.
+    """
+    from .selectors import get_warehouse_branch
+
+    created_files = []
+    try:
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT
+                        warehouse_profile_id,
+                        business_name,
+                        organization_name,
+                        province,
+                        municipality,
+                        postal_code,
+                        barangay,
+                        street_address,
+                        official_email,
+                        official_contact_number
+                    FROM warehouse_profiles
+                    WHERE warehouse_profile_id = %s
+                      AND user_id = %s
+                    FOR UPDATE
+                    """,
+                    [warehouse_profile_id, warehouse_user_id],
+                )
+                row = cursor.fetchone()
+                if not row:
+                    raise LookupError("Branch not found or you do not have permission to edit it.")
+
+                existing = {
+                    "business_name": row[1] or "",
+                    "organization_name": row[2],
+                    "province": row[3],
+                    "municipality": row[4],
+                    "postal_code": row[5],
+                    "barangay": row[6],
+                    "street_address": row[7],
+                    "official_email": row[8] or "",
+                    "official_contact_number": row[9] or "",
+                }
+
+                updates = {}
+                if "business_name" in data:
+                    bname = str(data.get("business_name") or "").strip()
+                    if not bname:
+                        raise ValueError("Business / Branch Name is required.")
+                    norm_name = _normalize_branch_name(bname)
+                    if norm_name != _normalize_branch_name(existing["business_name"]):
+                        cursor.execute(
+                            "SELECT warehouse_profile_id, business_name FROM warehouse_profiles WHERE warehouse_profile_id != %s",
+                            [warehouse_profile_id],
+                        )
+                        for _, existing_bname in cursor.fetchall():
+                            if _normalize_branch_name(existing_bname) == norm_name:
+                                raise ValueError(
+                                    "This branch name is already registered. Please use a different branch name."
+                                )
+                    if bname != existing["business_name"]:
+                        updates["business_name"] = bname
+
+                if "official_email" in data:
+                    email_val = str(data.get("official_email") or "").strip()
+                    if not email_val:
+                        raise ValueError("Official email address is required.")
+                    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email_val):
+                        raise ValueError("Enter a valid official email address.")
+                    if email_val != existing["official_email"]:
+                        updates["official_email"] = email_val
+
+                if "official_contact_number" in data:
+                    raw_phone = str(data.get("official_contact_number") or "").strip()
+                    if not raw_phone:
+                        raise ValueError("Official contact number is required.")
+                    cleaned_phone = re.sub(r"[\s\-]", "", raw_phone)
+                    if not re.match(r"^(09\d{9}|\+639\d{9})$", cleaned_phone):
+                        raise ValueError(
+                            "Contact number must be a valid Philippine mobile number (e.g., 09XXXXXXXXX or +639XXXXXXXXX)."
+                        )
+                    if cleaned_phone != existing["official_contact_number"]:
+                        updates["official_contact_number"] = cleaned_phone
+
+                for opt_field in (
+                    "organization_name",
+                    "province",
+                    "municipality",
+                    "postal_code",
+                    "barangay",
+                    "street_address",
+                ):
+                    if opt_field in data:
+                        val = str(data.get(opt_field) or "").strip() or None
+                        if val != existing[opt_field]:
+                            updates[opt_field] = val
+
+                if updates:
+                    set_clauses = [f"{col} = %s" for col in updates.keys()]
+                    set_clauses.append("updated_at = CURRENT_TIMESTAMP")
+                    params = list(updates.values()) + [warehouse_profile_id, warehouse_user_id]
+                    cursor.execute(
+                        f"""
+                        UPDATE warehouse_profiles
+                        SET {', '.join(set_clauses)}
+                        WHERE warehouse_profile_id = %s
+                          AND user_id = %s
+                        """,
+                        params,
+                    )
+
+                new_biz_path = None
+                if business_document and hasattr(business_document, "chunks"):
+                    new_biz_path = _save_branch_document_file(
+                        business_document, warehouse_profile_id, "business_document"
+                    )
+                    if new_biz_path:
+                        created_files.append(new_biz_path)
+
+                new_permit_path = None
+                if mayors_permit and hasattr(mayors_permit, "chunks"):
+                    new_permit_path = _save_branch_document_file(
+                        mayors_permit, warehouse_profile_id, "mayors_permit"
+                    )
+                    if new_permit_path:
+                        created_files.append(new_permit_path)
+
+                if new_biz_path or new_permit_path:
+                    cursor.execute(
+                        """
+                        SELECT warehouse_branch_document_id, business_document, mayors_permit
+                        FROM warehouse_branch_documents
+                        WHERE warehouse_profile_id = %s
+                        ORDER BY updated_at DESC, warehouse_branch_document_id DESC
+                        LIMIT 1
+                        FOR UPDATE
+                        """,
+                        [warehouse_profile_id],
+                    )
+                    doc_row = cursor.fetchone()
+                    if doc_row:
+                        doc_id = doc_row[0]
+                        final_biz = new_biz_path or doc_row[1]
+                        final_permit = new_permit_path or doc_row[2]
+                        cursor.execute(
+                            """
+                            UPDATE warehouse_branch_documents
+                            SET business_document = %s,
+                                mayors_permit = %s,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE warehouse_branch_document_id = %s
+                            """,
+                            [final_biz, final_permit, doc_id],
+                        )
+                    else:
+                        cursor.execute(
+                            """
+                            INSERT INTO warehouse_branch_documents (
+                                warehouse_profile_id,
+                                business_document,
+                                mayors_permit,
+                                created_at,
+                                updated_at
+                            ) VALUES (%s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                            """,
+                            [warehouse_profile_id, new_biz_path, new_permit_path],
+                        )
+
+        return get_warehouse_branch(warehouse_user_id, warehouse_profile_id)
+    except IntegrityError as exc:
+        for file_path in created_files:
+            _delete_file_safely(file_path)
+        err_msg = str(exc)
+        if "business_name" in err_msg.lower() or "uq_" in err_msg.lower():
+            raise ValueError(
+                "This branch name is already registered. Please use a different branch name."
+            )
+        raise
+    except Exception:
+        for file_path in created_files:
+            _delete_file_safely(file_path)
+        raise
+
+
 POSITION_CHOICES = {
     "encoder": "encoder",
     "procurement": "procurement",

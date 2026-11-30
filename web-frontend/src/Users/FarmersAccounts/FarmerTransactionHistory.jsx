@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import groupRowsByDate from "../../utils/groupRowsByDate";
 import { createPortal } from "react-dom";
 import { AlertCircle, ChevronLeft, ChevronRight, ImageIcon, Loader2, X } from "lucide-react";
 import Breadcrumbs from "../../Components/Minor-Components/Breadcrumbs";
@@ -403,30 +404,39 @@ export default function FarmerTransactionHistory() {
                     </tr>
                   </thead>
                   <tbody>
-                    {grouped.map((item) => (
-                      <tr key={item.reference_no} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
-                        <td className="truncate px-4 py-3 align-middle text-[13px] font-medium text-slate-700" title={item.reference_no}>{item.reference_no}</td>
-                        <td className="whitespace-nowrap px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{dateText(item.transaction_date)}</td>
-                        <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">
-                          <div className="line-clamp-2" title={item.items.map((line) => line.product_name || line.product_type).filter(Boolean).join(", ")}>
-                            {item.items.map((line) => line.product_name || line.product_type).filter(Boolean).join(", ") || t.transactionHistory.notAvailable}
-                          </div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center align-middle text-[13px] font-medium text-slate-700">
-                          {Number(item.quantity_sold_kg || 0).toLocaleString("en-PH")} {t.transactionHistory.kg}
-                        </td>
-                        <td className="px-4 py-3 text-center align-middle text-[13px] font-medium text-slate-700">
-                          <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize text-slate-700">
-                            {label(item.payment_method)}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right align-middle text-[13px] font-medium text-slate-700">{money(item.amount)}</td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center align-middle">
-                          <button type="button" onClick={() => fetchReceipt(item)} className="cursor-pointer rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700">
-                            {t.transactionHistory.viewDetails}
-                          </button>
-                        </td>
-                      </tr>
+                    {groupRowsByDate(grouped, (r) => r.transaction_date).map((section) => (
+                      <Fragment key={section.label}>
+                        <tr className="bg-[#F0FDF4] border-y border-emerald-100/70">
+                          <td colSpan={7} className="px-4 py-1.5 text-center text-[12px] font-semibold text-emerald-700">
+                            {section.label}
+                          </td>
+                        </tr>
+                        {section.rows.map((item) => (
+                          <tr key={item.reference_no} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
+                            <td className="truncate px-4 py-3 align-middle text-[13px] font-medium text-slate-700" title={item.reference_no}>{item.reference_no}</td>
+                            <td className="whitespace-nowrap px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{dateText(item.transaction_date)}</td>
+                            <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">
+                              <div className="line-clamp-2" title={item.items.map((line) => line.product_name || line.product_type).filter(Boolean).join(", ")}>
+                                {item.items.map((line) => line.product_name || line.product_type).filter(Boolean).join(", ") || t.transactionHistory.notAvailable}
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-center align-middle text-[13px] font-medium text-slate-700">
+                              {Number(item.quantity_sold_kg || 0).toLocaleString("en-PH")} {t.transactionHistory.kg}
+                            </td>
+                            <td className="px-4 py-3 text-center align-middle text-[13px] font-medium text-slate-700">
+                              <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize text-slate-700">
+                                {label(item.payment_method)}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-right align-middle text-[13px] font-medium text-slate-700">{money(item.amount)}</td>
+                            <td className="whitespace-nowrap px-4 py-3 text-center align-middle">
+                              <button type="button" onClick={() => fetchReceipt(item)} className="cursor-pointer rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700">
+                                {t.transactionHistory.viewDetails}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -462,22 +472,31 @@ export default function FarmerTransactionHistory() {
                     </tr>
                   </thead>
                   <tbody>
-                    {contracts.map((item) => (
-                      <tr key={item.transaction_id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
-                        <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{item.contract_code}</td>
-                        <td className="whitespace-nowrap px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{dateText(item.transaction_date)}</td>
-                        <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{item.buyer_name}</td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center align-middle text-[13px] font-medium text-slate-700">
-                          {Number(item.quantity_sold_kg || 0).toLocaleString()} {t.transactionHistory.kg}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right align-middle text-[13px] font-medium text-slate-700">{money(item.amount)}</td>
-                        <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{label(item.transaction_status)}</td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center align-middle">
-                          <button type="button" className="cursor-pointer rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700" onClick={async () => { setContractOpen(true); await loadContractDetails(item.contract_id); }}>
-                            {t.transactionHistory.viewDetails}
-                          </button>
-                        </td>
-                      </tr>
+                    {groupRowsByDate(contracts, (r) => r.transaction_date).map((section) => (
+                      <Fragment key={section.label}>
+                        <tr className="bg-[#F0FDF4] border-y border-emerald-100/70">
+                          <td colSpan={7} className="px-4 py-1.5 text-center text-[12px] font-semibold text-emerald-700">
+                            {section.label}
+                          </td>
+                        </tr>
+                        {section.rows.map((item) => (
+                          <tr key={item.transaction_id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
+                            <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{item.contract_code}</td>
+                            <td className="whitespace-nowrap px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{dateText(item.transaction_date)}</td>
+                            <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{item.buyer_name}</td>
+                            <td className="whitespace-nowrap px-4 py-3 text-center align-middle text-[13px] font-medium text-slate-700">
+                              {Number(item.quantity_sold_kg || 0).toLocaleString()} {t.transactionHistory.kg}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-right align-middle text-[13px] font-medium text-slate-700">{money(item.amount)}</td>
+                            <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{label(item.transaction_status)}</td>
+                            <td className="whitespace-nowrap px-4 py-3 text-center align-middle">
+                              <button type="button" className="cursor-pointer rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700" onClick={async () => { setContractOpen(true); await loadContractDetails(item.contract_id); }}>
+                                {t.transactionHistory.viewDetails}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -522,11 +541,38 @@ export default function FarmerTransactionHistory() {
                     </tr>
                   </thead>
                   <tbody>
-                    {millerOrders.map((item) => (
-                      <tr key={item.inbound_order_id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
+                    {groupRowsByDate(millerOrders, (r) => r.updated_at || r.order_date || r.created_at).map((section) => (
+                      <Fragment key={section.label}>
+                        <tr className="bg-[#F0FDF4] border-y border-emerald-100/70">
+                          <td colSpan={5} className="px-4 py-1.5 text-center text-[12px] font-semibold text-emerald-700">
+                            {section.label}
+                          </td>
+                        </tr>
+                        {section.rows.map((item) => (
+                          <tr key={item.inbound_order_id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
                         <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">
                           <div className="font-semibold text-slate-900">{item.miller_branch_name}</div>
-                          <div className="text-[11px] text-slate-400 font-normal">#{item.batch_no}</div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <span className="text-[11px] text-slate-400 font-normal">#{item.batch_no}</span>
+                            {item.payment_status && item.payment_status !== "N/A" && (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                  item.payment_status === "Paid"
+                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                    : item.payment_status === "Partially Paid"
+                                    ? "bg-teal-50 text-teal-700 border border-teal-200"
+                                    : item.payment_status === "Payment Requested"
+                                    ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                    : "bg-slate-100 text-slate-600 border border-slate-200"
+                                }`}
+                              >
+                                {item.payment_status}
+                                {Number(item.total_paid_amount || 0) > 0
+                                  ? ` • ${money(item.total_paid_amount)}`
+                                  : ""}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-600">
                           <div className="line-clamp-2" title={item.miller_address}>
@@ -551,6 +597,8 @@ export default function FarmerTransactionHistory() {
                           </button>
                         </td>
                       </tr>
+                        ))}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -586,6 +634,16 @@ export default function FarmerTransactionHistory() {
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                       Farmer Confirmed
                     </span>
+                  ) : selectedMillerOrder.status === "received" ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      Received
+                    </span>
+                  ) : selectedMillerOrder.status === "partially_received" || selectedMillerOrder.status === "partially received" ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                      Partially Received
+                    </span>
                   ) : selectedMillerOrder.status === "farmer_declined" ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                       <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
@@ -593,7 +651,7 @@ export default function FarmerTransactionHistory() {
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
-                      {selectedMillerOrder.status}
+                      {label(selectedMillerOrder.status)}
                     </span>
                   )}
                 </div>
@@ -716,6 +774,94 @@ export default function FarmerTransactionHistory() {
                     <ModalDetailRow label="Complete Address" value={selectedMillerOrder.miller_address} />
                     <ModalDetailRow label="Miller Owner" value={selectedMillerOrder.miller_owner_name} />
                   </div>
+
+                  {/* Divider */}
+                  {selectedMillerOrder.status !== "farmer_declined" && (
+                    <>
+                      <div className="border-t border-slate-100 pt-2" />
+
+                      {/* ── SECTION 3 — RECEIVING & PAYMENT HISTORY ──────── */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                            Receiving &amp; Payment History
+                          </div>
+                          {selectedMillerOrder.payment_status && (
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                                selectedMillerOrder.payment_status === "Paid"
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : selectedMillerOrder.payment_status === "Partially Paid"
+                                  ? "bg-teal-50 text-teal-700 border border-teal-200"
+                                  : selectedMillerOrder.payment_status === "Payment Requested"
+                                  ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                  : "bg-slate-100 text-slate-600 border border-slate-200"
+                              }`}
+                            >
+                              {selectedMillerOrder.payment_status}
+                            </span>
+                          )}
+                        </div>
+
+                        {Array.isArray(selectedMillerOrder.payment_records) &&
+                        selectedMillerOrder.payment_records.length > 0 ? (
+                          <div className="space-y-2.5">
+                            {selectedMillerOrder.payment_records.map((rec) => (
+                              <div
+                                key={rec.receiving_id}
+                                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1"
+                              >
+                                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/70">
+                                  <span className="text-xs font-bold text-slate-800">
+                                    {rec.receiving_reference_no}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                      rec.is_paid
+                                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                        : rec.status_raw === "request_to_pay"
+                                        ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                        : "bg-slate-100 text-slate-600 border border-slate-200"
+                                    }`}
+                                  >
+                                    {rec.payment_status}
+                                  </span>
+                                </div>
+                                <ModalDetailRow
+                                  label="Accepted Quantity"
+                                  value={rec.received_good_formatted}
+                                />
+                                <ModalDetailRow
+                                  label="Unit Price"
+                                  value={`₱${Number(rec.price_per_kg || 0).toFixed(2)}/kg`}
+                                />
+                                <ModalDetailRow
+                                  label="Payable Amount"
+                                  value={money(rec.amount)}
+                                />
+                                <ModalDetailRow
+                                  label="Payment Date"
+                                  value={rec.is_paid ? rec.paid_at_formatted : "N/A"}
+                                />
+                                <ModalDetailRow
+                                  label="Payment Method"
+                                  value={rec.is_paid ? rec.payment_method : "N/A"}
+                                />
+                                <ModalDetailRow
+                                  label="Payment Reference"
+                                  value={rec.is_paid ? rec.payment_reference_id : "N/A"}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500 italic py-1">
+                            No receiving or payment records yet.
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </>
               )}
             </div>

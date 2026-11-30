@@ -143,6 +143,10 @@ def record_payment(
     else:
         raise ValueError("Invalid payment method. Must be Cash, Bank, or GCash.")
 
+    resolved_farm_profile_id = None
+    resolved_supplier_name = None
+    resolved_farmer_name = None
+
     with transaction.atomic():
         with connection.cursor() as cursor:
             # 1. Lock the receiving record for update
@@ -153,11 +157,22 @@ def record_payment(
                     iph.status,
                     iph.receiving_reference_no,
                     fc.contact_person,
-                    sp.business_name
+                    sp.business_name,
+                    COALESCE(iph.farm_profile_id, io.farm_profile_id) AS resolved_farm_profile_id,
+                    fp.farm_lot_name,
+                    CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name
                 FROM inbound_purchase_history iph
+                LEFT JOIN inbound_order io
+                    ON io.inbound_order_id = iph.order_id
+                   AND io.supplier_profile_id = iph.supplier_profile_id
                 LEFT JOIN farmer_contacts fc
                     ON fc.farmer_contact_id = iph.farmer_contact_id
                    AND fc.supplier_profile_id = iph.supplier_profile_id
+                   AND COALESCE(iph.farm_profile_id, io.farm_profile_id) IS NULL
+                LEFT JOIN farm_profile fp
+                    ON fp.farm_profile_id = COALESCE(iph.farm_profile_id, io.farm_profile_id)
+                LEFT JOIN users fu
+                    ON fu.user_id = fp.user_id
                 LEFT JOIN supplier_profiles sp
                     ON sp.supplier_profile_id = iph.supplier_profile_id
                 WHERE iph.receiving_id = %s
@@ -175,8 +190,17 @@ def record_payment(
 
             current_status = (row[1] or "").strip().lower()
             ref_no = row[2]
-            contact_person = row[3]
+            non_grainrise_contact = row[3]
             business_name = row[4]
+            resolved_farm_profile_id = row[5]
+            farm_lot_name = str(row[6] or "").strip()
+            resolved_farmer_name = str(row[7] or "").strip()
+
+            if resolved_farm_profile_id is not None:
+                contact_person = resolved_farmer_name or farm_lot_name
+                resolved_supplier_name = farm_lot_name or resolved_farmer_name or "Registered Farmer"
+            else:
+                contact_person = non_grainrise_contact
 
             if current_status == "paid":
                 raise AlreadyPaidError(
@@ -277,7 +301,17 @@ def record_payment(
         paid_by_employee_id,
     )
 
-    # 6. Retrieve full receipt details for modal and Procurement Payment History
+    # 6. Retrieve full receipt details for modal and Finance/Procurement Payment History
     receipt_detail = get_payment_history_detail(supplier_profile_id, receiving_id)
+    if receipt_detail and resolved_farm_profile_id is not None:
+        receipt_detail["supplier"] = resolved_supplier_name
+        receipt_detail["supplier_name"] = resolved_supplier_name
+        receipt_detail["farm_profile_id"] = resolved_farm_profile_id
+        receipt_detail["supplier_source"] = "grainrise_farmer"
+        if resolved_farmer_name:
+            receipt_detail["farmer_name"] = resolved_farmer_name
+    elif receipt_detail:
+        receipt_detail["farm_profile_id"] = None
+        receipt_detail["supplier_source"] = "non_grainrise_farmer"
     return receipt_detail
 

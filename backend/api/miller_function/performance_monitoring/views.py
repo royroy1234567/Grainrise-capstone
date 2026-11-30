@@ -31,12 +31,16 @@ def get_manager_performance_monitoring_view(request):
 
     branch_id = request.GET.get("branch_id")
     product_name = request.GET.get("product_name")
+    period = (request.GET.get("period") or "monthly").strip().lower()
+    if period not in {"weekly", "monthly", "quarterly", "yearly"}:
+        period = "monthly"
 
     try:
         data = get_manager_performance_data(
             miller_user_id=miller_user_id,
             branch_id=branch_id,
             product_name=product_name,
+            period=period,
         )
         return _add_no_cache_headers(
             JsonResponse(

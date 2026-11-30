@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCheck,
   ChevronDown,
   Loader2,
@@ -16,7 +17,13 @@ import {
   X,
 } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
+import {
+  ConversationSearchBar,
+  ConversationSearchEmptyState,
+  HighlightedMessageText,
+} from "../../../Components/Minor-Components/ConversationSearchBar";
 import ProfanityWarningModal from "../../../Components/Modals/ProfanityWarningModal";
+import { filterConversationMessages } from "../../../utils/chatMessageSearch";
 
 const API_BASE = (
   import.meta.env.VITE_API_BASE_URL ||
@@ -50,7 +57,11 @@ export default function MillerDriverMessages() {
   const [showAllBatches, setShowAllBatches] = useState(false);
 
   const [input, setInput] = useState("");
+  const [draftsByConvo, setDraftsByConvo] = useState({});
   const [search, setSearch] = useState("");
+  const [mobileView, setMobileView] = useState(paramRecipient ? "chat" : "list");
+  const [showMessageSearch, setShowMessageSearch] = useState(false);
+  const [messageSearchQuery, setMessageSearchQuery] = useState("");
   const [isLoadingConversations, setIsLoadingConversations] = useState(true);
   const [isLoadingThread, setIsLoadingThread] = useState(false);
   const [isSending, setIsSending] = useState(false);
@@ -210,8 +221,36 @@ export default function MillerDriverMessages() {
   }, [fetchThread]);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [threadMessages]);
+    if (!messageSearchQuery.trim()) {
+      scrollToBottom();
+    }
+  }, [threadMessages, messageSearchQuery]);
+
+  const displayedThreadMessages = useMemo(
+    () =>
+      filterConversationMessages(
+        threadMessages,
+        messageSearchQuery,
+        (m) => m.text || ""
+      ),
+    [threadMessages, messageSearchQuery]
+  );
+
+  const handleSelectConversation = (c) => {
+    const prevKey = selectedConversation
+      ? `${selectedConversation.recipient_type}_${selectedConversation.recipient_id}`
+      : "";
+    const nextKey = c ? `${c.recipient_type}_${c.recipient_id}` : "";
+    setMobileView("chat");
+    if (prevKey && prevKey === nextKey) return;
+    if (prevKey) {
+      setDraftsByConvo((prev) => ({ ...prev, [prevKey]: input }));
+    }
+    setInput(draftsByConvo[nextKey] || "");
+    setShowMessageSearch(false);
+    setMessageSearchQuery("");
+    setSelectedConversation(c);
+  };
 
   // Polling for incoming messages every 6 seconds
   useEffect(() => {
@@ -337,7 +376,11 @@ export default function MillerDriverMessages() {
 
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-3 min-h-[620px]">
         {/* ── Left: Contact List ────────────────────────────────────────── */}
-        <div className="border-r border-slate-200 flex flex-col bg-white">
+        <div
+          className={`${
+            mobileView === "chat" ? "hidden md:flex" : "flex"
+          } border-r border-slate-200 flex-col bg-white`}
+        >
           <div className="p-3 border-b border-slate-100 flex items-center justify-between gap-2">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={14} />
@@ -398,7 +441,7 @@ export default function MillerDriverMessages() {
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => setSelectedConversation(c)}
+                    onClick={() => handleSelectConversation(c)}
                     className={`w-full text-left px-3.5 py-3 flex items-start gap-3 transition cursor-pointer ${
                       isActive ? "bg-emerald-50/80 border-l-4 border-l-[#0B5D1E]" : "hover:bg-slate-50"
                     }`}
@@ -453,7 +496,11 @@ export default function MillerDriverMessages() {
         </div>
 
         {/* ── Right: Chat Pane ──────────────────────────────────────────── */}
-        <div className="md:col-span-2 flex flex-col bg-slate-50/40">
+        <div
+          className={`${
+            mobileView === "chat" ? "flex" : "hidden md:flex"
+          } md:col-span-2 flex-col bg-slate-50/40`}
+        >
           {!selectedConversation ? (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-2">
               <Store size={36} className="text-gray-300 mx-auto" />
@@ -465,8 +512,17 @@ export default function MillerDriverMessages() {
           ) : (
             <>
               {/* Chat Header */}
-              <div className="px-5 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shadow-2xs">
-                <div className="flex items-center gap-3 min-w-0">
+              <div className="px-4 sm:px-5 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shadow-2xs">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setMobileView("list")}
+                    aria-label="Back to conversations"
+                    className="inline-flex md:hidden items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft size={15} />
+                    <span>Back</span>
+                  </button>
                   <div className="w-10 h-10 rounded-full bg-emerald-100 text-[#0B5D1E] flex items-center justify-center font-bold text-sm shrink-0 border border-emerald-200">
                     {selectedConversation.recipient_type === "Warehouse" ? (
                       <Warehouse size={18} />
@@ -565,17 +621,51 @@ export default function MillerDriverMessages() {
                   </div>
                 </div>
 
-                {hasActiveAssignment && (
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={handleOpenLiveTracking}
-                    className="shrink-0 rounded-lg bg-[#0B5D1E] hover:bg-emerald-800 text-white text-xs font-bold px-3.5 py-1.5 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    onClick={() => {
+                      setShowMessageSearch((prev) => {
+                        if (prev) setMessageSearchQuery("");
+                        return !prev;
+                      });
+                    }}
+                    title="Search in conversation"
+                    aria-label="Search in conversation"
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      showMessageSearch
+                        ? "border-[#0B5D1E] bg-emerald-50 text-[#0B5D1E]"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
                   >
-                    <Navigation size={13} />
-                    Live Tracking
+                    <Search size={13} />
+                    <span className="hidden sm:inline">Search</span>
                   </button>
-                )}
+                  {hasActiveAssignment && (
+                    <button
+                      type="button"
+                      onClick={handleOpenLiveTracking}
+                      className="shrink-0 rounded-lg bg-[#0B5D1E] hover:bg-emerald-800 text-white text-xs font-bold px-3.5 py-1.5 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Navigation size={13} />
+                      <span className="hidden sm:inline">Live Tracking</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {showMessageSearch && (
+                <ConversationSearchBar
+                  query={messageSearchQuery}
+                  onChange={setMessageSearchQuery}
+                  onClear={() => {
+                    setMessageSearchQuery("");
+                    setShowMessageSearch(false);
+                  }}
+                  matchCount={displayedThreadMessages.length}
+                  totalCount={threadMessages.length}
+                />
+              )}
 
               {/* Inactive Assignment Notice Banner */}
               {!hasActiveAssignment && (
@@ -604,8 +694,13 @@ export default function MillerDriverMessages() {
                       </p>
                     )}
                   </div>
+                ) : displayedThreadMessages.length === 0 && messageSearchQuery.trim() ? (
+                  <ConversationSearchEmptyState
+                    query={messageSearchQuery}
+                    onClear={() => setMessageSearchQuery("")}
+                  />
                 ) : (
-                  threadMessages.map((msg) => {
+                  displayedThreadMessages.map((msg) => {
                     const isMe = msg.sender === "me";
                     return (
                       <div key={msg.id} className={`flex flex-col ${isMe ? "items-end" : "items-start"}`}>
@@ -616,7 +711,14 @@ export default function MillerDriverMessages() {
                               : "bg-white border border-slate-200 text-gray-800 rounded-bl-xs shadow-2xs"
                           }`}
                         >
-                          {msg.text}
+                          {messageSearchQuery.trim() ? (
+                            <HighlightedMessageText
+                              text={msg.text}
+                              query={messageSearchQuery}
+                            />
+                          ) : (
+                            msg.text
+                          )}
                         </div>
                         <span className="text-[10px] text-gray-400 mt-1 px-1 flex items-center gap-1">
                           {msg.time}

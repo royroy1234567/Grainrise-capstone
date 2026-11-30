@@ -1,10 +1,18 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { Search, Plus, Building2, X, CheckCircle2, MapPin, Mail, ChevronDown, AlertCircle } from "lucide-react";
+import { Search, Plus, Building2, X, CheckCircle2, MapPin, Mail, ChevronDown, AlertCircle, Pencil, FileText } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
 import useApi from "../../../Components/hooks/useApi";
 import usePhilippineAddress from "../../../Components/hooks/usePhilippineAddress";
+import { runPhilippineAddressPrefill } from "../../../utils/parsePhilippineAddress";
+import {
+  extractPhPhone10Digits,
+  sanitizePhPhoneInput,
+  sanitizePhPhonePaste,
+  validatePhPhone10Digits,
+  formatPhPhonePayload,
+} from "../../../utils/philippinePhone";
 
 export const MOCK_BRANCHES = [
   { id: "branch-a", name: "North Region Warehouse", address: "123 Agri Valley Road, Tarlac City, Tarlac 2300", email: "north.wh@grainrise.com", phone: "09123456789", status: "ACTIVE" },
@@ -39,14 +47,17 @@ export default function BranchManagement() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("Status");
   const [showModal, setShowModal] = useState(false);
-  const [successToast, setSuccessToast] = useState(false);
+  const [editingBranch, setEditingBranch] = useState(null);
+  const [pendingPrefill, setPendingPrefill] = useState(null);
+  const [successToast, setSuccessToast] = useState("");
 
-  // Form State for Register Modal
+  // Form State for Register / Edit Modal
   const [form, setForm] = useState(INITIAL_FORM);
   const [businessDocumentFile, setBusinessDocumentFile] = useState(null);
   const [mayorsPermitFile, setMayorsPermitFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const fetchBranches = useCallback(async () => {
     try {
@@ -79,6 +90,8 @@ export default function BranchManagement() {
             official_email: item.official_email,
             phone: item.official_contact_number || "",
             official_contact_number: item.official_contact_number,
+            business_document: item.business_document || null,
+            mayors_permit: item.mayors_permit || null,
             employees: item.employee_count ?? 0,
             employee_count: item.employee_count ?? 0,
             status: "ACTIVE",
@@ -119,41 +132,179 @@ export default function BranchManagement() {
     });
   }, [branches, search, statusFilter]);
 
+  useEffect(() => {
+    if (!showModal || !pendingPrefill) return;
+    runPhilippineAddressPrefill({
+      pendingPrefill,
+      address,
+      setPendingPrefill,
+    });
+  }, [
+    showModal,
+    pendingPrefill,
+    address.province,
+    address.municipality,
+    address.barangay,
+    address.provinceOptions,
+    address.municipalityOptions,
+    address.barangayOptions,
+    address.loading.provinces,
+    address.loading.municipalities,
+    address.loading.barangays,
+    address.postalCode,
+  ]);
+
   const handleOpenModal = () => {
+    setEditingBranch(null);
+    setPendingPrefill(null);
     setForm(INITIAL_FORM);
     setBusinessDocumentFile(null);
     setMayorsPermitFile(null);
     setFormError("");
+    setFieldErrors({});
     address.resetAddress();
+    setShowModal(true);
+  };
+
+  const handleOpenEditModal = (branch) => {
+    setEditingBranch(branch);
+    setForm({
+      business_name: branch.business_name || "",
+      organization_name: branch.organization_name || "",
+      street_address: branch.street_address || "",
+      official_email: branch.official_email || "",
+      official_contact_number: extractPhPhone10Digits(branch.official_contact_number || ""),
+    });
+    setBusinessDocumentFile(null);
+    setMayorsPermitFile(null);
+    setFormError("");
+    setFieldErrors({});
+    address.resetAddress();
+    if (!address.provinceOptions?.length) {
+      address.reloadProvinces?.();
+    }
+    if (branch.province || branch.municipality || branch.barangay || branch.postal_code) {
+      setPendingPrefill({
+        province: branch.province || "",
+        municipality: branch.municipality || "",
+        barangay: branch.barangay || "",
+        postalCode: branch.postal_code || "",
+        street: branch.street_address || "",
+        matchedProvince: Boolean(branch.province),
+        rawAddress: "",
+      });
+    } else {
+      setPendingPrefill(null);
+    }
     setShowModal(true);
   };
 
   const handleCloseModal = () => {
     if (submitting) return;
     setShowModal(false);
+    setEditingBranch(null);
+    setPendingPrefill(null);
     setFormError("");
+    setFieldErrors({});
   };
 
   const handleRegister = async (e) => {
     e.preventDefault();
     setFormError("");
 
+    const errors = {};
     if (!form.business_name.trim()) {
-      setFormError("Business/Branch Name is required.");
-      return;
+      errors.business_name = "Business / Branch Name is required.";
     }
     if (!form.official_email.trim()) {
-      setFormError("Official Email is required.");
+      errors.official_email = "Official Email is required.";
+    } else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.official_email.trim())) {
+      errors.official_email = "Enter a valid official email address.";
+    }
+    const phoneErr = validatePhPhone10Digits(form.official_contact_number);
+    if (phoneErr) {
+      errors.official_contact_number = phoneErr;
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      setFormError(Object.values(errors)[0]);
       return;
     }
-    if (!form.official_contact_number.trim()) {
-      setFormError("Official Contact Number is required.");
-      return;
-    }
+    setFieldErrors({});
 
     try {
       setSubmitting(true);
       const formData = new FormData();
+
+      if (editingBranch) {
+        let changedCount = 0;
+        const appendIfChanged = (key, nextVal, prevVal) => {
+          const n = String(nextVal ?? "").trim();
+          const p = String(prevVal ?? "").trim();
+          if (n !== p) {
+            formData.append(key, n);
+            changedCount += 1;
+          }
+        };
+
+        appendIfChanged("business_name", form.business_name, editingBranch.business_name);
+        appendIfChanged("organization_name", form.organization_name, editingBranch.organization_name);
+        appendIfChanged("province", address.province, editingBranch.province);
+        appendIfChanged("municipality", address.municipality, editingBranch.municipality);
+        appendIfChanged("barangay", address.barangay, editingBranch.barangay);
+        appendIfChanged("postal_code", address.postalCode, editingBranch.postal_code);
+        appendIfChanged("street_address", form.street_address, editingBranch.street_address);
+        appendIfChanged("official_email", form.official_email, editingBranch.official_email);
+
+        const prevDigits = extractPhPhone10Digits(editingBranch.official_contact_number || "");
+        if (form.official_contact_number !== prevDigits) {
+          formData.append(
+            "official_contact_number",
+            formatPhPhonePayload(form.official_contact_number)
+          );
+          changedCount += 1;
+        }
+        if (businessDocumentFile) {
+          formData.append("business_document", businessDocumentFile);
+          changedCount += 1;
+        }
+        if (mayorsPermitFile) {
+          formData.append("mayors_permit", mayorsPermitFile);
+          changedCount += 1;
+        }
+
+        if (changedCount === 0) {
+          setShowModal(false);
+          setEditingBranch(null);
+          setSuccessToast("No changes were made.");
+          setTimeout(() => setSuccessToast(""), 2500);
+          return;
+        }
+
+        const res = await request(`/miller/branches/${editingBranch.id}/`, {
+          method: "PUT",
+          body: formData,
+        });
+
+        if (res?.ok === false || res?.success === false) {
+          setFormError(res?.error || res?.message || "Failed to update branch.");
+          return;
+        }
+
+        setShowModal(false);
+        setEditingBranch(null);
+        setPendingPrefill(null);
+        setForm(INITIAL_FORM);
+        setBusinessDocumentFile(null);
+        setMayorsPermitFile(null);
+        address.resetAddress();
+        await fetchBranches();
+        setSuccessToast("Branch details updated successfully!");
+        setTimeout(() => setSuccessToast(""), 3000);
+        return;
+      }
+
       formData.append("business_name", form.business_name.trim());
       if (form.organization_name.trim()) {
         formData.append("organization_name", form.organization_name.trim());
@@ -174,7 +325,10 @@ export default function BranchManagement() {
         formData.append("street_address", form.street_address.trim());
       }
       formData.append("official_email", form.official_email.trim());
-      formData.append("official_contact_number", form.official_contact_number.trim());
+      formData.append(
+        "official_contact_number",
+        formatPhPhonePayload(form.official_contact_number)
+      );
 
       if (businessDocumentFile) {
         formData.append("business_document", businessDocumentFile);
@@ -204,11 +358,11 @@ export default function BranchManagement() {
       await fetchBranches();
 
       // Show existing success notification pattern
-      setSuccessToast(true);
-      setTimeout(() => setSuccessToast(false), 3000);
+      setSuccessToast("New branch successfully registered!");
+      setTimeout(() => setSuccessToast(""), 3000);
     } catch (err) {
-      console.error("Error registering miller branch:", err);
-      setFormError(err.message || "Failed to register new branch.");
+      console.error("Error saving miller branch:", err);
+      setFormError(err.message || "Failed to save branch.");
     } finally {
       setSubmitting(false);
     }
@@ -282,7 +436,7 @@ export default function BranchManagement() {
       {/* ── Toast Alert ────────────────────────────────────────────────────── */}
       {successToast && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-center gap-2 animate-in fade-in duration-200">
-          <CheckCircle2 size={16} /> New branch successfully registered!
+          <CheckCircle2 size={16} /> {successToast}
         </div>
       )}
 
@@ -334,14 +488,24 @@ export default function BranchManagement() {
                 </div>
               </div>
 
-              {/* View Details Button */}
-              <button
-                type="button"
-                onClick={() => navigate(`/miller-manager/branches/${branch.id}/employees`)}
-                className="w-full py-2 border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold rounded-lg transition-colors cursor-pointer text-center"
-              >
-                View Details
-              </button>
+              {/* Action Buttons */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenEditModal(branch)}
+                  className="inline-flex items-center justify-center gap-1 px-3 py-2 border border-gray-200 text-gray-700 hover:bg-gray-50 text-xs font-semibold rounded-lg transition-colors cursor-pointer shrink-0"
+                  title="Edit branch details"
+                >
+                  <Pencil size={13} /> Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/miller-manager/branches/${branch.id}/employees`)}
+                  className="flex-1 py-2 border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold rounded-lg transition-colors cursor-pointer text-center"
+                >
+                  View Details
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -359,8 +523,14 @@ export default function BranchManagement() {
                     <Building2 size={18} />
                   </div>
                   <div>
-                    <h3 className="font-bold text-gray-900 text-base leading-tight">Register New Branch</h3>
-                    <p className="text-xs text-gray-500">Add a new milling branch facility</p>
+                    <h3 className="font-bold text-gray-900 text-base leading-tight">
+                      {editingBranch ? "Edit Branch" : "Register New Branch"}
+                    </h3>
+                    <p className="text-xs text-gray-500">
+                      {editingBranch
+                        ? "Update branch contact, location, or supporting documents"
+                        : "Add a new milling branch facility"}
+                    </p>
                   </div>
                 </div>
                 <button
@@ -374,7 +544,7 @@ export default function BranchManagement() {
               </div>
 
               {/* Modal Body & Form */}
-              <form onSubmit={handleRegister} className="flex flex-col flex-1 overflow-hidden">
+              <form onSubmit={handleRegister} noValidate className="flex flex-col flex-1 overflow-hidden">
                 <div className="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
                   {formError && (
                     <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl flex items-center gap-2 text-xs font-semibold">
@@ -394,9 +564,23 @@ export default function BranchManagement() {
                         required
                         placeholder="e.g. North Region Mill"
                         value={form.business_name}
-                        onChange={(e) => setForm({ ...form, business_name: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:ring-1 focus:ring-emerald-600 outline-none"
+                        onChange={(e) => {
+                          setForm({ ...form, business_name: e.target.value });
+                          if (fieldErrors.business_name) {
+                            setFieldErrors((p) => ({ ...p, business_name: "" }));
+                          }
+                        }}
+                        className={`w-full px-3 py-2 border rounded-xl text-sm focus:ring-1 outline-none ${
+                          fieldErrors.business_name
+                            ? "border-rose-400 focus:ring-rose-500 bg-rose-50/20"
+                            : "border-gray-200 focus:ring-emerald-600"
+                        }`}
                       />
+                      {fieldErrors.business_name && (
+                        <p className="mt-1 text-[11px] font-medium text-rose-600">
+                          {fieldErrors.business_name}
+                        </p>
+                      )}
                     </div>
 
                     <div>
@@ -525,7 +709,7 @@ export default function BranchManagement() {
                     />
                   </div>
 
-                  {/* Official Email & Official Contact Number */}
+                  {/* Official Email & Official Contact Number (+63 Partner With Us format) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="font-semibold text-gray-700 block mb-1">
@@ -536,23 +720,75 @@ export default function BranchManagement() {
                         required
                         placeholder="e.g. north.mill@grainrise.com"
                         value={form.official_email}
-                        onChange={(e) => setForm({ ...form, official_email: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:ring-1 focus:ring-emerald-600 outline-none"
+                        onChange={(e) => {
+                          setForm({ ...form, official_email: e.target.value });
+                          if (fieldErrors.official_email) {
+                            setFieldErrors((p) => ({ ...p, official_email: "" }));
+                          }
+                        }}
+                        className={`w-full px-3 py-2 border rounded-xl text-sm focus:ring-1 outline-none ${
+                          fieldErrors.official_email
+                            ? "border-rose-400 focus:ring-rose-500 bg-rose-50/20"
+                            : "border-gray-200 focus:ring-emerald-600"
+                        }`}
                       />
+                      {fieldErrors.official_email && (
+                        <p className="mt-1 text-[11px] font-medium text-rose-600">
+                          {fieldErrors.official_email}
+                        </p>
+                      )}
                     </div>
 
                     <div>
                       <label className="font-semibold text-gray-700 block mb-1">
                         Official Contact Number <span className="text-red-500">*</span>
                       </label>
-                      <input
-                        type="tel"
-                        required
-                        placeholder="e.g. 09123456789"
-                        value={form.official_contact_number}
-                        onChange={(e) => setForm({ ...form, official_contact_number: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:ring-1 focus:ring-emerald-600 outline-none"
-                      />
+                      <div
+                        className={`flex items-center border rounded-xl overflow-hidden bg-white focus-within:ring-1 ${
+                          fieldErrors.official_contact_number
+                            ? "border-rose-400 focus-within:ring-rose-500 bg-rose-50/20"
+                            : "border-gray-200 focus-within:ring-emerald-600"
+                        }`}
+                      >
+                        <span className="px-2.5 py-2 text-xs font-semibold text-gray-600 bg-gray-50 border-r border-gray-200 select-none shrink-0">
+                          +63
+                        </span>
+                        <input
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          required
+                          placeholder="9171234567"
+                          value={form.official_contact_number}
+                          onChange={(e) => {
+                            const nextVal = sanitizePhPhoneInput(e.target.value);
+                            setForm({ ...form, official_contact_number: nextVal });
+                            setFieldErrors((p) => ({
+                              ...p,
+                              official_contact_number: validatePhPhone10Digits(nextVal),
+                            }));
+                          }}
+                          onPaste={(e) => {
+                            e.preventDefault();
+                            const pasted = sanitizePhPhonePaste(
+                              e.clipboardData.getData("text/plain")
+                            );
+                            if (pasted !== null) {
+                              setForm({ ...form, official_contact_number: pasted });
+                              setFieldErrors((p) => ({
+                                ...p,
+                                official_contact_number: validatePhPhone10Digits(pasted),
+                              }));
+                            }
+                          }}
+                          className="w-full px-2.5 py-2 text-sm outline-none bg-transparent"
+                        />
+                      </div>
+                      {fieldErrors.official_contact_number && (
+                        <p className="mt-1 text-[11px] font-medium text-rose-600">
+                          {fieldErrors.official_contact_number}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -562,9 +798,17 @@ export default function BranchManagement() {
                       <label className="font-semibold text-gray-700 block mb-1">
                         Business Document
                       </label>
+                      {editingBranch?.business_document && !businessDocumentFile && (
+                        <p className="mb-1 text-[11px] text-slate-600 flex items-center gap-1 truncate">
+                          <FileText size={12} className="text-emerald-600 shrink-0" />
+                          <span className="truncate">
+                            Current: {String(editingBranch.business_document).split("/").pop()}
+                          </span>
+                        </p>
+                      )}
                       <input
                         type="file"
-                        accept=".pdf,.png,.jpg,.jpeg"
+                        accept=".pdf,.png,.jpg,.jpeg,.webp"
                         onChange={(e) => setBusinessDocumentFile(e.target.files?.[0] || null)}
                         className="w-full text-xs text-gray-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 border border-gray-200 rounded-xl p-1 cursor-pointer bg-white"
                       />
@@ -579,9 +823,17 @@ export default function BranchManagement() {
                       <label className="font-semibold text-gray-700 block mb-1">
                         Mayor’s Permit
                       </label>
+                      {editingBranch?.mayors_permit && !mayorsPermitFile && (
+                        <p className="mb-1 text-[11px] text-slate-600 flex items-center gap-1 truncate">
+                          <FileText size={12} className="text-emerald-600 shrink-0" />
+                          <span className="truncate">
+                            Current: {String(editingBranch.mayors_permit).split("/").pop()}
+                          </span>
+                        </p>
+                      )}
                       <input
                         type="file"
-                        accept=".pdf,.png,.jpg,.jpeg"
+                        accept=".pdf,.png,.jpg,.jpeg,.webp"
                         onChange={(e) => setMayorsPermitFile(e.target.files?.[0] || null)}
                         className="w-full text-xs text-gray-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 border border-gray-200 rounded-xl p-1 cursor-pointer bg-white"
                       />
@@ -609,7 +861,13 @@ export default function BranchManagement() {
                     disabled={submitting}
                     className="flex-1 py-2.5 bg-[#0B5D1E] hover:bg-[#094d19] text-white rounded-xl text-xs font-semibold transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
                   >
-                    {submitting ? "Registering..." : "Save & Register"}
+                    {submitting
+                      ? editingBranch
+                        ? "Saving..."
+                        : "Registering..."
+                      : editingBranch
+                        ? "Save Changes"
+                        : "Save & Register"}
                   </button>
                 </div>
               </form>

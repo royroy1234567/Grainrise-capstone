@@ -138,7 +138,9 @@ def list_farmer_miller_orders(
 
     scope_clean = str(scope or "active").strip().lower()
     if scope_clean == "history":
-        where_clauses.append("LOWER(TRIM(io.status)) IN ('farmer_confirmed', 'farmer_declined')")
+        where_clauses.append(
+            "LOWER(TRIM(io.status)) IN ('farmer_confirmed', 'farmer_declined', 'partially_received', 'partially received', 'received')"
+        )
     elif scope_clean in ("farmer_confirmed", "farmer_declined", "ordered"):
         where_clauses.append("LOWER(TRIM(io.status)) = %s")
         params.append(scope_clean)
@@ -248,7 +250,14 @@ def list_farmer_miller_orders(
             dr.required_by_date,
             fp.product_image AS farm_product_image,
             fp.stock_quantity_kg AS inventory_stock_quantity_kg,
-            fp.product_status AS inventory_product_status
+            fp.product_status AS inventory_product_status,
+            COALESCE(pay_agg.total_receiving_count, 0) AS total_receiving_count,
+            COALESCE(pay_agg.paid_count, 0) AS paid_count,
+            COALESCE(pay_agg.requested_count, 0) AS requested_count,
+            COALESCE(pay_agg.pending_count, 0) AS pending_count,
+            COALESCE(pay_agg.total_paid_amount, 0) AS total_paid_amount,
+            COALESCE(pay_agg.total_received_good_kg, 0) AS total_received_good_kg,
+            pay_agg.latest_paid_at
         FROM inbound_order io
         JOIN farm_profile fprof ON fprof.farm_profile_id = io.farm_profile_id
         LEFT JOIN supplier_profiles sp ON sp.supplier_profile_id = io.supplier_profile_id
@@ -262,6 +271,24 @@ def list_farmer_miller_orders(
             GROUP BY inbound_order_id
         ) dr ON dr.inbound_order_id = io.inbound_order_id
         LEFT JOIN existing_grainrise_farmer_products fp ON fp.farm_product_id = io.farm_product_id
+        LEFT JOIN (
+            SELECT
+                iph.order_id,
+                iph.supplier_profile_id,
+                COUNT(*) AS total_receiving_count,
+                SUM(CASE WHEN LOWER(TRIM(iph.status)) = 'paid' THEN 1 ELSE 0 END) AS paid_count,
+                SUM(CASE WHEN LOWER(TRIM(iph.status)) = 'request_to_pay' THEN 1 ELSE 0 END) AS requested_count,
+                SUM(CASE WHEN LOWER(TRIM(iph.status)) = 'pending' THEN 1 ELSE 0 END) AS pending_count,
+                COALESCE(SUM(CASE WHEN LOWER(TRIM(iph.status)) = 'paid' THEN iph.total_price ELSE 0 END), 0) AS total_paid_amount,
+                COALESCE(SUM(iph.received_good), 0) AS total_received_good_kg,
+                MAX(CASE WHEN LOWER(TRIM(iph.status)) = 'paid' THEN mfpr.paid_at ELSE NULL END) AS latest_paid_at
+            FROM inbound_purchase_history iph
+            LEFT JOIN miller_finance_payables_payment_references mfpr
+                ON mfpr.receiving_id = iph.receiving_id
+            GROUP BY iph.order_id, iph.supplier_profile_id
+        ) pay_agg
+            ON pay_agg.order_id = io.inbound_order_id
+           AND pay_agg.supplier_profile_id = io.supplier_profile_id
         WHERE {where_sql}
         ORDER BY {order_by_sql}
         LIMIT %s OFFSET %s
@@ -295,6 +322,31 @@ def list_farmer_miller_orders(
         selling_price = r.get("farmer_selling_price_per_kg")
         terms = r.get("farmer_terms")
 
+        order_status_val = str(r.get("status") or "ordered").strip().lower()
+        paid_cnt = int(r.get("paid_count") or 0)
+        requested_cnt = int(r.get("requested_count") or 0)
+        pending_cnt = int(r.get("pending_count") or 0)
+        total_rec_cnt = int(r.get("total_receiving_count") or 0)
+        total_paid_amt = float(r.get("total_paid_amount") or 0.0)
+        latest_paid_dt = r.get("latest_paid_at")
+
+        if order_status_val == "farmer_declined":
+            payment_status_label = "N/A"
+        elif paid_cnt > 0 and (
+            pending_cnt > 0
+            or requested_cnt > 0
+            or order_status_val in ("partially_received", "partially received")
+        ):
+            payment_status_label = "Partially Paid"
+        elif paid_cnt > 0:
+            payment_status_label = "Paid"
+        elif requested_cnt > 0:
+            payment_status_label = "Payment Requested"
+        elif pending_cnt > 0:
+            payment_status_label = "Pending"
+        else:
+            payment_status_label = "Unpaid"
+
         orders.append({
             "inbound_order_id": r["inbound_order_id"],
             "batch_no": r.get("batch_no") or "—",
@@ -309,7 +361,13 @@ def list_farmer_miller_orders(
             "farmer_terms": terms if terms else None,
             "target_arrival_date": format_readable_date(r.get("target_arrival_date") or r.get("expected_arrival_date")),
             "required_by_date": format_readable_date(r.get("required_by_date")),
-            "status": str(r.get("status") or "ordered").lower(),
+            "status": order_status_val,
+            "payment_status": payment_status_label,
+            "paid_count": paid_cnt,
+            "total_receiving_count": total_rec_cnt,
+            "total_paid_amount": total_paid_amt,
+            "latest_paid_at": latest_paid_dt.isoformat() if latest_paid_dt else None,
+            "latest_paid_at_formatted": format_readable_date(latest_paid_dt) if latest_paid_dt else "N/A",
             "created_at": created_dt.isoformat() if created_dt else None,
             "created_at_formatted": format_readable_date(created_dt),
         })
@@ -457,6 +515,115 @@ def get_farmer_miller_order_detail(farmer_user_id, inbound_order_id, farm_profil
         except Exception:
             rejection_reason = None
 
+    # Receiving & Payment records scoped strictly to this order & farm_profile_id
+    payment_records = []
+    paid_count = 0
+    requested_count = 0
+    pending_count = 0
+    total_paid_amount = 0.0
+    total_received_good_kg = 0.0
+
+    with connection.cursor() as pay_cursor:
+        pay_cursor.execute(
+            """
+            SELECT
+                iph.receiving_id,
+                iph.receiving_reference_no,
+                iph.total_received,
+                iph.received_good,
+                iph.received_bad,
+                iph.price_per_kg,
+                iph.total_price,
+                iph.status AS receiving_status,
+                iph.received_at,
+                mfpr.payment_method,
+                mfpr.payment_reference_id,
+                mfpr.requested_at,
+                mfpr.paid_at
+            FROM inbound_purchase_history iph
+            LEFT JOIN miller_finance_payables_payment_references mfpr
+                ON mfpr.payable_reference_id = (
+                    SELECT MAX(m2.payable_reference_id)
+                    FROM miller_finance_payables_payment_references m2
+                    WHERE m2.receiving_id = iph.receiving_id
+                )
+            WHERE iph.order_id = %s
+              AND iph.supplier_profile_id = %s
+              AND (iph.farm_profile_id = %s OR iph.farm_profile_id IS NULL)
+            ORDER BY iph.received_at DESC, iph.receiving_id DESC
+            """,
+            [
+                r["inbound_order_id"],
+                r.get("supplier_profile_id"),
+                r.get("farm_profile_id"),
+            ],
+        )
+        pay_rows = _rows_to_dicts(pay_cursor)
+
+    for pr in pay_rows:
+        rec_status = str(pr.get("receiving_status") or "pending").strip().lower()
+        is_paid = rec_status == "paid"
+        if is_paid:
+            paid_count += 1
+            pay_label = "Paid"
+        elif rec_status == "request_to_pay":
+            requested_count += 1
+            pay_label = "Payment Requested"
+        else:
+            pending_count += 1
+            pay_label = "Pending"
+
+        good_kg = float(pr.get("received_good") or 0.0)
+        bad_kg = float(pr.get("received_bad") or 0.0)
+        tot_rec_kg = float(pr.get("total_received") or 0.0)
+        unit_price = float(pr.get("price_per_kg") or 0.0)
+        line_amount = float(pr.get("total_price") or 0.0)
+
+        total_received_good_kg += good_kg
+        if is_paid:
+            total_paid_amount += line_amount
+
+        rec_dt = pr.get("received_at")
+        paid_dt = pr.get("paid_at") if is_paid else None
+        payment_records.append({
+            "receiving_id": pr["receiving_id"],
+            "receiving_reference_no": pr.get("receiving_reference_no") or "N/A",
+            "total_received": tot_rec_kg,
+            "total_received_formatted": format_readable_qty(tot_rec_kg),
+            "received_good": good_kg,
+            "received_good_formatted": format_readable_qty(good_kg),
+            "received_bad": bad_kg,
+            "received_bad_formatted": format_readable_qty(bad_kg),
+            "price_per_kg": unit_price,
+            "amount": line_amount,
+            "status_raw": rec_status,
+            "payment_status": pay_label,
+            "is_paid": is_paid,
+            "received_at": rec_dt.isoformat() if rec_dt else None,
+            "received_at_formatted": format_readable_date(rec_dt),
+            "payment_method": (pr.get("payment_method") or "N/A") if is_paid else "N/A",
+            "payment_reference_id": (pr.get("payment_reference_id") or "N/A") if is_paid else "N/A",
+            "paid_at": paid_dt.isoformat() if paid_dt else None,
+            "paid_at_formatted": format_readable_date(paid_dt) if is_paid and paid_dt else "N/A",
+        })
+
+    if current_status == "farmer_declined":
+        overall_payment_status = "N/A"
+    elif paid_count > 0 and (
+        pending_count > 0
+        or requested_count > 0
+        or current_status in ("partially_received", "partially received")
+    ):
+        overall_payment_status = "Partially Paid"
+    elif paid_count > 0:
+        overall_payment_status = "Paid"
+    elif requested_count > 0:
+        overall_payment_status = "Payment Requested"
+    elif pending_count > 0:
+        overall_payment_status = "Pending"
+    else:
+        overall_payment_status = "Unpaid"
+
     return {
         "inbound_order_id": r["inbound_order_id"],
         "batch_no": r.get("batch_no") or "—",
@@ -482,6 +649,17 @@ def get_farmer_miller_order_detail(farmer_user_id, inbound_order_id, farm_profil
         "miller_contact_number": r.get("miller_contact_number") or "",
         "status": current_status,
         "rejection_reason": rejection_reason,
+        "payment_status": overall_payment_status,
+        "payment_summary": {
+            "payment_status": overall_payment_status,
+            "paid_count": paid_count,
+            "requested_count": requested_count,
+            "pending_count": pending_count,
+            "total_receiving_count": len(payment_records),
+            "total_paid_amount": round(total_paid_amount, 2),
+            "total_received_good_kg": round(total_received_good_kg, 2),
+        },
+        "payment_records": payment_records,
         "created_at": created_dt.isoformat() if created_dt else None,
         "created_at_formatted": format_readable_date(created_dt),
     }

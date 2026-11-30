@@ -9,6 +9,14 @@ import {
 } from "lucide-react";
 
 
+const toFiniteNumberOrNull = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
 const ClimateForecastSummary = ({
   location = "Bulacan",
   months = [],
@@ -30,30 +38,27 @@ const ClimateForecastSummary = ({
             `Month ${index + 1}`,
 
           averageTemperature:
-            Number(
+            toFiniteNumberOrNull(
               item?.average_temperature_c ??
               item?.average_temperature ??
               item?.temperature_c ??
-              item?.temperature ??
-              0
+              item?.temperature
             ),
 
           totalRainfall:
-            Number(
+            toFiniteNumberOrNull(
               item?.total_precipitation_mm ??
               item?.total_rainfall_mm ??
               item?.rainfall_mm ??
-              item?.rainfall ??
-              0
+              item?.rainfall
             ),
 
           averageWindSpeed:
-            Number(
+            toFiniteNumberOrNull(
               item?.average_wind_speed_kmh ??
               item?.average_wind_speed ??
               item?.wind_speed_kmh ??
-              item?.wind_speed ??
-              0
+              item?.wind_speed
             ),
         })
       );
@@ -66,47 +71,41 @@ const ClimateForecastSummary = ({
 
       if (!normalizedMonths.length) {
         return {
-          temperature: 0,
-          rainfall: 0,
-          wind: 0,
+          temperature: null,
+          rainfall: null,
+          wind: null,
         };
       }
 
-      const totalTemperature =
-        normalizedMonths.reduce(
-          (sum, item) =>
-            sum +
-            item.averageTemperature,
-          0
-        );
+      const validTemperatures = normalizedMonths
+        .map((item) => item.averageTemperature)
+        .filter((v) => v !== null);
 
-      const totalRainfall =
-        normalizedMonths.reduce(
-          (sum, item) =>
-            sum +
-            item.totalRainfall,
-          0
-        );
+      const validRainfalls = normalizedMonths
+        .map((item) => item.totalRainfall)
+        .filter((v) => v !== null);
 
-      const totalWind =
-        normalizedMonths.reduce(
-          (sum, item) =>
-            sum +
-            item.averageWindSpeed,
-          0
-        );
+      const validWinds = normalizedMonths
+        .map((item) => item.averageWindSpeed)
+        .filter((v) => v !== null);
 
       return {
         temperature:
-          totalTemperature /
-          normalizedMonths.length,
+          validTemperatures.length
+            ? validTemperatures.reduce((sum, v) => sum + v, 0) /
+              validTemperatures.length
+            : null,
 
         rainfall:
-          totalRainfall,
+          validRainfalls.length
+            ? validRainfalls.reduce((sum, v) => sum + v, 0)
+            : null,
 
         wind:
-          totalWind /
-          normalizedMonths.length,
+          validWinds.length
+            ? validWinds.reduce((sum, v) => sum + v, 0) /
+              validWinds.length
+            : null,
       };
 
     }, [normalizedMonths]);
@@ -114,19 +113,17 @@ const ClimateForecastSummary = ({
 
   const maxRainfall =
     Math.max(
-      ...normalizedMonths.map(
-        (item) =>
-          item.totalRainfall
-      ),
+      ...normalizedMonths
+        .map((item) => item.totalRainfall)
+        .filter((v) => v !== null),
       1
     );
 
 
   const temperatureValues =
-    normalizedMonths.map(
-      (item) =>
-        item.averageTemperature
-    );
+    normalizedMonths
+      .map((item) => item.averageTemperature)
+      .filter((v) => v !== null);
 
 
   const minTemperature =
@@ -299,12 +296,9 @@ const ClimateForecastSummary = ({
                   text-gray-900
                 "
               >
-                {
-                  averages.temperature.toFixed(
-                    1
-                  )
-                }
-                °C
+                {averages.temperature !== null
+                  ? `${averages.temperature.toFixed(1)}°C`
+                  : "Unavailable"}
               </p>
             </div>
           </div>
@@ -365,12 +359,9 @@ const ClimateForecastSummary = ({
                   text-gray-900
                 "
               >
-                {
-                  averages.rainfall.toFixed(
-                    1
-                  )
-                }
-                {" "}mm
+                {averages.rainfall !== null
+                  ? `${averages.rainfall.toFixed(1)} mm`
+                  : "Unavailable"}
               </p>
             </div>
           </div>
@@ -431,12 +422,9 @@ const ClimateForecastSummary = ({
                   text-gray-900
                 "
               >
-                {
-                  averages.wind.toFixed(
-                    1
-                  )
-                }
-                {" "}km/h
+                {averages.wind !== null
+                  ? `${averages.wind.toFixed(1)} km/h`
+                  : "Unavailable"}
               </p>
             </div>
           </div>
@@ -526,12 +514,9 @@ const ClimateForecastSummary = ({
                       text-gray-700
                     "
                   >
-                    {
-                      item.averageTemperature.toFixed(
-                        1
-                      )
-                    }
-                    °C
+                    {item.averageTemperature !== null
+                      ? `${item.averageTemperature.toFixed(1)}°C`
+                      : "N/A"}
                   </p>
                 </div>
 
@@ -555,12 +540,9 @@ const ClimateForecastSummary = ({
                       text-gray-700
                     "
                   >
-                    {
-                      item.totalRainfall.toFixed(
-                        1
-                      )
-                    }
-                    {" "}mm
+                    {item.totalRainfall !== null
+                      ? `${item.totalRainfall.toFixed(1)} mm`
+                      : "N/A"}
                   </p>
                 </div>
 
@@ -584,12 +566,9 @@ const ClimateForecastSummary = ({
                       text-gray-700
                     "
                   >
-                    {
-                      item.averageWindSpeed.toFixed(
-                        1
-                      )
-                    }
-                    {" "}km/h
+                    {item.averageWindSpeed !== null
+                      ? `${item.averageWindSpeed.toFixed(1)} km/h`
+                      : "N/A"}
                   </p>
                 </div>
               </div>
@@ -652,14 +631,18 @@ const ClimateForecastSummary = ({
           {normalizedMonths.map(
             (item) => {
 
-              const heightPercent =
-                Math.max(
-                  8,
-                  (
-                    item.totalRainfall /
-                    maxRainfall
-                  ) * 100
-                );
+              const hasRain = item.totalRainfall !== null;
+              const heightPercent = hasRain
+                ? item.totalRainfall === 0
+                  ? 4
+                  : Math.max(
+                      8,
+                      (
+                        item.totalRainfall /
+                        maxRainfall
+                      ) * 100
+                    )
+                : 0;
 
               return (
                 <div
@@ -681,11 +664,9 @@ const ClimateForecastSummary = ({
                       text-gray-600
                     "
                   >
-                    {
-                      item.totalRainfall.toFixed(
-                        0
-                      )
-                    }
+                    {hasRain
+                      ? item.totalRainfall.toFixed(0)
+                      : "N/A"}
                   </span>
 
                   <div
@@ -697,17 +678,32 @@ const ClimateForecastSummary = ({
                       justify-center
                     "
                   >
-                    <div
-                      style={{
-                        height: `${heightPercent}%`,
-                      }}
-                      className="
-                        w-8
-                        rounded-t-md
-                        bg-blue-500
-                        transition-all
-                      "
-                    />
+                    {hasRain ? (
+                      <div
+                        style={{
+                          height: `${heightPercent}%`,
+                        }}
+                        className="
+                          w-8
+                          rounded-t-md
+                          bg-blue-500
+                          transition-all
+                        "
+                      />
+                    ) : (
+                      <div
+                        className="
+                          h-2
+                          w-8
+                          rounded-t-md
+                          border
+                          border-dashed
+                          border-gray-300
+                          bg-gray-100
+                        "
+                        title="Rainfall data unavailable"
+                      />
+                    )}
                   </div>
 
                   <span
@@ -802,16 +798,18 @@ const ClimateForecastSummary = ({
               {normalizedMonths.map(
                 (item) => {
 
-                  const position =
-                    (
-                      (
-                        item.averageTemperature -
-                        minTemperature
-                      ) /
-                      temperatureRange
-                    ) *
-                    70 +
-                    15;
+                  const hasTemp = item.averageTemperature !== null;
+                  const position = hasTemp
+                    ? (
+                        (
+                          item.averageTemperature -
+                          minTemperature
+                        ) /
+                        temperatureRange
+                      ) *
+                      70 +
+                      15
+                    : 50;
 
                   return (
                     <div
@@ -850,22 +848,19 @@ const ClimateForecastSummary = ({
                               text-gray-700
                             "
                           >
-                            {
-                              item.averageTemperature.toFixed(
-                                1
-                              )
-                            }
-                            °C
+                            {hasTemp
+                              ? `${item.averageTemperature.toFixed(1)}°C`
+                              : "N/A"}
                           </div>
 
                           <div
-                            className="
+                            className={`
                               mx-auto
                               h-3
                               w-3
                               rounded-full
-                              bg-orange-500
-                            "
+                              ${hasTemp ? "bg-orange-500" : "bg-gray-300"}
+                            `}
                           />
                         </div>
                       </div>

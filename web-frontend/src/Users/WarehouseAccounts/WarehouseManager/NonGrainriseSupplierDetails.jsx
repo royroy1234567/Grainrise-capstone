@@ -21,30 +21,12 @@ import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
 import SectionedTableCard from "../../../Components/Minor-Components/SectionedTableCard";
 import useApi from "../../../Components/hooks/useApi";
 import usePhilippineAddress from "../../../Components/hooks/usePhilippineAddress";
+import {
+  parsePhilippineAddress,
+  runPhilippineAddressPrefill,
+} from "../../../utils/parsePhilippineAddress";
 import InboundOrderDetailsModal from "../../../Components/Modals/WarehouseSupplier/InboundOrderDetailsModal";
 import WarehouseReceivingHistoryDetailsModal from "../../../Components/Modals/WarehouseSupplier/WarehouseReceivingHistoryDetailsModal";
-
-const parseAddressString = (fullAddress = "") => {
-  if (!fullAddress) {
-    return { street: "", barangay: "", municipality: "", province: "", postalCode: "" };
-  }
-  const parts = fullAddress.split(",").map((s) => s.trim()).filter(Boolean);
-  if (parts.length >= 5) {
-    const postalCode = parts[parts.length - 1];
-    const province = parts[parts.length - 2];
-    const municipality = parts[parts.length - 3];
-    const barangay = parts[parts.length - 4];
-    const street = parts.slice(0, parts.length - 4).join(", ");
-    return { street, barangay, municipality, province, postalCode };
-  } else if (parts.length === 4) {
-    const province = parts[3];
-    const municipality = parts[2];
-    const barangay = parts[1];
-    const street = parts[0];
-    return { street, barangay, municipality, province, postalCode: "" };
-  }
-  return { street: fullAddress, barangay: "", municipality: "", province: "", postalCode: "" };
-};
 
 export default function NonGrainriseSupplierDetails() {
   const navigate = useNavigate();
@@ -133,7 +115,15 @@ export default function NonGrainriseSupplierDetails() {
   // Open Edit Modal with prefilled supplier information
   const handleOpenEditModal = () => {
     if (!supplier) return;
-    const parsed = parseAddressString(supplier.business_address);
+    const parsed = parsePhilippineAddress(
+      supplier.business_address,
+      address.provinceOptions
+    );
+    const shouldStartManual =
+      Boolean(supplier.business_address?.trim()) &&
+      address.provinceOptions?.length > 0 &&
+      !parsed.matchedProvince;
+
     const initialData = {
       business_name: supplier.business_name || "",
       contact_person: supplier.contact_person || "",
@@ -157,14 +147,14 @@ export default function NonGrainriseSupplierDetails() {
       status: initialData.status,
     });
     setManualAddressText(initialData.rawAddress);
-    setUseManualAddress(false);
+    setUseManualAddress(shouldStartManual);
     setFormError("");
     setFieldErrors({});
     address.resetAddress();
     if (!address.provinceOptions || address.provinceOptions.length === 0) {
       address.reloadProvinces?.();
     }
-    setPendingPrefill(parsed);
+    setPendingPrefill(shouldStartManual ? null : parsed);
     setShowClearConfirm(false);
     setShowEditModal(true);
   };
@@ -184,29 +174,32 @@ export default function NonGrainriseSupplierDetails() {
       setShowClearConfirm(false);
       return;
     }
+    const reparsed = parsePhilippineAddress(
+      initialEditValues.rawAddress || supplier?.business_address || "",
+      address.provinceOptions
+    );
+    const shouldUseManual =
+      Boolean(initialEditValues.rawAddress?.trim()) &&
+      address.provinceOptions?.length > 0 &&
+      !reparsed.matchedProvince;
+
     setEditForm({
       business_name: initialEditValues.business_name,
       contact_person: initialEditValues.contact_person,
       contact_number: initialEditValues.contact_number,
       email: initialEditValues.email,
-      street_address: initialEditValues.street_address,
+      street_address: reparsed.street || initialEditValues.street_address,
       status: initialEditValues.status,
     });
     setManualAddressText(initialEditValues.rawAddress);
-    setUseManualAddress(false);
+    setUseManualAddress(shouldUseManual);
     setFormError("");
     setFieldErrors({});
     address.resetAddress();
     if (!address.provinceOptions || address.provinceOptions.length === 0) {
       address.reloadProvinces?.();
     }
-    setPendingPrefill({
-      province: initialEditValues.province,
-      municipality: initialEditValues.municipality,
-      barangay: initialEditValues.barangay,
-      postalCode: initialEditValues.postalCode,
-      street: initialEditValues.street_address,
-    });
+    setPendingPrefill(shouldUseManual ? null : reparsed);
     setShowClearConfirm(false);
   };
 
@@ -214,73 +207,25 @@ export default function NonGrainriseSupplierDetails() {
   useEffect(() => {
     if (!showEditModal || !pendingPrefill || useManualAddress) return;
 
-    const runPrefill = async () => {
-      // 1. Match Province
-      if (pendingPrefill.province && address.province !== pendingPrefill.province) {
-        if (!address.provinceOptions || address.provinceOptions.length === 0) return;
-        const match = address.provinceOptions.find(
-          (p) => p.toLowerCase() === pendingPrefill.province.toLowerCase()
-        );
-        if (match) {
-          await address.selectProvince(match);
-        } else {
-          setPendingPrefill(null);
+    runPhilippineAddressPrefill({
+      pendingPrefill,
+      address,
+      setPendingPrefill,
+      onStreetFallback: (streetText, replace) => {
+        setEditForm((prev) => ({
+          ...prev,
+          street_address: replace
+            ? streetText
+            : prev.street_address || streetText,
+        }));
+      },
+      onUnmatchedAddress: (rawAddr) => {
+        if (rawAddr) {
+          setManualAddressText(rawAddr);
+          setUseManualAddress(true);
         }
-        return;
-      }
-
-      // 2. Match Municipality
-      if (
-        pendingPrefill.municipality &&
-        address.province &&
-        address.municipality !== pendingPrefill.municipality
-      ) {
-        if (!address.municipalityOptions || address.municipalityOptions.length === 0) return;
-        const match = address.municipalityOptions.find(
-          (m) => m.toLowerCase() === pendingPrefill.municipality.toLowerCase()
-        );
-        if (match) {
-          await address.selectMunicipality(match);
-        } else {
-          setPendingPrefill(null);
-        }
-        return;
-      }
-
-      // 3. Match Barangay & Postal Code
-      if (
-        pendingPrefill.barangay &&
-        address.municipality &&
-        address.barangay !== pendingPrefill.barangay
-      ) {
-        if (!address.barangayOptions || address.barangayOptions.length === 0) return;
-        const match = address.barangayOptions.find(
-          (b) => b.toLowerCase() === pendingPrefill.barangay.toLowerCase()
-        );
-        if (match) {
-          address.selectBarangay(match);
-        }
-        if (pendingPrefill.postalCode) {
-          address.updatePostalCode(pendingPrefill.postalCode);
-        }
-        setPendingPrefill(null);
-        return;
-      }
-
-      if (
-        address.province &&
-        address.municipality &&
-        !address.loading.municipalities &&
-        !address.loading.barangays
-      ) {
-        if (pendingPrefill.postalCode && !address.postalCode) {
-          address.updatePostalCode(pendingPrefill.postalCode);
-        }
-        setPendingPrefill(null);
-      }
-    };
-
-    runPrefill();
+      },
+    });
   }, [
     showEditModal,
     pendingPrefill,
@@ -291,6 +236,7 @@ export default function NonGrainriseSupplierDetails() {
     address.provinceOptions,
     address.municipalityOptions,
     address.barangayOptions,
+    address.loading.provinces,
     address.loading.municipalities,
     address.loading.barangays,
     address.postalCode,
@@ -946,7 +892,7 @@ export default function NonGrainriseSupplierDetails() {
                 </div>
 
               {/* Modal Form */}
-              <form onSubmit={handleSaveEdit} className="p-6 space-y-4">
+              <form onSubmit={handleSaveEdit} noValidate className="p-6 space-y-4">
                 {formError && (
                   <div className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
                     <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-600" />
@@ -1105,10 +1051,20 @@ export default function NonGrainriseSupplierDetails() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {/* Province */}
                         <div>
-                          <label className="block text-[11px] text-slate-500 mb-0.5">Province</label>
+                          <label className="block text-[11px] text-slate-500 mb-0.5">
+                            Province <span className="text-rose-500">*</span>
+                          </label>
                           <select
                             value={address.province}
-                            onChange={(e) => address.selectProvince(e.target.value)}
+                            onChange={(e) => {
+                              setFieldErrors((prev) => {
+                                const next = { ...prev };
+                                delete next.province;
+                                delete next.municipality;
+                                return next;
+                              });
+                              address.selectProvince(e.target.value);
+                            }}
                             disabled={address.loading.provinces}
                             className={`w-full px-3 py-1.5 text-xs rounded-xl border bg-white focus:outline-none focus:ring-1 transition ${
                               fieldErrors.province
@@ -1123,14 +1079,26 @@ export default function NonGrainriseSupplierDetails() {
                               </option>
                             ))}
                           </select>
+                          {fieldErrors.province && (
+                            <p className="mt-1 text-[11px] text-rose-600">{fieldErrors.province}</p>
+                          )}
                         </div>
 
                         {/* Municipality */}
                         <div>
-                          <label className="block text-[11px] text-slate-500 mb-0.5">City / Municipality</label>
+                          <label className="block text-[11px] text-slate-500 mb-0.5">
+                            City / Municipality <span className="text-rose-500">*</span>
+                          </label>
                           <select
                             value={address.municipality}
-                            onChange={(e) => address.selectMunicipality(e.target.value)}
+                            onChange={(e) => {
+                              setFieldErrors((prev) => {
+                                const next = { ...prev };
+                                delete next.municipality;
+                                return next;
+                              });
+                              address.selectMunicipality(e.target.value);
+                            }}
                             disabled={!address.province || address.loading.municipalities}
                             className={`w-full px-3 py-1.5 text-xs rounded-xl border bg-white focus:outline-none focus:ring-1 transition ${
                               fieldErrors.municipality
@@ -1145,6 +1113,9 @@ export default function NonGrainriseSupplierDetails() {
                               </option>
                             ))}
                           </select>
+                          {fieldErrors.municipality && (
+                            <p className="mt-1 text-[11px] text-rose-600">{fieldErrors.municipality}</p>
+                          )}
                         </div>
                       </div>
 

@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 
 from urllib.parse import (
     urlencode,
@@ -119,6 +120,46 @@ def _clean_text(
     return str(
         value or ""
     ).strip()
+
+
+def _strip_parentheticals(value):
+    """Remove parenthetical qualifiers like '(NCR)', '(Capital)', '(North Cotabato)'."""
+    text = re.sub(r"\s*\([^)]*\)", "", _clean_text(value))
+    return re.sub(r"\s+", " ", text).strip(" ,-")
+
+
+def _extract_parenthetical_alias(value):
+    """Extract text inside parentheses if it looks like an alternate place name (e.g. 'North Cotabato')."""
+    match = re.search(r"\(([^)]+)\)", _clean_text(value))
+    if not match:
+        return ""
+    alias = re.sub(r"\s+", " ", match.group(1)).strip()
+    # Ignore generic administrative tags that are not place names
+    if alias.lower() in ("capital", "pob.", "pob", "ncr", "car", "barmm", "armm"):
+        return ""
+    return alias
+
+
+def _strip_locality_designators(value):
+    """
+    Normalize general Philippine PSGC locality naming conventions for geocoding:
+    - Strip leading 'City of ' / 'Municipality of '
+    - Strip trailing Roman-numeral or slash-separated district/sub-municipality suffixes
+      (e.g. 'Tondo I/II' -> 'Tondo', 'District I/II' -> 'District')
+    - Expand common PSGC abbreviations ('Sta.' -> 'Santa', 'Sto.' -> 'Santo')
+    """
+    text = _strip_parentheticals(value)
+    text = re.sub(r"^(?:city|municipality)\s+of\s+", "", text, flags=re.IGNORECASE).strip()
+    text = re.sub(r"\bSta\.\s*", "Santa ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bSto\.\s*", "Santo ", text, flags=re.IGNORECASE)
+    # Strip trailing Roman numeral or slash-joined Roman numerals (e.g., 'I/II', 'I / II', 'III')
+    text = re.sub(
+        r"\s+[IVXLCDM]+(?:\s*/\s*[IVXLCDM]+)*$",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    ).strip(" ,-/")
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _normalize_key_part(
@@ -299,184 +340,156 @@ def normalize_location(
 
 # ============================================================
 # CACHE KEY
+#
+# Use canonical normalized (province, city) key so Admin (with PSGC
+# codes) and Farmer (with names) share the same 30-day geocoding cache.
 # ============================================================
 
 def _location_cache_key(
     location,
 ):
-    city_code = _normalize_key_part(
-        location.get(
-            "city_code"
-        )
+    province_part = _normalize_key_part(
+        _strip_parentheticals(location.get("province"))
+        or location.get("province")
     )
-
-
-    province_code = _normalize_key_part(
-        location.get(
-            "province_code"
-        )
+    city_part = _normalize_key_part(
+        _strip_parentheticals(location.get("city"))
+        or location.get("city")
     )
-
-
-    if city_code:
-        identifier = (
-            city_code
-        )
-
-    else:
-        identifier = (
-            f"{_normalize_key_part(location['city'])}"
-            f"_"
-            f"{_normalize_key_part(location['province'])}"
-        )
-
-
     return (
         "grainrise:"
-        "climate_location:"
-        f"{province_code}:"
-        f"{identifier}"
+        "climate_location:v2:"
+        f"{province_part}:"
+        f"{city_part}"
     )
 
 
 # ============================================================
-# GEOCODER QUERY
+# GEOCODER QUERY (GENERAL PSGC PROGRESSIVE RESOLUTION)
 # ============================================================
+
+def _build_geocoder_queries(
+    location,
+):
+    """
+    Build an ordered, deduplicated list of general Nominatim query candidates
+    that handle Philippine PSGC naming conventions (parenthetical region/province
+    qualifiers, 'City of ...' prefixes, compound slash/Roman-numeral sub-municipality
+    names like 'Tondo I/II', and 'Sta./Sto.' abbreviations) without hardcoding
+    location-specific exceptions.
+    """
+    raw_city = _clean_text(location.get("city"))
+    raw_province = _clean_text(location.get("province"))
+    country = _clean_text(location.get("country")) or "Philippines"
+
+    clean_city = _strip_parentheticals(raw_city) or raw_city
+    clean_province = _strip_parentheticals(raw_province) or raw_province
+    base_city = _strip_locality_designators(raw_city) or clean_city
+    province_alias = _extract_parenthetical_alias(raw_province)
+
+    candidates = []
+
+    def _add(query_str):
+        cleaned = re.sub(r"\s+", " ", query_str).strip(" ,")
+        if cleaned and cleaned not in candidates:
+            candidates.append(cleaned)
+
+    # 1. Clean PSGC locality + clean province/region (handles 'Metro Manila (NCR)' -> 'Metro Manila')
+    _add(f"{clean_city}, {clean_province}, {country}")
+
+    # 2. Normalized base locality (handles 'Tondo I/II' -> 'Tondo', 'City of Malolos' -> 'Malolos', 'Sta.' -> 'Santa')
+    if base_city.lower() != clean_city.lower():
+        _add(f"{base_city}, {clean_province}, {country}")
+
+    # 3. If locality contains a slash separator (e.g. compound names), try the primary segment
+    if "/" in clean_city:
+        primary_segment = _strip_locality_designators(clean_city.split("/", 1)[0])
+        if primary_segment and primary_segment.lower() not in (clean_city.lower(), base_city.lower()):
+            _add(f"{primary_segment}, {clean_province}, {country}")
+
+    # 4. Alternate province name inside parentheses (e.g. 'Cotabato (North Cotabato)')
+    if province_alias:
+        _add(f"{clean_city}, {province_alias}, {country}")
+        if base_city.lower() != clean_city.lower():
+            _add(f"{base_city}, {province_alias}, {country}")
+
+    # 5. Raw original query as final fallback if different
+    _add(f"{raw_city}, {raw_province}, {country}")
+
+    return candidates
+
 
 def _build_geocoder_query(
     location,
 ):
-    return (
-        f"{location['city']}, "
-        f"{location['province']}, "
-        f"{location['country']}"
-    )
+    queries = _build_geocoder_queries(location)
+    return queries[0] if queries else f"{location['city']}, {location['province']}, {location['country']}"
 
 
 # ============================================================
 # GEOCODER REQUEST
 # ============================================================
 
-def _request_geocoder(
-    location,
-):
-    query = (
-        _build_geocoder_query(
-            location
-        )
-    )
-
-
+def _query_nominatim(query):
     params = urlencode(
         {
-            "q":
-                query,
-
-            "format":
-                "jsonv2",
-
-            "limit":
-                "1",
-
-            "countrycodes":
-                "ph",
-
-            "addressdetails":
-                "1",
+            "q": query,
+            "format": "jsonv2",
+            "limit": "1",
+            "countrycodes": "ph",
+            "addressdetails": "1",
         }
     )
-
-
-    url = (
-        f"{GEOCODER_BASE_URL}"
-        f"?{params}"
-    )
-
-
+    url = f"{GEOCODER_BASE_URL}?{params}"
     request = Request(
         url,
         headers={
-            "User-Agent":
-                GEOCODER_USER_AGENT,
-
-            "Accept":
-                "application/json",
+            "User-Agent": GEOCODER_USER_AGENT,
+            "Accept": "application/json",
         },
     )
-
-
     try:
-
-        with urlopen(
-            request,
-            timeout=
-                GEOCODER_TIMEOUT_SECONDS,
-        ) as response:
-
-            raw = response.read(
-                64 * 1024
-            )
-
-
+        with urlopen(request, timeout=GEOCODER_TIMEOUT_SECONDS) as response:
+            raw = response.read(64 * 1024)
     except Exception as exc:
-
-        logger.exception(
-            (
-                "Unable to resolve climate "
-                "forecast location."
-            )
-        )
-
-
+        logger.exception("Unable to resolve climate forecast location.")
         raise ClimateLocationError(
-            (
-                "Unable to resolve the selected "
-                "location for climate forecasting."
-            )
+            "Unable to resolve the selected location for climate forecasting."
         ) from exc
-
 
     try:
-
-        payload = json.loads(
-            raw.decode(
-                "utf-8"
-            )
-        )
-
-
-    except (
-        json.JSONDecodeError,
-        UnicodeDecodeError,
-    ) as exc:
-
+        payload = json.loads(raw.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ClimateLocationError(
-            (
-                "The location service returned "
-                "an invalid response."
-            )
+            "The location service returned an invalid response."
         ) from exc
 
-
-    if (
-        not isinstance(
-            payload,
-            list,
-        )
-        or not payload
-    ):
-        raise ClimateLocationNotFoundError(
-            (
-                "The selected city or municipality "
-                "could not be located."
-            )
-        )
+    if isinstance(payload, list) and payload:
+        return payload[0]
+    return None
 
 
-    result = payload[0]
+def _request_geocoder(
+    location,
+):
+    queries = _build_geocoder_queries(location)
+    for idx, query in enumerate(queries, start=1):
+        result = _query_nominatim(query)
+        if result is not None:
+            if idx > 1:
+                logger.info(
+                    "Resolved PSGC location '%s, %s' on fallback query %d/%d: '%s'.",
+                    location.get("city"),
+                    location.get("province"),
+                    idx,
+                    len(queries),
+                    query,
+                )
+            return result
 
-
-    return result
+    raise ClimateLocationNotFoundError(
+        "The selected city or municipality could not be located."
+    )
 
 
 # ============================================================
@@ -542,46 +555,58 @@ def _extract_coordinates(
 # COMPACT CDS AREA
 # ============================================================
 
+def _snap_to_grid(value, step=0.5):
+    """Snap coordinate center to ECMWF-compatible 0.5-degree grid alignment."""
+    return round(round(float(value) / step) * step, 4)
+
+
 def _build_compact_area(
     *,
     latitude,
     longitude,
 ):
+    """
+    Build a 1.0 x 1.0 degree CDS bounding box snapped to a 0.5-degree grid center.
+
+    ECMWF System 51 seasonal-monthly-single-levels operates on a 1.0-degree (~111 km)
+    spatial grid. Snapping the 1.0-degree box center to 0.5-degree increments guarantees
+    at least one valid ECMWF grid point (avoiding MIR empty-area failures) while allowing
+    adjacent districts/municipalities within the same coarse grid cell (e.g., Binondo and
+    Tondo in Metro Manila) to safely reuse the identical CDS forecast dataset without
+    triggering redundant multi-minute downloads.
+    """
     half_span = max(
-        MIN_HALF_SPAN,
+        0.50,
         min(
-            DEFAULT_HALF_SPAN,
+            max(DEFAULT_HALF_SPAN, 0.50),
             MAX_HALF_SPAN,
         ),
     )
 
+    center_lat = _snap_to_grid(latitude, step=0.5)
+    center_lon = _snap_to_grid(longitude, step=0.5)
 
     north = min(
         90.0,
-        latitude + half_span,
+        center_lat + half_span,
     )
-
 
     south = max(
         -90.0,
-        latitude - half_span,
+        center_lat - half_span,
     )
-
 
     west = max(
         -180.0,
-        longitude - half_span,
+        center_lon - half_span,
     )
-
 
     east = min(
         180.0,
-        longitude + half_span,
+        center_lon + half_span,
     )
 
-
     try:
-
         return normalize_cds_area(
             [
                 north,
@@ -590,10 +615,7 @@ def _build_compact_area(
                 east,
             ]
         )
-
-
     except InvalidClimateAreaError as exc:
-
         raise ClimateLocationError(
             (
                 "Unable to build a valid climate "
@@ -844,7 +866,7 @@ def build_forecast_cache_key(
 
     return (
         "grainrise:"
-        "climate_forecast:"
+        "climate_forecast:v2:"
         f"{location_identifier}:"
         f"{int(initialization_year)}:"
         f"{int(initialization_month):02d}"

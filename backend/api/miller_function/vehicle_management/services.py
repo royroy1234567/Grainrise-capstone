@@ -1,5 +1,7 @@
 import logging
+import math
 import os
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import secrets
 
@@ -25,7 +27,10 @@ class VehicleError(Exception):
 
 class VehicleValidationError(VehicleError):
     """Raised when vehicle data fails validation."""
-    pass
+    def __init__(self, message, field=None, errors=None):
+        super().__init__(message)
+        self.field = field
+        self.errors = errors or ({field: message} if field else {})
 
 
 class VehicleNotFoundError(VehicleError):
@@ -92,6 +97,28 @@ CAR_TRUCK_WHEELS = {6, 8, 10, 12}
 
 
 
+def _parse_positive_int_wheels(raw_wheels):
+    """Strictly parse number_of_wheels as a positive integer (rejects bools, floats, NaN, empty)."""
+    if raw_wheels is None or isinstance(raw_wheels, bool):
+        raise VehicleValidationError(
+            "Number of wheels must be a positive integer.",
+            field="number_of_wheels",
+        )
+    s = str(raw_wheels).strip()
+    if not s or not s.isdigit():
+        raise VehicleValidationError(
+            "Number of wheels must be a positive integer.",
+            field="number_of_wheels",
+        )
+    val = int(s)
+    if val <= 0:
+        raise VehicleValidationError(
+            "Number of wheels must be a positive integer.",
+            field="number_of_wheels",
+        )
+    return val
+
+
 def _validate_wheels_for_type(vehicle_type, wheels):
     """Validate number of wheels according to vehicle type."""
     if not vehicle_type:
@@ -99,19 +126,21 @@ def _validate_wheels_for_type(vehicle_type, wheels):
     if vehicle_type.lower() == "motor":
         if wheels not in MOTOR_WHEELS:
             raise VehicleValidationError(
-                f"Invalid number of wheels for Motor. Allowed: {', '.join(map(str, sorted(MOTOR_WHEELS)))}."
+                f"Invalid number of wheels for Motor. Allowed: {', '.join(map(str, sorted(MOTOR_WHEELS)))}.",
+                field="number_of_wheels",
             )
     else:
         if wheels not in CAR_TRUCK_WHEELS:
             raise VehicleValidationError(
-                f"Invalid number of wheels for {vehicle_type}. Allowed: {', '.join(map(str, sorted(CAR_TRUCK_WHEELS)))}."
+                f"Invalid number of wheels for {vehicle_type}. Allowed: {', '.join(map(str, sorted(CAR_TRUCK_WHEELS)))}.",
+                field="number_of_wheels",
             )
 
 
 def _validate_and_normalize_capacity(raw_capacity):
-    """Validate positive numeric kg capacity and return normalized string with 'kg' suffix."""
-    if raw_capacity is None or str(raw_capacity).strip() == "":
-        raise VehicleValidationError("Capacity is required.")
+    """Validate positive finite numeric kg capacity (up to 2 decimal places) and return normalized string with 'kg' suffix."""
+    if raw_capacity is None or isinstance(raw_capacity, bool) or str(raw_capacity).strip() == "":
+        raise VehicleValidationError("Capacity is required.", field="capacity")
 
     clean = str(raw_capacity).strip()
     if clean.lower().endswith("kg"):
@@ -119,15 +148,36 @@ def _validate_and_normalize_capacity(raw_capacity):
     clean = clean.replace(",", "").strip()
 
     try:
-        val = float(clean)
-        if val <= 0:
-            raise ValueError()
-    except (ValueError, TypeError):
-        raise VehicleValidationError("Capacity must be a positive numeric value in kg.")
+        dec = Decimal(clean)
+    except (InvalidOperation, ValueError, TypeError):
+        raise VehicleValidationError(
+            "Capacity must be a valid positive number in kg.",
+            field="capacity",
+        )
 
-    if val.is_integer():
-        return f"{int(val):,} kg"
-    return f"{val:g} kg"
+    if not dec.is_finite() or dec <= 0:
+        raise VehicleValidationError(
+            "Capacity must be a positive numeric value in kg.",
+            field="capacity",
+        )
+
+    exponent = dec.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -2:
+        raise VehicleValidationError(
+            "Capacity cannot have more than 2 decimal places.",
+            field="capacity",
+        )
+
+    val = float(dec)
+    if not math.isfinite(val) or val <= 0:
+        raise VehicleValidationError(
+            "Capacity must be a positive numeric value in kg.",
+            field="capacity",
+        )
+
+    if dec == dec.to_integral_value():
+        return f"{int(dec):,} kg"
+    return f"{dec.normalize():f} kg"
 
 
 
@@ -168,13 +218,7 @@ def create_vehicle(miller_user_id, data, photo_file=None):
         raise VehicleValidationError("Vehicle model cannot exceed 150 characters.")
 
     # 4. Validate Number of Wheels
-    raw_wheels = data.get("number_of_wheels")
-    try:
-        number_of_wheels = int(raw_wheels)
-        if number_of_wheels <= 0:
-            raise ValueError()
-    except (ValueError, TypeError):
-        raise VehicleValidationError("Number of wheels must be a positive integer.")
+    number_of_wheels = _parse_positive_int_wheels(data.get("number_of_wheels"))
     _validate_wheels_for_type(vehicle_type, number_of_wheels)
 
     # 5. Validate Capacity (Positive numeric kg only)
@@ -292,13 +336,7 @@ def update_vehicle(miller_user_id, vehicle_id, data, photo_file=None, remove_pho
 
     # 4. Number of Wheels
     if "number_of_wheels" in data:
-        raw_wheels = data.get("number_of_wheels")
-        try:
-            number_of_wheels = int(raw_wheels)
-            if number_of_wheels <= 0:
-                raise ValueError()
-        except (ValueError, TypeError):
-            raise VehicleValidationError("Number of wheels must be a positive integer.")
+        number_of_wheels = _parse_positive_int_wheels(data.get("number_of_wheels"))
     else:
         number_of_wheels = existing["number_of_wheels"]
 

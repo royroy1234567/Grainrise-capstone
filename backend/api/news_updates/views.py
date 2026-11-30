@@ -951,6 +951,25 @@ def combined_news_feed(request):
     is_announcement_filter = norm_cat in ("announcement_from_the_admin", "announcement_admin", "announcement", "announcements")
     is_news_category_filter = norm_cat in category_labels and not is_announcement_filter
 
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+
+    manila_tz = ZoneInfo("Asia/Manila")
+
+    def _to_manila_dt(val):
+        if val is None:
+            return None
+        if isinstance(val, str):
+            try:
+                val = _dt.fromisoformat(val.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+        if not isinstance(val, _dt):
+            return None
+        if val.tzinfo is None:
+            return val.replace(tzinfo=manila_tz)
+        return val.astimezone(manila_tz)
+
     items = []
 
     with connection.cursor() as cursor:
@@ -1005,13 +1024,14 @@ def combined_news_feed(request):
                     EXISTS (SELECT 1 FROM announcement_likes al WHERE al.announcement_id = a.announcement_id AND al.reactor_id = %s) AS is_liked
                 FROM announcements a
                 {a_where}
-                ORDER BY a.announcement_id DESC
+                ORDER BY COALESCE(a.date_published, a.created_at) DESC, a.announcement_id DESC
             """
             cursor.execute(a_query, [user_id, *a_params])
             for r in cursor.fetchall():
-                pub_date_val = r[8]
-                iso_date = pub_date_val.strftime("%Y-%m-%d") if pub_date_val else ""
-                disp_date = pub_date_val.strftime("%B %d, %Y · %I:%M %p") if pub_date_val else ""
+                pub_dt = _to_manila_dt(r[8])
+                iso_date = pub_dt.strftime("%Y-%m-%d") if pub_dt else ""
+                disp_date = pub_dt.strftime("%B %d, %Y · %I:%M %p") if pub_dt else ""
+                sort_ts = pub_dt.timestamp() if pub_dt else 0.0
                 items.append({
                     "id": r[0],
                     "feed_id": f"announcement-{r[0]}",
@@ -1026,9 +1046,11 @@ def combined_news_feed(request):
                     "category_color": category_colors.get("announcement_admin"),
                     "date": disp_date,
                     "isoDate": iso_date,
+                    "published_at": pub_dt.isoformat() if pub_dt else "",
                     "likes": r[9] or 0,
                     "comments": r[10] or 0,
                     "is_liked": bool(r[11]),
+                    "_sort_ts": sort_ts,
                 })
 
         # 2. FETCH NEWS ARTICLES (if not filtered strictly by announcement)
@@ -1082,9 +1104,10 @@ def combined_news_feed(request):
             """
             cursor.execute(n_query, [user_id, *n_params])
             for r in cursor.fetchall():
-                pub_date_val = r[7]
-                iso_date = pub_date_val.strftime("%Y-%m-%d") if pub_date_val else ""
-                disp_date = pub_date_val.strftime("%B %d, %Y · %I:%M %p") if pub_date_val else ""
+                pub_dt = _to_manila_dt(r[7])
+                iso_date = pub_dt.strftime("%Y-%m-%d") if pub_dt else ""
+                disp_date = pub_dt.strftime("%B %d, %Y · %I:%M %p") if pub_dt else ""
+                sort_ts = pub_dt.timestamp() if pub_dt else 0.0
                 cat_code = r[6] or "general_agriculture"
                 items.append({
                     "id": r[0],
@@ -1100,25 +1123,26 @@ def combined_news_feed(request):
                     "category_color": category_colors.get(cat_code, category_colors["general_agriculture"]),
                     "date": disp_date,
                     "isoDate": iso_date,
+                    "published_at": pub_dt.isoformat() if pub_dt else "",
                     "likes": r[8] or 0,
                     "comments": r[9] or 0,
                     "is_liked": bool(r[10]),
+                    "_sort_ts": sort_ts,
                 })
 
-    # Sort within announcements, then news (preserving Announcements FIRST)
-    # If category is specific or all, announcements remain first unless user sorted purely by likes/comments
-    if sort_by in ("most_liked", "most liked"):
-        announcements = [it for it in items if it["item_type"] == "announcement"]
-        news_items = [it for it in items if it["item_type"] == "news"]
-        announcements.sort(key=lambda x: x["likes"], reverse=True)
-        news_items.sort(key=lambda x: x["likes"], reverse=True)
-        items = announcements + news_items
-    elif sort_by in ("most_commented", "most commented"):
-        announcements = [it for it in items if it["item_type"] == "announcement"]
-        news_items = [it for it in items if it["item_type"] == "news"]
-        announcements.sort(key=lambda x: x["comments"], reverse=True)
-        news_items.sort(key=lambda x: x["comments"], reverse=True)
-        items = announcements + news_items
+    # Unified sort across BOTH Admin announcements and news articles (no permanent pinning)
+    normalized_sort = str(sort_by or "latest").strip().lower()
+    if normalized_sort in ("most_liked", "most liked"):
+        items.sort(key=lambda x: (x["likes"], x["_sort_ts"], x["id"]), reverse=True)
+    elif normalized_sort in ("most_commented", "most commented"):
+        items.sort(key=lambda x: (x["comments"], x["_sort_ts"], x["id"]), reverse=True)
+    elif normalized_sort == "oldest":
+        items.sort(key=lambda x: (x["_sort_ts"], x["id"]), reverse=False)
+    else:
+        items.sort(key=lambda x: (x["_sort_ts"], x["id"]), reverse=True)
+
+    for it in items:
+        it.pop("_sort_ts", None)
 
     total_count = len(items)
     paginated_items = items[offset : offset + limit]
