@@ -4,6 +4,7 @@ import UserNavbar, { getUserNavbarMenuItems } from "./UserNavbar";
 import UserSidebar from "./UserSidebar";
 import useApi from "../hooks/useApi";
 import useAuth from "../hooks/useAuth";
+import LoadingScreenVisual from "../Minor-Components/LoadingScreenVisual";
 
 const GUARDED_ROLES = ["miller_manager", "warehouse_manager", "retailer", "farmer"];
 
@@ -94,14 +95,7 @@ const MainPageLayout = ({ role = "warehouse_encoder" }) => {
   };
 
   if (isCheckingGuard) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-[3px] border-gray-200 border-t-[#08511f]" />
-          <p className="text-sm font-semibold text-gray-600">Verifying account access...</p>
-        </div>
-      </div>
-    );
+    return <LoadingScreenVisual label="Checking your account..." />;
   }
 
   return (
@@ -116,7 +110,7 @@ const MainPageLayout = ({ role = "warehouse_encoder" }) => {
 
       {/* Overlay for mobile */}
       <div
-        className={`fixed inset-0 z-30 md:hidden bg-black/20 backdrop-blur-sm transition-opacity duration-300 ease-in-out ${
+        className={`fixed inset-0 z-[70] md:hidden bg-black/20 backdrop-blur-sm transition-opacity duration-300 ease-in-out ${
           sidebarOpen
             ? "opacity-100 pointer-events-auto"
             : "opacity-0 pointer-events-none"

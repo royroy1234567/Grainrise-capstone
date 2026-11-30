@@ -780,6 +780,32 @@ const UserNavbar = ({
     setMenuOpen,
   ] = useState(false);
 
+  const [isAccountMenuMounted, setIsAccountMenuMounted] = useState(false);
+  const [isAccountMenuVisible, setIsAccountMenuVisible] = useState(false);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      setIsAccountMenuVisible(menuOpen);
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (menuOpen || !isAccountMenuMounted) return undefined;
+
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    const timeout = window.setTimeout(
+      () => setIsAccountMenuMounted(false),
+      prefersReducedMotion ? 0 : 180
+    );
+
+    return () => window.clearTimeout(timeout);
+  }, [menuOpen, isAccountMenuMounted]);
+
+
   const [langMenuOpen, setLangMenuOpen] = useState(false);
 
 
@@ -787,6 +813,48 @@ const UserNavbar = ({
     notificationOpen,
     setNotificationOpen,
   ] = useState(false);
+
+  const [
+    isNotificationMounted,
+    setIsNotificationMounted,
+  ] = useState(false);
+
+  useEffect(() => {
+    if (notificationOpen || !isNotificationMounted) return undefined;
+
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    const isDesktopViewport = window.matchMedia("(min-width: 640px)").matches;
+    const timeout = window.setTimeout(
+      () => setIsNotificationMounted(false),
+      prefersReducedMotion ? 0 : isDesktopViewport ? 180 : 300
+    );
+
+    return () => window.clearTimeout(timeout);
+  }, [notificationOpen, isNotificationMounted]);
+
+  const [isDesktopNotificationVisible, setIsDesktopNotificationVisible] =
+    useState(false);
+
+  useEffect(() => {
+    if (notificationOpen && isNotificationMounted) {
+      const frame = window.requestAnimationFrame(() => {
+        setIsDesktopNotificationVisible(true);
+      });
+
+      return () => window.cancelAnimationFrame(frame);
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      setIsDesktopNotificationVisible(false);
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [notificationOpen, isNotificationMounted]);
+
+  const [isNotificationScrolling, setIsNotificationScrolling] = useState(false);
+  const [notificationThumb, setNotificationThumb] = useState({ height: 0, top: 0 });
 
 
   const [
@@ -831,6 +899,91 @@ const UserNavbar = ({
   const notificationRef =
     useRef(null);
 
+  const notificationListRef = useRef(null);
+  const notificationScrollbarTrackRef = useRef(null);
+  const notificationScrollTimeout = useRef(null);
+  const notificationScrollbarDrag = useRef(null);
+
+  const updateNotificationThumb = () => {
+    const list = notificationListRef.current;
+    const track = notificationScrollbarTrackRef.current;
+    if (!list || !track) return;
+
+    const trackHeight = track.clientHeight;
+    const maxScroll = list.scrollHeight - list.clientHeight;
+    if (trackHeight <= 0 || maxScroll <= 0) {
+      setNotificationThumb({ height: 0, top: 0 });
+      return;
+    }
+
+    const height = Math.min(
+      trackHeight,
+      Math.max(22, (list.clientHeight / list.scrollHeight) * trackHeight)
+    );
+    const maxThumbTop = trackHeight - height;
+    const top = (list.scrollTop / maxScroll) * maxThumbTop;
+    setNotificationThumb({ height, top });
+  };
+
+  const handleNotificationScroll = () => {
+    setIsNotificationScrolling(true);
+    updateNotificationThumb();
+    window.clearTimeout(notificationScrollTimeout.current);
+    notificationScrollTimeout.current = window.setTimeout(() => {
+      if (!notificationScrollbarDrag.current) {
+        setIsNotificationScrolling(false);
+      }
+    }, 800);
+  };
+
+  const handleNotificationScrollbarPointerDown = (event) => {
+    const list = notificationListRef.current;
+    if (!list) return;
+
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    notificationScrollbarDrag.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startScrollTop: list.scrollTop,
+    };
+    handleNotificationScroll();
+  };
+
+  const handleNotificationScrollbarPointerMove = (event) => {
+    const drag = notificationScrollbarDrag.current;
+    const list = notificationListRef.current;
+    const track = notificationScrollbarTrackRef.current;
+    if (
+      !drag ||
+      drag.pointerId !== event.pointerId ||
+      !list ||
+      !track
+    ) {
+      return;
+    }
+
+    const scrollRange = list.scrollHeight - list.clientHeight;
+    const thumbRange = track.clientHeight - notificationThumb.height;
+    if (scrollRange <= 0 || thumbRange <= 0) return;
+
+    list.scrollTop =
+      drag.startScrollTop +
+      ((event.clientY - drag.startY) / thumbRange) * scrollRange;
+  };
+
+  const handleNotificationScrollbarPointerUp = (event) => {
+    if (notificationScrollbarDrag.current?.pointerId !== event.pointerId) return;
+
+    notificationScrollbarDrag.current = null;
+    handleNotificationScroll();
+  };
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(notificationScrollTimeout.current);
+    };
+  }, []);
 
   // =========================================================
   // SYNC EXTERNAL NOTIFICATIONS
@@ -1196,6 +1349,13 @@ const UserNavbar = ({
                     ? driverNotifications
                     : notifications;
 
+  useEffect(() => {
+    if (!notificationOpen) return undefined;
+
+    const frame = window.requestAnimationFrame(updateNotificationThumb);
+    return () => window.cancelAnimationFrame(frame);
+  }, [notificationOpen, effectiveNotifications.length]);
+
 
   const usesDatabaseNotifications =
     isAdmin ||
@@ -1317,6 +1477,9 @@ const UserNavbar = ({
       const willOpen =
         !notificationOpen;
 
+      if (willOpen) {
+        setIsNotificationMounted(true);
+      }
 
       setNotificationOpen(
         willOpen
@@ -1961,7 +2124,7 @@ const UserNavbar = ({
               event.target.value
             )
           }
-          className="w-full pl-9 pr-3 py-2 rounded-full border border-gray-200 bg-white text-[13px] text-gray-700 placeholder-gray-400 outline-none focus:ring-2 focus:ring-green-100 focus:border-green-600 transition"
+          className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:ring-1 focus:ring-green-600 focus:border-green-600 outline-none bg-white h-[38px]"
         />
 
       </div>
@@ -2013,7 +2176,7 @@ const UserNavbar = ({
 
 
         {
-          notificationOpen && (
+          isNotificationMounted && (
             <NotificationsPage
               notifications={effectiveNotifications}
               badgeCount={badgeCount}
@@ -2022,6 +2185,7 @@ const UserNavbar = ({
               isUpdating={isUpdatingDatabaseNotifications}
               error={databaseNotificationError}
               showMarkAllAsRead={!isEncoder}
+              isOpen={notificationOpen}
               formatTime={formatNotificationTime}
               onClose={() => setNotificationOpen(false)}
               onMarkAllAsRead={handleMarkAllAsRead}
@@ -2031,8 +2195,15 @@ const UserNavbar = ({
         }
 
         {
-          notificationOpen && (
-            <div className="dark-readable-notifications hidden sm:block absolute right-0 mt-2 w-[min(88vw,20rem)] rounded-xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden">
+          isNotificationMounted && (
+            <div
+              aria-hidden={!notificationOpen}
+              className={`dark-readable-notifications hidden sm:block absolute right-0 mt-2 w-[min(88vw,20rem)] rounded-xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden transition-opacity duration-150 ease-in-out motion-reduce:transition-none ${
+                notificationOpen && isDesktopNotificationVisible
+                  ? "opacity-100"
+                  : "opacity-0 pointer-events-none"
+              }`}
+            >
 
               {/* =============================================
                   HEADER
@@ -2098,7 +2269,12 @@ const UserNavbar = ({
                   NOTIFICATION LIST
               ============================================= */}
 
-              <div className="max-h-80 overflow-y-auto px-2 py-2 space-y-1">
+              <div className="relative">
+                <div
+                  ref={notificationListRef}
+                  onScroll={handleNotificationScroll}
+                  className="user-notification-scrollbar max-h-80 overflow-y-auto space-y-1 px-2 py-2 pr-3"
+                >
 
                 {
                   usesDatabaseNotifications &&
@@ -2301,6 +2477,29 @@ const UserNavbar = ({
                   )
                 }
 
+                </div>
+
+                <div
+                  ref={notificationScrollbarTrackRef}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-y-2 right-1 z-10 w-[5px] transition-opacity duration-300 ease-in-out ${
+                    isNotificationScrolling && notificationThumb.height > 0
+                      ? "opacity-100"
+                      : "opacity-0"
+                  }`}
+                >
+                  <div
+                    className="user-sidebar-custom-scrollbar-thumb pointer-events-auto absolute inset-x-0 cursor-pointer rounded-full"
+                    style={{
+                      height: `${notificationThumb.height}px`,
+                      transform: `translateY(${notificationThumb.top}px)`,
+                    }}
+                    onPointerDown={handleNotificationScrollbarPointerDown}
+                    onPointerMove={handleNotificationScrollbarPointerMove}
+                    onPointerUp={handleNotificationScrollbarPointerUp}
+                    onPointerCancel={handleNotificationScrollbarPointerUp}
+                  />
+                </div>
               </div>
 
 
@@ -2346,12 +2545,9 @@ const UserNavbar = ({
         <button
           type="button"
           onClick={() => {
-            setMenuOpen(
-              (
-                previous
-              ) =>
-                !previous
-            );
+            const willOpen = !menuOpen;
+            if (willOpen) setIsAccountMenuMounted(true);
+            setMenuOpen(willOpen);
 
             setNotificationOpen(
               false
@@ -2419,8 +2615,15 @@ const UserNavbar = ({
 
 
         {
-          menuOpen && (
-            <div className="dark-readable-account absolute right-0 mt-2 w-[min(80vw,15rem)] rounded-xl border border-gray-200 bg-[#EDF4EE] shadow-2xl z-50 overflow-hidden p-2">
+          isAccountMenuMounted && (
+            <div
+              aria-hidden={!menuOpen}
+              className={`dark-readable-account absolute right-0 mt-2 w-[min(80vw,15rem)] rounded-xl border border-gray-200 bg-white shadow-2xl z-50 overflow-hidden p-2.5 transition-opacity duration-150 ease-in-out motion-reduce:transition-none ${
+                menuOpen && isAccountMenuVisible
+                  ? "opacity-100"
+                  : "opacity-0 pointer-events-none"
+              }`}
+            >
 
               {/* =============================================
                   MY ACCOUNT
@@ -2431,7 +2634,7 @@ const UserNavbar = ({
                 onClick={
                   handleMyAccountClick
                 }
-                className="w-full rounded-lg bg-[#DDE7DF] hover:bg-[#d0dfd3] px-2.5 py-2 flex items-center gap-2 text-[#006A1E] mb-1.5 transition cursor-pointer"
+                className="w-full rounded-lg bg-gray-100 hover:bg-gray-200 px-2.5 py-2 flex items-center gap-2 text-[#006A1E] mb-2 transition cursor-pointer"
               >
 
                 <CircleUserRound
@@ -2450,7 +2653,7 @@ const UserNavbar = ({
                   DARK MODE
               ============================================= */}
 
-              <div className="w-full flex items-center justify-between px-1.5 py-1.5 text-left text-gray-500">
+              <div className="w-full flex items-center justify-between px-2.5 py-2 text-left text-gray-500">
 
                 <span className="flex items-center gap-1.5 text-sm leading-none">
 
@@ -2490,7 +2693,7 @@ const UserNavbar = ({
 
 
               {isFarmer && (
-                <div className="w-full px-1.5 py-1 text-left text-gray-500">
+                <div className="w-full px-2.5 py-1 text-left text-gray-500">
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-1.5 text-xs text-gray-700">
                       <Languages size={15} />
@@ -2548,7 +2751,7 @@ const UserNavbar = ({
                   MENU ITEMS
               ============================================= */}
 
-              <div className="space-y-0.5">
+              <div className="space-y-1">
 
                 {
                   effectiveMenuItems.map(
@@ -2595,8 +2798,8 @@ const UserNavbar = ({
                               false
                             );
                           }}
-                          className={`w-full flex items-center gap-1.5 px-1.5 py-1.5 text-left transition cursor-pointer ${isLogout
-                              ? "mt-0.5 pt-2 border-t border-gray-300 text-red-600 hover:text-red-700"
+                          className={`w-full flex items-center gap-1.5 px-2.5 py-2 text-left transition cursor-pointer ${isLogout
+                              ? "mt-1 pt-2 border-t border-gray-300 text-red-600 hover:text-red-700"
                               : "text-gray-500 hover:text-gray-700"
                             }`}
                         >

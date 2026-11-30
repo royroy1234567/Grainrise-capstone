@@ -65,9 +65,46 @@ html:not(.light) body {
   background: #ffffff;
 }
 
+.grainrise-loading-background {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.grainrise-loading-grain {
+  position: absolute;
+  width: 10px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(to bottom, var(--grain-light), #d4a017, var(--grain-dark));
+  clip-path: polygon(50% 0%, 82% 18%, 100% 50%, 82% 82%, 50% 100%, 18% 82%, 0% 50%, 18% 18%);
+  opacity: 0.12;
+  animation: grainrise-loading-grain-float 8s ease-in-out infinite;
+}
+
+@keyframes grainrise-loading-grain-float {
+  0%,
+  100% {
+    opacity: 0.14;
+    transform: translate3d(0, 0, 0) rotate(var(--grain-angle));
+  }
+  50% {
+    opacity: 0.32;
+    transform: translate3d(12px, -20px, 0) rotate(calc(var(--grain-angle) + 12deg));
+  }
+}
+
 html.dark .global-loading-screen,
 html:not(.light) .global-loading-screen {
   background: var(--bg-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grainrise-loading-grain {
+    animation: none;
+  }
 }
 
 html.light body {
@@ -155,17 +192,20 @@ h1, h2, h3, h4, h5, h6 {
   background: var(--scrollbar-track);
 }
 
-.user-sidebar-scrollbar {
+.user-sidebar-scrollbar,
+.user-notification-scrollbar {
   scrollbar-width: none;
 }
 
-.user-sidebar-scrollbar::-webkit-scrollbar {
+.user-sidebar-scrollbar::-webkit-scrollbar,
+.user-notification-scrollbar::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
 }
 
-.user-sidebar-scrollbar::-webkit-scrollbar-button {
+.user-sidebar-scrollbar::-webkit-scrollbar-button,
+.user-notification-scrollbar::-webkit-scrollbar-button {
   display: none;
   width: 0;
   height: 0;
@@ -645,7 +685,7 @@ html:not(.light) .dark-readable-navbar button.hover\:bg-gray-50:hover {
 
 html:not(.light) .dark-readable-navbar input {
   background-color: #182820 !important;
-  border-color: rgba(255,255,255,0.14) !important;
+  border-color: rgba(255,255,255,0.2) !important;
   color: #f8fafc !important;
 }
 
@@ -684,12 +724,12 @@ html:not(.light) .dark-readable-account {
   border-color: rgba(255,255,255,0.14) !important;
 }
 
-html:not(.light) .dark-readable-account button.bg-\[\#DDE7DF\] {
+html:not(.light) .dark-readable-account button.bg-gray-100 {
   background-color: #203b2a !important;
   color: #bbf7d0 !important;
 }
 
-html:not(.light) .dark-readable-account button.hover\:bg-\[\#d0dfd3\]:hover {
+html:not(.light) .dark-readable-account button.hover\:bg-gray-200:hover {
   background-color: #2d5139 !important;
 }
 
@@ -742,12 +782,12 @@ html:not(.light) .dark-readable-account {
   background-color: #16251d !important;
 }
 
-html:not(.light) .dark-readable-account .bg-\[\#DDE7DF\] {
+html:not(.light) .dark-readable-account .bg-gray-100 {
   background-color: #244331 !important;
   color: #d1fae5 !important;
 }
 
-html:not(.light) .dark-readable-account .hover\:bg-\[\#d0dfd3\]:hover {
+html:not(.light) .dark-readable-account .hover\:bg-gray-200:hover {
   background-color: #2d543d !important;
 }
 

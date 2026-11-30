@@ -51,10 +51,7 @@ function useInView(threshold = 0.12, rootMargin = '0px 0px -40px 0px') {
     const el = ref.current;
     if (!el) return;
     const obs = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) {
-        setInView(true);
-        obs.unobserve(el);
-      }
+      setInView(e.isIntersecting);
     }, { threshold, rootMargin });
     obs.observe(el);
     return () => obs.disconnect();

@@ -39,7 +39,7 @@ const WarehouseProcurementLayout = () => {
 
       {/* Overlay for mobile */}
       <div
-        className={`fixed inset-0 z-30 bg-black/20 backdrop-blur-sm transition-opacity duration-300 ease-in-out md:hidden ${
+        className={`fixed inset-0 z-[70] bg-black/20 backdrop-blur-sm transition-opacity duration-300 ease-in-out md:hidden ${
           sidebarOpen
             ? "opacity-100 pointer-events-auto"
             : "opacity-0 pointer-events-none"

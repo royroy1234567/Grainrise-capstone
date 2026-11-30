@@ -34,6 +34,7 @@ import {
 import { Link, useLocation } from "react-router-dom";
 import { translations, useLanguagePreference } from "../../lib/translations";
 import Logo from "../../assets/Logo.png";
+import LogoMask from "../../assets/Logo mask.png";
 
 export const getUserSidebarConfig = (role = "admin") => {
   const menuConfigs = {
@@ -1453,7 +1454,7 @@ const UserSidebar = ({
 
   return (
     <aside
-      className={`dark-readable-sidebar fixed md:relative inset-y-0 left-0 h-screen bg-white border-r border-gray-200 flex flex-col shrink-0 z-40 md:z-30 transition-all duration-300 ease-out will-change-transform select-none
+      className={`dark-readable-sidebar fixed md:relative inset-y-0 left-0 h-screen bg-white border-r border-gray-200 flex flex-col shrink-0 z-[80] md:z-30 transition-[width,transform] duration-300 ease-in-out will-change-transform select-none
         ${
           isOpen ? "translate-x-0" : "-translate-x-full"
         } md:translate-x-0 overflow-hidden
@@ -1464,17 +1465,24 @@ const UserSidebar = ({
       <div
         className={`h-16 flex items-center border-b border-gray-200 px-5 transition-all duration-300 ease-in-out shrink-0 ${
           isMinimized
-            ? "md:justify-center md:px-0"
+            ? "md:justify-center md:gap-0 md:px-0"
             : "justify-start"
         }`}
       >
-        <img
-          src={logo}
-          alt="GrainRise Logo"
-          className={`object-contain transition-all duration-300 ease-in-out ${
-            isMinimized ? "md:h-6 h-7" : "h-9 md:h-10 w-auto max-h-11"
-          }`}
-        />
+        <picture>
+          {isMinimized && (
+            <source media="(min-width: 768px)" srcSet={LogoMask} />
+          )}
+          <img
+            src={logo}
+            alt="GrainRise Logo"
+            className={`object-contain transition-all duration-300 ease-in-out ${
+              isMinimized
+                ? "h-7 w-auto md:h-10 md:w-auto"
+                : "h-10 md:h-10 w-auto max-h-11"
+            }`}
+          />
+        </picture>
 
         <button
           onClick={onClose}
@@ -1540,7 +1548,7 @@ const UserSidebar = ({
                       title={isMinimized ? item.label : ""}
                       className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-300 ease-in-out ${
                         isMinimized
-                          ? "md:justify-center md:px-0"
+                          ? "md:justify-center md:gap-0 md:px-0"
                           : "justify-start"
                       } ${
                         isActive
@@ -1551,10 +1559,10 @@ const UserSidebar = ({
                       {Icon && <Icon size={19} className="shrink-0" />}
 
                       <span
-                        className={`whitespace-nowrap transition-all duration-300 ease-in-out ${
+                        className={`whitespace-nowrap max-w-full overflow-hidden transition-[max-width,opacity] duration-300 ease-in-out ${
                           isMinimized
-                            ? "md:w-0 md:opacity-0 overflow-hidden"
-                            : "w-auto opacity-100"
+                            ? "md:max-w-0 md:opacity-0"
+                            : "opacity-100"
                         }`}
                       >
                         {item.label}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   Bell,
@@ -20,12 +20,22 @@ export default function NotificationsPage({
   isUpdating = false,
   error = "",
   showMarkAllAsRead = true,
+  isOpen = true,
   formatTime,
   onClose,
   onMarkAllAsRead,
   onNotificationView,
 }) {
+  const [isVisible, setIsVisible] = useState(false);
   const [filter, setFilter] = useState("all");
+  useEffect(() => {
+    const animationFrame = window.requestAnimationFrame(() => {
+      setIsVisible(isOpen);
+    });
+
+    return () => window.cancelAnimationFrame(animationFrame);
+  }, [isOpen]);
+
   const unreadNotifications = notifications.filter(
     (item) => !isNotificationRead(item, usesDatabaseNotifications)
   );
@@ -37,7 +47,10 @@ export default function NotificationsPage({
       role="dialog"
       aria-modal="true"
       aria-labelledby="mobile-notifications-title"
-      className="fixed inset-0 z-[60] flex flex-col bg-[#f7f9fc] text-slate-900 sm:hidden"
+      aria-hidden={!isOpen}
+      className={`fixed inset-0 z-[60] flex flex-col bg-[#f7f9fc] text-slate-900 transition-[transform,opacity] duration-300 ease-in-out motion-reduce:duration-0 sm:hidden ${
+        isVisible ? "translate-x-0 opacity-100" : "translate-x-full opacity-0"
+      }`}
     >
       <header
         className="border-b border-slate-200 bg-white px-4 pb-3"
