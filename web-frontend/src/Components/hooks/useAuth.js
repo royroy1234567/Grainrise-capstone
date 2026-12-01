@@ -5,6 +5,77 @@ const TOKEN_KEY = "grainrise_token";
 const USER_KEY = "grainrise_user";
 
 // ============================================================
+// IN-MEMORY SESSION VERIFICATION CACHE (NO PERSISTENT STORAGE)
+// Keyed strictly by active JWT token string with a bounded TTL.
+// Cleared immediately on logout, unauthorized, or token change.
+// ============================================================
+
+const VERIFIED_SESSION_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const verifiedProfileStatusByToken = new Map();
+const inFlightProfileVerifications = new Map();
+const verifiedAdminSessionsByToken = new Map();
+
+export const clearVerifiedSessionCache = () => {
+  verifiedProfileStatusByToken.clear();
+  inFlightProfileVerifications.clear();
+  verifiedAdminSessionsByToken.clear();
+};
+
+export const getVerifiedProfileStatus = (token) => {
+  if (!token || !isTokenValid(token)) {
+    return null;
+  }
+  const entry = verifiedProfileStatusByToken.get(token);
+  if (!entry) return null;
+  if (Date.now() - entry.verifiedAt > VERIFIED_SESSION_TTL_MS) {
+    verifiedProfileStatusByToken.delete(token);
+    return null;
+  }
+  return entry;
+};
+
+export const setVerifiedProfileStatus = (token, statusData) => {
+  if (!token || !isTokenValid(token) || !statusData) return;
+  verifiedProfileStatusByToken.set(token, {
+    role: String(statusData.role || "").trim().toLowerCase(),
+    mustChangePassword: Boolean(statusData.mustChangePassword),
+    profileIncomplete: Boolean(statusData.profileIncomplete),
+    verifiedAt: Date.now(),
+  });
+};
+
+export const getOrRunProfileVerification = (token, verifierFn) => {
+  if (!token) return verifierFn();
+  const existing = inFlightProfileVerifications.get(token);
+  if (existing) return existing;
+
+  const promise = Promise.resolve()
+    .then(() => verifierFn())
+    .finally(() => {
+      inFlightProfileVerifications.delete(token);
+    });
+
+  inFlightProfileVerifications.set(token, promise);
+  return promise;
+};
+
+export const isAdminSessionVerified = (token) => {
+  if (!token || !isTokenValid(token)) return false;
+  const verifiedAt = verifiedAdminSessionsByToken.get(token);
+  if (!verifiedAt) return false;
+  if (Date.now() - verifiedAt > VERIFIED_SESSION_TTL_MS) {
+    verifiedAdminSessionsByToken.delete(token);
+    return false;
+  }
+  return true;
+};
+
+export const setAdminSessionVerified = (token) => {
+  if (!token || !isTokenValid(token)) return;
+  verifiedAdminSessionsByToken.set(token, Date.now());
+};
+
+// ============================================================
 // TOKEN VALIDATION & SESSION UTILITIES
 // ============================================================
 
@@ -49,6 +120,7 @@ export const isTokenValid = (token) => {
 };
 
 export const clearAuthSession = () => {
+  clearVerifiedSessionCache();
   try {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
@@ -241,9 +313,11 @@ const useAuth = () => {
       if (!event || !event.data) return;
       const { type, token: msgToken, user: msgUser } = event.data;
       if (type === "LOGIN") {
+        clearVerifiedSessionCache();
         setToken(msgToken);
         setUser(msgUser);
       } else if (type === "LOGOUT") {
+        clearVerifiedSessionCache();
         setToken(null);
         setUser(null);
       }
@@ -286,6 +360,8 @@ const useAuth = () => {
       return;
     }
 
+    clearVerifiedSessionCache();
+
     localStorage.setItem(
       TOKEN_KEY,
       accessToken
@@ -297,6 +373,21 @@ const useAuth = () => {
         userData
       )
     );
+
+    // Prime in-memory verification cache when login/profile response already
+    // includes authoritative backend status flags, preventing a redundant
+    // immediate /auth/profile-status loader right after authentication.
+    if (
+      userData.role &&
+      (userData.must_change_password !== undefined ||
+        userData.profile_incomplete !== undefined)
+    ) {
+      setVerifiedProfileStatus(accessToken, {
+        role: userData.role,
+        mustChangePassword: Boolean(userData.must_change_password),
+        profileIncomplete: Boolean(userData.profile_incomplete),
+      });
+    }
 
     setToken(
       accessToken

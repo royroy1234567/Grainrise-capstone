@@ -20,6 +20,11 @@ import {
 } from "lucide-react";
 
 import SignaturePad from "../Minor-Components/SignaturePad";
+import ContractSignatureCard from "../Minor-Components/ContractSignatureCard";
+import {
+  deriveSignatureStatus,
+  downloadContractPdf,
+} from "../../utils/contractPdfGenerator";
 
 
 // ============================================================
@@ -507,6 +512,11 @@ export default function FarmerContractDetailsModal({
     setSignatureError,
   ] = useState("");
 
+  const [
+    isDownloadingPdf,
+    setIsDownloadingPdf,
+  ] = useState(false);
+
 
   // ==========================================================
   // RESET SIGNATURE STATE
@@ -572,16 +582,43 @@ export default function FarmerContractDetailsModal({
     status === "active";
 
 
-  const farmerSigned =
-    Boolean(
-      contract?.farmer_signature_path
+  const farmerSignatureUrl =
+    contract?.farmer_signature_path ||
+    contract?.farmer_signature ||
+    "";
+
+
+  const millerSignatureUrl =
+    contract?.miller_signature_path ||
+    contract?.miller_signature ||
+    "";
+
+
+  const farmerSignatureStatus =
+    deriveSignatureStatus(
+      contract?.farmer_signature_status,
+      farmerSignatureUrl
     );
 
 
-  const millerSigned =
-    Boolean(
-      contract?.miller_signature_path
+  const millerSignatureStatus =
+    deriveSignatureStatus(
+      contract?.miller_signature_status,
+      millerSignatureUrl
     );
+
+
+  const isPostingApplication =
+    String(
+      contract?.contract_source || ""
+    )
+      .trim()
+      .toLowerCase() === "posting_application" ||
+    String(
+      contract?.contract_source || ""
+    )
+      .trim()
+      .toLowerCase() === "application";
 
 
   const canRequestVoid =
@@ -593,8 +630,26 @@ export default function FarmerContractDetailsModal({
 
   const canSign =
     isActive &&
-    !farmerSigned &&
+    farmerSignatureStatus === "not_signed" &&
     Boolean(onSign);
+
+
+  const handleDownloadPdf = async () => {
+    if (!contract || isDownloadingPdf) {
+      return;
+    }
+
+    setIsDownloadingPdf(true);
+    try {
+      if (onDownload) {
+        await onDownload(contract);
+      } else {
+        await downloadContractPdf(contract);
+      }
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
 
 
   const canMarkCompleted =
@@ -1288,44 +1343,28 @@ export default function FarmerContractDetailsModal({
                 <DetailSection
                   icon={FileSignature}
                   title="Electronic Signatures"
-                  description="Signature status of both parties."
+                  description="Authentic electronic signatures are obscured by default for privacy. Use the eye button on each signature to reveal or hide it."
                 >
-                  <DetailItem
+                  <ContractSignatureCard
                     label="Farmer Signature"
-                    value={
-                      farmerSigned
-                        ? "Signed"
-                        : "Not Signed"
-                    }
+                    partyName={contract.farmer_name || contract.farm_name || "Farmer"}
+                    signatureUrl={farmerSignatureUrl}
+                    signatureStatus={farmerSignatureStatus}
+                    signedAt={contract.farmer_signed_at}
+                    resetKey={`${open}-${contract.contract_id}`}
                   />
 
-
-                  <DetailItem
-                    label="Farmer Signed At"
-                    value={
-                      formatDateTime(
-                        contract.farmer_signed_at
-                      )
-                    }
-                  />
-
-
-                  <DetailItem
+                  <ContractSignatureCard
                     label="Miller Signature"
-                    value={
-                      millerSigned
-                        ? "Signed"
-                        : "Not Signed"
-                    }
-                  />
-
-
-                  <DetailItem
-                    label="Miller Signed At"
-                    value={
-                      formatDateTime(
-                        contract.miller_signed_at
-                      )
+                    partyName={millerBusinessName !== "—" ? millerBusinessName : contract.miller_name}
+                    signatureUrl={millerSignatureUrl}
+                    signatureStatus={millerSignatureStatus}
+                    signedAt={contract.miller_signed_at}
+                    resetKey={`${open}-${contract.contract_id}`}
+                    notSignedHint={
+                      isPostingApplication
+                        ? "Not required for posting approval."
+                        : "No handwritten signature recorded."
                     }
                   />
                 </DetailSection>
@@ -1511,7 +1550,7 @@ export default function FarmerContractDetailsModal({
             FOOTER
         ================================================== */}
 
-        {(canRequestVoid || canMarkCompleted || canSign || (contract && onDownload)) && (
+        {(canRequestVoid || canMarkCompleted || canSign || Boolean(contract)) && (
           <div
             className="
               flex
@@ -1563,10 +1602,11 @@ export default function FarmerContractDetailsModal({
 
               {/* DOWNLOAD */}
 
-              {contract && onDownload && (
+              {contract && (
                 <button
                   type="button"
-                  onClick={onDownload}
+                  onClick={handleDownloadPdf}
+                  disabled={isDownloadingPdf}
                   className="
                     inline-flex
                     items-center
@@ -1583,11 +1623,22 @@ export default function FarmerContractDetailsModal({
                     text-slate-700
                     transition
                     hover:bg-slate-50
+                    disabled:cursor-not-allowed
+                    disabled:opacity-50
                     cursor-pointer
                   "
                 >
-                  <Download size={16} />
-                  Download Copy
+                  {isDownloadingPdf ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      Generating PDF...
+                    </>
+                  ) : (
+                    <>
+                      <Download size={16} />
+                      Download Copy
+                    </>
+                  )}
                 </button>
               )}
 

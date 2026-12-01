@@ -1,29 +1,39 @@
+import logging
+import uuid
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+
 from django.db import connection, transaction
-from api.chat_moderation import moderate_and_report_chat_message
+from django.utils import timezone
 
-# GRAINRISE
-# MILLER MANAGER > CONTRACTS
-# SERVICES
-#
-# SECURITY:
-# - supplier_profile_id must be resolved from authenticated JWT.
-# - miller users.user_id must be resolved from authenticated JWT.
-# - Never trust supplier_profile_id/user_id from React as ownership.
-#
-# TRANSACTION RULES:
-# - Farmer application quantity is already reserved on submission.
-# - Farmer bidding quantity is already reserved when bidding opens.
-# - Miller services do not reserve those quantities again.
+from api.farmer_function.contracts.helpers import (
+    persist_image_or_signature,
+    require_drawn_signature,
+    save_offer_signature_file,
+)
+from .selectors import (
+    compose_opportunity_terms,
+    get_miller_application_details,
+    get_miller_bidding_details,
+    get_miller_contract_details,
+    get_miller_posting_details,
+    parse_opportunity_terms,
+    resolve_authorized_branch_ids,
+)
 
-# BASIC HELPERS
+logger = logging.getLogger(__name__)
+
+
+# ============================================================
+# VALIDATION & PARSING HELPERS
+# ============================================================
 
 def _text(value, *, required=False, field_name="Value"):
     cleaned = str(value or "").strip()
     if required and not cleaned:
         raise ValueError(f"{field_name} is required.")
     return cleaned
+
 
 def _positive_id(value, field_name):
     try:
@@ -34,21 +44,23 @@ def _positive_id(value, field_name):
         raise ValueError(f"{field_name} is invalid.")
     return normalized
 
+
 def _positive_decimal(value, *, field_name, required=True):
-    if value is None or value == "":
+    if value is None or str(value).strip() == "":
         if required:
             raise ValueError(f"{field_name} is required.")
         return None
     try:
-        normalized = Decimal(str(value))
+        normalized = Decimal(str(value).strip().replace(",", ""))
     except (InvalidOperation, TypeError, ValueError) as exc:
         raise ValueError(f"{field_name} must be a valid number.") from exc
-    if normalized <= 0:
+    if not normalized.is_finite() or normalized <= 0:
         raise ValueError(f"{field_name} must be greater than zero.")
     return normalized
 
+
 def _date_value(value, *, field_name, required=True):
-    if value is None or value == "":
+    if value is None or str(value).strip() == "":
         if required:
             raise ValueError(f"{field_name} is required.")
         return None
@@ -57,9 +69,10 @@ def _date_value(value, *, field_name, required=True):
     if isinstance(value, date):
         return value
     try:
-        return date.fromisoformat(str(value).strip())
+        return date.fromisoformat(str(value).strip()[:10])
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{field_name} must use YYYY-MM-DD format.") from exc
+
 
 def _bool_value(value, *, field_name):
     if isinstance(value, bool):
@@ -67,224 +80,292 @@ def _bool_value(value, *, field_name):
     normalized = str(value or "").strip().lower()
     if normalized in {"true", "1", "yes", "on"}:
         return True
-    if normalized in {"false", "0", "no", "off"}:
+    if normalized in {"false", "0", "no", "off", ""}:
         return False
     raise ValueError(f"{field_name} must be true or false.")
 
-def _row_to_dict(cursor, row=None):
-    if row is None:
-        row = cursor.fetchone()
-    if row is None:
-        return None
-    return dict(zip([column[0] for column in cursor.description], row))
 
-def _next_reference(cursor, *, table_name, id_column, prefix):
-    allowed = {
-        ("contract_postings", "posting_id", "PST"),
-        ("farmer_bidding_offers", "offer_id", "OFF"),
-        ("contracts", "contract_id", "CON"),
-    }
-    if (table_name, id_column, prefix) not in allowed:
-        raise RuntimeError("Unsupported reference sequence.")
-    cursor.execute(
-        """
-        SELECT nextval(pg_get_serial_sequence(%s, %s))
-        """,
-        [table_name, id_column],
-    )
-    record_id = cursor.fetchone()[0]
-    return record_id, f"{prefix}-{date.today().year}-{record_id:06d}"
+def _normalize_product_type(value):
+    clean = _text(value, required=True, field_name="Product Type").lower().replace(" ", "_")
+    if clean in {"unmilled_palay", "unmilled", "palay"}:
+        return "Unmilled Palay"
+    if clean in {"milled_rice", "milled", "rice"}:
+        return "Milled Rice"
+    raise ValueError("Invalid Product Type. Must be Unmilled Palay or Milled Rice.")
 
-def _assert_active_miller(cursor, supplier_profile_id, miller_user_id=None):
-    supplier_profile_id = _positive_id(supplier_profile_id, "Miller Profile")
-    params = [supplier_profile_id]
+
+def _normalize_fulfillment_method(value):
+    clean = _text(value, required=True, field_name="Fulfillment Method").lower().replace(" ", "_")
+    if clean in {"buyer_pickup", "pickup"}:
+        return "Buyer Pickup"
+    if clean in {"farmer_delivery", "delivery"}:
+        return "Farmer Delivery"
+    raise ValueError("Invalid Fulfillment Method. Must be Buyer Pickup or Farmer Delivery.")
+
+
+def _location_text(*parts):
+    cleaned = [str(part).strip() for part in parts if part and str(part).strip()]
+    return ", ".join(cleaned) or "To be coordinated by both parties."
+
+
+def _assert_active_miller_branch(cursor, supplier_profile_id, miller_user_id=None):
+    """
+    Verify that the target supplier_profile_id belongs to an active Miller Manager
+    (and specifically to `miller_user_id` when provided).
+    """
+    sp_id = _positive_id(supplier_profile_id, "Miller Branch")
+    params = [sp_id]
     user_clause = ""
     if miller_user_id is not None:
-        miller_user_id = _positive_id(miller_user_id, "Authenticated Miller")
+        uid = _positive_id(miller_user_id, "Authenticated Miller")
         user_clause = "AND u.user_id = %s"
-        params.append(miller_user_id)
+        params.append(uid)
+
     cursor.execute(
         f"""
-        SELECT sp.supplier_profile_id, sp.user_id
+        SELECT
+            sp.supplier_profile_id,
+            sp.user_id,
+            sp.business_name,
+            sp.street_address,
+            sp.barangay,
+            sp.municipality,
+            sp.province,
+            sp.postal_code
         FROM supplier_profiles sp
         INNER JOIN users u ON u.user_id = sp.user_id
         WHERE sp.supplier_profile_id = %s
           {user_clause}
-          AND u.user_role::text = 'miller_manager'
-          AND u.status::text = 'active'
+          AND u.user_role = 'miller_manager'
+          AND u.status = 'active'
         LIMIT 1
         """,
         params,
     )
     row = cursor.fetchone()
     if not row:
-        raise ValueError("Miller Manager account is unavailable or inactive.")
-    return {"supplier_profile_id": row[0], "user_id": row[1]}
+        raise ValueError("Authorized Miller Manager branch is unavailable or inactive.")
+    return {
+        "supplier_profile_id": row[0],
+        "user_id": row[1],
+        "business_name": row[2],
+        "street_address": row[3] or "",
+        "barangay": row[4] or "",
+        "municipality": row[5] or "",
+        "province": row[6] or "",
+        "postal_code": row[7] or "",
+    }
 
-def _adjust_reserved_stock(cursor, farm_product_id, quantity_change):
-    cursor.execute(
-        """
-        SELECT total_stock_quantity_kg, reserved_committed_quantity_kg
-        FROM farm_products
-        WHERE farm_product_id = %s
-        FOR UPDATE
-        """,
-        [farm_product_id],
-    )
-    row = cursor.fetchone()
-    if not row:
-        raise ValueError("Farmer Inventory product was not found.")
-    total_stock = Decimal(str(row[0]))
-    current_reserved = Decimal(str(row[1] or 0))
-    new_reserved = current_reserved + Decimal(str(quantity_change))
-    if new_reserved < 0:
-        raise ValueError("Inventory reservation cannot be lower than zero.")
-    if new_reserved > total_stock:
-        raise ValueError("Inventory reservation cannot exceed total stock.")
-    cursor.execute(
-        """
-        UPDATE farm_products
-        SET reserved_committed_quantity_kg = %s,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE farm_product_id = %s
-        """,
-        [new_reserved, farm_product_id],
-    )
 
-def _consume_reserved_stock(cursor, farm_product_id, quantity):
-    quantity = Decimal(str(quantity))
-    cursor.execute(
-        """
-        SELECT total_stock_quantity_kg, reserved_committed_quantity_kg
-        FROM farm_products
-        WHERE farm_product_id=%s
-        FOR UPDATE
-        """,
-        [farm_product_id],
-    )
-    row = cursor.fetchone()
-    if not row:
-        raise ValueError("Farmer Inventory product was not found.")
-    total_stock = Decimal(str(row[0]))
-    reserved = Decimal(str(row[1] or 0))
-    if reserved < quantity or total_stock < quantity:
-        raise ValueError("The contract quantity is no longer fully reserved in Farmer Inventory.")
-    cursor.execute(
-        """
-        UPDATE farm_products
-        SET total_stock_quantity_kg=total_stock_quantity_kg-%s,
-            reserved_committed_quantity_kg=reserved_committed_quantity_kg-%s,
-            updated_at=CURRENT_TIMESTAMP
-        WHERE farm_product_id=%s
-        """,
-        [quantity, quantity, farm_product_id],
-    )
+def _resolve_target_branch_id(default_supplier_profile_id, data, miller_user_id=None):
+    requested = None
+    if isinstance(data, dict):
+        requested = data.get("supplier_profile_id") or data.get("branch_id")
+    if requested not in (None, ""):
+        target_id = _positive_id(requested, "Receiving Miller Branch")
+        if miller_user_id is not None:
+            resolve_authorized_branch_ids(miller_user_id, target_id)
+        return target_id
+    return _positive_id(default_supplier_profile_id, "Miller Branch")
 
-def _location_text(*parts):
-    cleaned = [str(part).strip() for part in parts if part and str(part).strip()]
-    return ", ".join(cleaned) or "To be coordinated by both parties."
 
-# POSTINGS
+# ============================================================
+# SEGMENT 2: POSTINGS (SHARED WITH FARMER OPPORTUNITIES)
+# ============================================================
 
-@transaction.atomic
-def create_posting(supplier_profile_id, data):
+def _validate_posting_payload(data, *, target_supplier_profile_id, product_image_file=None):
     data = data or {}
+    today = timezone.localdate()
+
     application_deadline = _date_value(
         data.get("application_deadline"), field_name="Application Deadline"
     )
     fulfillment_date = _date_value(
         data.get("required_fulfillment_date"), field_name="Required Fulfillment Date"
     )
-    product_type = _text(data.get("product_type"), required=True, field_name="Product Type").lower()
-    rice_variety = _text(data.get("rice_variety"), required=True, field_name="Rice Variety")
-    product_grade = _text(data.get("product_grade")) or None
-    product_image = _text(data.get("product_image")) or None
-    product_description = _text(data.get("product_description")) or None
-    quantity = _positive_decimal(data.get("required_quantity_kg"), field_name="Required Quantity")
-    buying_price = _positive_decimal(data.get("buying_price_per_kg"), field_name="Buying Price")
-    partial_allowed = _bool_value(data.get("partial_quantity_allowed", False), field_name="Partial Quantity")
-    negotiation_allowed = _bool_value(data.get("price_negotiation_allowed", False), field_name="Price Negotiation")
-    fulfillment_method = _text(
-        data.get("fulfillment_method"), required=True, field_name="Fulfillment Method"
-    ).lower()
-    province = _text(data.get("fulfillment_province"), required=True, field_name="Province")
-    municipality = _text(data.get("fulfillment_municipality"), required=True, field_name="Municipality")
-    barangay = _text(data.get("fulfillment_barangay"), required=True, field_name="Barangay")
-    street = _text(data.get("fulfillment_street_address"), required=True, field_name="Street Address")
-    postal = _text(data.get("fulfillment_postal_code")) or None
-    terms = _text(data.get("proposed_deal_terms")) or None
-    notes = _text(data.get("additional_notes_to_farmers")) or None
-    if product_type not in {"unmilled_palay", "milled_rice"}:
-        raise ValueError("Invalid Product Type.")
-    if fulfillment_method not in {"buyer_pickup", "farmer_delivery"}:
-        raise ValueError("Invalid Fulfillment Method.")
-    if application_deadline < date.today():
+    if application_deadline < today:
         raise ValueError("Application Deadline cannot be in the past.")
     if fulfillment_date < application_deadline:
         raise ValueError("Required Fulfillment Date cannot be before Application Deadline.")
-    with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
-        posting_id, posting_code = _next_reference(
-            cursor, table_name="contract_postings", id_column="posting_id", prefix="PST"
+
+    product_type = _normalize_product_type(data.get("product_type"))
+    rice_variety = _text(data.get("rice_variety"), required=True, field_name="Rice Variety")
+    product_grade = _text(data.get("product_grade")) or None
+    product_description = _text(data.get("product_description")) or None
+    quantity = _positive_decimal(data.get("required_quantity_kg"), field_name="Required Quantity")
+    buying_price = _positive_decimal(data.get("buying_price_per_kg"), field_name="Buying Price")
+    partial_allowed = _bool_value(
+        data.get("partial_quantity_allowed", False), field_name="Partial Quantity Allowed"
+    )
+    negotiation_allowed = _bool_value(
+        data.get("price_negotiation_allowed", False), field_name="Price Negotiation Allowed"
+    )
+    fulfillment_method = _normalize_fulfillment_method(data.get("fulfillment_method"))
+
+    raw_image = product_image_file if product_image_file is not None else data.get("product_image")
+    stored_image = (
+        persist_image_or_signature(
+            raw_image,
+            subfolder="contract_postings",
+            owner_id=target_supplier_profile_id,
         )
-        cursor.execute(
-            """
-            INSERT INTO contract_postings (
-                posting_id, posting_code, supplier_profile_id,
-                application_deadline, product_type, rice_variety,
-                product_image, product_description, product_grade,
-                required_quantity_kg, buying_price_per_kg,
-                required_fulfillment_date, partial_quantity_allowed,
-                price_negotiation_allowed, fulfillment_method,
-                fulfillment_province, fulfillment_municipality,
-                fulfillment_postal_code, fulfillment_barangay,
-                fulfillment_street_address, proposed_deal_terms,
-                additional_notes_to_farmers, posting_status,
-                created_at, updated_at
-            ) VALUES (
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, 'open', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-            )
-            RETURNING *
-            """,
-            [
-                posting_id, posting_code, supplier_profile_id,
-                application_deadline, product_type, rice_variety,
-                product_image, product_description, product_grade,
-                quantity, buying_price, fulfillment_date,
-                partial_allowed, negotiation_allowed, fulfillment_method,
-                province, municipality, postal, barangay, street,
-                terms, notes,
-            ],
-        )
-        return _row_to_dict(cursor)
+        if raw_image
+        else None
+    )
+
+    pickup_loc = None
+    if fulfillment_method == "Buyer Pickup":
+        prov = _text(data.get("fulfillment_province"))
+        mun = _text(data.get("fulfillment_municipality"))
+        brgy = _text(data.get("fulfillment_barangay"))
+        street = _text(data.get("fulfillment_street_address"))
+        postal = _text(data.get("fulfillment_postal_code"))
+        if any([prov, mun, brgy, street]):
+            pickup_loc = {
+                "street": street,
+                "barangay": brgy,
+                "municipality": mun,
+                "province": prov,
+                "postal": postal,
+            }
+
+    terms_raw = data.get("proposed_deal_terms") or data.get("proposed_terms")
+    notes_raw = data.get("additional_notes_to_farmers") or data.get("additional_notes")
+    composed_terms = compose_opportunity_terms(terms_raw, notes_raw, pickup_loc)
+
+    deadline_dt = f"{application_deadline.isoformat()} 23:59:59"
+
+    return {
+        "application_deadline_dt": deadline_dt,
+        "product_type": product_type,
+        "rice_variety": rice_variety[:100],
+        "product_grade": product_grade[:100] if product_grade else None,
+        "product_description": product_description,
+        "product_image": stored_image,
+        "required_quantity_kg": quantity,
+        "buying_price_per_kg": buying_price,
+        "required_fulfillment_date": fulfillment_date,
+        "partial_quantity_allowed": 1 if partial_allowed else 0,
+        "price_negotiation_allowed": 1 if negotiation_allowed else 0,
+        "fulfillment_method": fulfillment_method,
+        "proposed_terms": composed_terms,
+    }
+
 
 @transaction.atomic
-def edit_posting(supplier_profile_id, posting_id, data):
-    posting_id = _positive_id(posting_id, "Posting ID")
-    data = data or {}
+def create_posting(
+    supplier_profile_id,
+    data,
+    *,
+    miller_user_id=None,
+    product_image_file=None,
+):
+    target_branch_id = _resolve_target_branch_id(
+        supplier_profile_id, data, miller_user_id=miller_user_id
+    )
+    validated = _validate_posting_payload(
+        data,
+        target_supplier_profile_id=target_branch_id,
+        product_image_file=product_image_file,
+    )
+
     with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
+        _assert_active_miller_branch(cursor, target_branch_id, miller_user_id=miller_user_id)
+        opp_code = f"OPP-{timezone.localdate().year}-{uuid.uuid4().hex[:6].upper()}"
+
         cursor.execute(
             """
-            SELECT posting_status
-            FROM contract_postings
-            WHERE posting_id = %s AND supplier_profile_id = %s
+            INSERT INTO existing_grainrise_farmer_contract_opportunities (
+                supplier_profile_id,
+                opportunity_code,
+                product_type,
+                rice_variety,
+                product_description,
+                product_image,
+                product_grade,
+                required_quantity_kg,
+                buying_price_per_kg,
+                required_fulfillment_date,
+                fulfillment_method,
+                partial_quantity_allowed,
+                price_negotiation_allowed,
+                proposed_terms,
+                application_deadline,
+                opportunity_status
+            ) VALUES (
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open'
+            )
+            """,
+            [
+                target_branch_id,
+                opp_code,
+                validated["product_type"],
+                validated["rice_variety"],
+                validated["product_description"],
+                validated["product_image"],
+                validated["product_grade"],
+                validated["required_quantity_kg"],
+                validated["buying_price_per_kg"],
+                validated["required_fulfillment_date"],
+                validated["fulfillment_method"],
+                validated["partial_quantity_allowed"],
+                validated["price_negotiation_allowed"],
+                validated["proposed_terms"],
+                validated["application_deadline_dt"],
+            ],
+        )
+        opp_id = cursor.lastrowid
+
+    details = get_miller_posting_details(
+        target_branch_id, opp_id, miller_user_id=miller_user_id
+    )
+    return details["posting"] if details else {"posting_id": opp_id, "posting_code": opp_code}
+
+
+@transaction.atomic
+def edit_posting(
+    supplier_profile_id,
+    posting_id,
+    data,
+    *,
+    miller_user_id=None,
+    product_image_file=None,
+):
+    posting_id = _positive_id(posting_id, "Posting ID")
+    if miller_user_id is not None:
+        branch_ids, _ = resolve_authorized_branch_ids(miller_user_id)
+    else:
+        branch_ids = [_positive_id(supplier_profile_id, "Miller Branch")]
+
+    placeholders = ", ".join(["%s"] * len(branch_ids))
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"""
+            SELECT opportunity_id, supplier_profile_id, opportunity_status
+            FROM existing_grainrise_farmer_contract_opportunities
+            WHERE opportunity_id = %s
+              AND supplier_profile_id IN ({placeholders})
             FOR UPDATE
             """,
-            [posting_id, supplier_profile_id],
+            [posting_id] + branch_ids,
         )
         row = cursor.fetchone()
         if not row:
-            raise ValueError("Posting was not found.")
-        if row[0] != "open":
+            raise ValueError("Posting was not found or does not belong to your account.")
+        owner_branch_id = row[1]
+        current_status = str(row[2] or "").strip().lower()
+
+        _assert_active_miller_branch(cursor, owner_branch_id, miller_user_id=miller_user_id)
+
+        if current_status != "open":
             raise ValueError("Only open Postings can be edited.")
+
         cursor.execute(
             """
             SELECT COUNT(*)
-            FROM farmer_contract_applications
-            WHERE posting_id = %s
+            FROM existing_grainrise_farmer_contract_applications
+            WHERE opportunity_id = %s
             """,
             [posting_id],
         )
@@ -294,106 +375,160 @@ def edit_posting(supplier_profile_id, posting_id, data):
                 "Close it and create a new Posting if the terms must change."
             )
 
-        # Reuse the same validation surface as Create Posting.
-        application_deadline = _date_value(data.get("application_deadline"), field_name="Application Deadline")
-        fulfillment_date = _date_value(data.get("required_fulfillment_date"), field_name="Required Fulfillment Date")
-        product_type = _text(data.get("product_type"), required=True, field_name="Product Type").lower()
-        rice_variety = _text(data.get("rice_variety"), required=True, field_name="Rice Variety")
-        quantity = _positive_decimal(data.get("required_quantity_kg"), field_name="Required Quantity")
-        buying_price = _positive_decimal(data.get("buying_price_per_kg"), field_name="Buying Price")
-        partial_allowed = _bool_value(data.get("partial_quantity_allowed", False), field_name="Partial Quantity")
-        negotiation_allowed = _bool_value(data.get("price_negotiation_allowed", False), field_name="Price Negotiation")
-        fulfillment_method = _text(data.get("fulfillment_method"), required=True, field_name="Fulfillment Method").lower()
-        if product_type not in {"unmilled_palay", "milled_rice"}:
-            raise ValueError("Invalid Product Type.")
-        if fulfillment_method not in {"buyer_pickup", "farmer_delivery"}:
-            raise ValueError("Invalid Fulfillment Method.")
-        if application_deadline < date.today():
-            raise ValueError("Application Deadline cannot be in the past.")
-        if fulfillment_date < application_deadline:
-            raise ValueError("Required Fulfillment Date cannot be before Application Deadline.")
+        validated = _validate_posting_payload(
+            data,
+            target_supplier_profile_id=owner_branch_id,
+            product_image_file=product_image_file,
+        )
+
         cursor.execute(
             """
-            UPDATE contract_postings
-            SET application_deadline=%s, product_type=%s, rice_variety=%s,
-                product_image=%s, product_description=%s, product_grade=%s,
-                required_quantity_kg=%s, buying_price_per_kg=%s,
-                required_fulfillment_date=%s, partial_quantity_allowed=%s,
-                price_negotiation_allowed=%s, fulfillment_method=%s,
-                fulfillment_province=%s, fulfillment_municipality=%s,
-                fulfillment_postal_code=%s, fulfillment_barangay=%s,
-                fulfillment_street_address=%s, proposed_deal_terms=%s,
-                additional_notes_to_farmers=%s, updated_at=CURRENT_TIMESTAMP
-            WHERE posting_id=%s AND supplier_profile_id=%s
-            RETURNING *
+            UPDATE existing_grainrise_farmer_contract_opportunities
+            SET product_type = %s,
+                rice_variety = %s,
+                product_description = %s,
+                product_image = %s,
+                product_grade = %s,
+                required_quantity_kg = %s,
+                buying_price_per_kg = %s,
+                required_fulfillment_date = %s,
+                fulfillment_method = %s,
+                partial_quantity_allowed = %s,
+                price_negotiation_allowed = %s,
+                proposed_terms = %s,
+                application_deadline = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE opportunity_id = %s
+              AND supplier_profile_id = %s
             """,
             [
-                application_deadline, product_type, rice_variety,
-                _text(data.get("product_image")) or None,
-                _text(data.get("product_description")) or None,
-                _text(data.get("product_grade")) or None,
-                quantity, buying_price, fulfillment_date,
-                partial_allowed, negotiation_allowed, fulfillment_method,
-                _text(data.get("fulfillment_province"), required=True, field_name="Province"),
-                _text(data.get("fulfillment_municipality"), required=True, field_name="Municipality"),
-                _text(data.get("fulfillment_postal_code")) or None,
-                _text(data.get("fulfillment_barangay"), required=True, field_name="Barangay"),
-                _text(data.get("fulfillment_street_address"), required=True, field_name="Street Address"),
-                _text(data.get("proposed_deal_terms")) or None,
-                _text(data.get("additional_notes_to_farmers")) or None,
-                posting_id, supplier_profile_id,
+                validated["product_type"],
+                validated["rice_variety"],
+                validated["product_description"],
+                validated["product_image"],
+                validated["product_grade"],
+                validated["required_quantity_kg"],
+                validated["buying_price_per_kg"],
+                validated["required_fulfillment_date"],
+                validated["fulfillment_method"],
+                validated["partial_quantity_allowed"],
+                validated["price_negotiation_allowed"],
+                validated["proposed_terms"],
+                validated["application_deadline_dt"],
+                posting_id,
+                owner_branch_id,
             ],
         )
-        return _row_to_dict(cursor)
+
+    details = get_miller_posting_details(
+        owner_branch_id, posting_id, miller_user_id=miller_user_id
+    )
+    return details["posting"] if details else {"posting_id": posting_id}
+
 
 @transaction.atomic
-def close_posting(supplier_profile_id, posting_id):
+def close_posting(supplier_profile_id, posting_id, *, miller_user_id=None):
     posting_id = _positive_id(posting_id, "Posting ID")
+    if miller_user_id is not None:
+        branch_ids, _ = resolve_authorized_branch_ids(miller_user_id)
+    else:
+        branch_ids = [_positive_id(supplier_profile_id, "Miller Branch")]
+
+    placeholders = ", ".join(["%s"] * len(branch_ids))
+
     with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
+        cursor.execute(
+            f"""
+            SELECT opportunity_id, supplier_profile_id, opportunity_code, opportunity_status
+            FROM existing_grainrise_farmer_contract_opportunities
+            WHERE opportunity_id = %s
+              AND supplier_profile_id IN ({placeholders})
+            FOR UPDATE
+            """,
+            [posting_id] + branch_ids,
+        )
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError("Posting was not found or does not belong to your account.")
+        owner_branch_id = row[1]
+        opp_code = row[2]
+        current_status = str(row[3] or "").strip().lower()
+
+        _assert_active_miller_branch(cursor, owner_branch_id, miller_user_id=miller_user_id)
+
+        if current_status != "open":
+            raise ValueError("Posting is no longer open and cannot be closed.")
+
         cursor.execute(
             """
-            UPDATE contract_postings
-            SET posting_status='closed', updated_at=CURRENT_TIMESTAMP
-            WHERE posting_id=%s AND supplier_profile_id=%s AND posting_status='open'
-            RETURNING posting_id, posting_code, posting_status, updated_at
+            UPDATE existing_grainrise_farmer_contract_opportunities
+            SET opportunity_status = 'closed',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE opportunity_id = %s
+              AND supplier_profile_id = %s
+              AND opportunity_status = 'open'
             """,
-            [posting_id, supplier_profile_id],
+            [posting_id, owner_branch_id],
         )
-        result = _row_to_dict(cursor)
-        if not result:
-            raise ValueError("Posting was not found or is no longer open.")
-        return result
 
-# BIDDING OFFERS
+    return {
+        "posting_id": posting_id,
+        "posting_code": opp_code,
+        "posting_status": "closed",
+    }
+
+
+# ============================================================
+# SEGMENT 1: BIDDING OFFERS
+# ============================================================
 
 def _validate_offer_payload(data):
     data = data or {}
-    price = _positive_decimal(data.get("offered_buying_price_per_kg"), field_name="Offered Buying Price")
-    quantity = _positive_decimal(data.get("offered_quantity_kg"), field_name="Offered Quantity")
-    fulfillment_date = _date_value(data.get("proposed_fulfillment_date"), field_name="Proposed Fulfillment Date")
-    fulfillment_method = _text(data.get("fulfillment_method"), required=True, field_name="Fulfillment Method").lower()
-    if fulfillment_method not in {"buyer_pickup", "farmer_delivery"}:
-        raise ValueError("Invalid Fulfillment Method.")
-    signature = _text(data.get("miller_signature_path"), required=True, field_name="Electronic Signature")
+    price = _positive_decimal(
+        data.get("offered_buying_price_per_kg") or data.get("offered_price_per_kg"),
+        field_name="Offered Buying Price",
+    )
+    quantity = _positive_decimal(
+        data.get("offered_quantity_kg"), field_name="Offered Quantity"
+    )
+    fulfillment_date = _date_value(
+        data.get("proposed_fulfillment_date"), field_name="Proposed Fulfillment Date"
+    )
+    fulfillment_method = _normalize_fulfillment_method(data.get("fulfillment_method"))
+    signature = require_drawn_signature(
+        data.get("miller_signature_path") or data.get("signature"),
+        label="Miller electronic signature",
+    )
+
     return {
         "price": price,
         "quantity": quantity,
         "fulfillment_date": fulfillment_date,
         "fulfillment_method": fulfillment_method,
         "terms": _text(data.get("proposed_terms")) or None,
-        "notes": _text(data.get("additional_notes_to_farmer")) or None,
+        "notes": _text(
+            data.get("additional_notes_to_farmer") or data.get("additional_notes")
+        )
+        or None,
         "signature": signature,
     }
+
 
 def _lock_open_bidding(cursor, bidding_id):
     cursor.execute(
         """
-        SELECT bidding_id, farmer_user_id, quantity_open_for_bidding_kg,
-               minimum_acceptable_price_per_kg, preferred_fulfillment_date,
-               bidding_deadline, bidding_status
-        FROM farmer_open_biddings
-        WHERE bidding_id=%s
+        SELECT
+            b.bidding_id,
+            b.farm_profile_id,
+            b.farm_product_id,
+            b.quantity_open_kg,
+            b.minimum_price_per_kg,
+            b.preferred_fulfillment_date,
+            b.bidding_deadline_at,
+            b.bidding_status,
+            b.bidding_code
+        FROM existing_grainrise_farmer_open_biddings b
+        WHERE b.bidding_id = %s
         FOR UPDATE
         """,
         [bidding_id],
@@ -401,686 +536,901 @@ def _lock_open_bidding(cursor, bidding_id):
     row = cursor.fetchone()
     if not row:
         raise ValueError("Farmer bidding was not found.")
-    if row[6] != "open":
+    if str(row[7] or "").strip().lower() != "open":
         raise ValueError("This Farmer bidding is no longer open.")
-    if row[5] and row[5] < datetime.now():
-        raise ValueError("The bidding deadline has already passed.")
-    return row
+
+    deadline = row[6]
+    if deadline:
+        now_naive = timezone.localtime(timezone.now()).replace(tzinfo=None)
+        dl_naive = deadline.replace(tzinfo=None) if getattr(deadline, "tzinfo", None) else deadline
+        if dl_naive <= now_naive:
+            raise ValueError("The bidding deadline has already passed.")
+
+    # Compute remaining quantity after any accepted offers
+    cursor.execute(
+        """
+        SELECT COALESCE(SUM(offered_quantity_kg), 0)
+        FROM existing_grainrise_farmer_bidding_offers
+        WHERE bidding_id = %s
+          AND offer_status = 'Accepted'
+        """,
+        [bidding_id],
+    )
+    already_accepted = Decimal(str(cursor.fetchone()[0] or 0))
+    remaining_qty = max(Decimal("0"), Decimal(str(row[3] or 0)) - already_accepted)
+
+    return {
+        "bidding_id": row[0],
+        "farm_profile_id": row[1],
+        "farm_product_id": row[2],
+        "quantity_open_kg": Decimal(str(row[3] or 0)),
+        "remaining_quantity_kg": remaining_qty,
+        "minimum_price_per_kg": Decimal(str(row[4])) if row[4] is not None else None,
+        "preferred_fulfillment_date": row[5],
+        "bidding_deadline_at": deadline,
+        "bidding_status": row[7],
+        "bidding_code": row[8],
+    }
+
 
 @transaction.atomic
-def submit_offer(supplier_profile_id, bidding_id, data):
+def submit_offer(supplier_profile_id, bidding_id, data, *, miller_user_id=None):
     bidding_id = _positive_id(bidding_id, "Bidding ID")
+    target_branch_id = _resolve_target_branch_id(
+        supplier_profile_id, data, miller_user_id=miller_user_id
+    )
     offer = _validate_offer_payload(data)
+
+    if offer["fulfillment_date"] < timezone.localdate():
+        raise ValueError("Proposed Fulfillment Date cannot be in the past.")
+
+    if miller_user_id is not None:
+        branch_ids, _ = resolve_authorized_branch_ids(miller_user_id)
+    else:
+        branch_ids = [target_branch_id]
+    placeholders = ", ".join(["%s"] * len(branch_ids))
+
     with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
+        _assert_active_miller_branch(cursor, target_branch_id, miller_user_id=miller_user_id)
         bidding = _lock_open_bidding(cursor, bidding_id)
-        bidding_quantity = Decimal(str(bidding[2]))
-        minimum_price = Decimal(str(bidding[3])) if bidding[3] is not None else None
-        if offer["quantity"] > bidding_quantity:
-            raise ValueError("Offered Quantity exceeds the quantity open for bidding.")
-        if minimum_price is not None and offer["price"] < minimum_price:
-            raise ValueError("Offered Buying Price is below the Farmer's minimum acceptable price.")
-        if offer["fulfillment_date"] < date.today():
-            raise ValueError("Proposed Fulfillment Date cannot be in the past.")
+
+        if offer["quantity"] > bidding["remaining_quantity_kg"]:
+            raise ValueError(
+                f"Offered Quantity ({offer['quantity']} kg) exceeds the remaining quantity open for bidding ({bidding['remaining_quantity_kg']} kg)."
+            )
+        if bidding["minimum_price_per_kg"] is not None and offer["price"] < bidding["minimum_price_per_kg"]:
+            raise ValueError(
+                f"Offered Buying Price must be at least ₱{bidding['minimum_price_per_kg']:,.2f}/kg."
+            )
+
         cursor.execute(
-            """
-            SELECT offer_id FROM farmer_bidding_offers
-            WHERE bidding_id=%s AND supplier_profile_id=%s
+            f"""
+            SELECT bidding_offer_id, offer_status
+            FROM existing_grainrise_farmer_bidding_offers
+            WHERE bidding_id = %s
+              AND supplier_profile_id IN ({placeholders})
+              AND offer_status IN ('Pending', 'Accepted')
             LIMIT 1
             """,
-            [bidding_id, supplier_profile_id],
+            [bidding_id] + branch_ids,
         )
         if cursor.fetchone():
-            raise ValueError("Your Miller business already has an offer for this bidding.")
-        offer_id, offer_code = _next_reference(
-            cursor, table_name="farmer_bidding_offers", id_column="offer_id", prefix="OFF"
-        )
+            raise ValueError("Your Miller business already has an active offer for this bidding.")
+
+        offer_code = f"OFF-{timezone.localdate().year}-{uuid.uuid4().hex[:6].upper()}"
         cursor.execute(
             """
-            INSERT INTO farmer_bidding_offers (
-                offer_id, offer_code, bidding_id, supplier_profile_id,
-                offered_buying_price_per_kg, offered_quantity_kg,
-                proposed_fulfillment_date, fulfillment_method,
-                proposed_terms, additional_notes_to_farmer,
-                miller_signature_path, miller_signed_at,
-                offer_status, responded_at, created_at, updated_at
+            INSERT INTO existing_grainrise_farmer_bidding_offers (
+                farm_profile_id,
+                bidding_id,
+                supplier_profile_id,
+                offer_code,
+                offered_quantity_kg,
+                offered_price_per_kg,
+                proposed_fulfillment_date,
+                fulfillment_method,
+                proposed_terms,
+                additional_notes,
+                offer_status
             ) VALUES (
-                %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,CURRENT_TIMESTAMP,
-                'submitted',NULL,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP
-            ) RETURNING *
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'Pending'
+            )
             """,
             [
-                offer_id, offer_code, bidding_id, supplier_profile_id,
-                offer["price"], offer["quantity"], offer["fulfillment_date"],
-                offer["fulfillment_method"], offer["terms"], offer["notes"],
-                offer["signature"],
+                bidding["farm_profile_id"],
+                bidding_id,
+                target_branch_id,
+                offer_code,
+                offer["quantity"],
+                offer["price"],
+                offer["fulfillment_date"],
+                offer["fulfillment_method"],
+                offer["terms"],
+                offer["notes"],
             ],
         )
-        return _row_to_dict(cursor)
+        offer_id = cursor.lastrowid
+
+    # Persist Miller offer signature under MEDIA_ROOT so it displays on details/edit
+    # and transfers automatically to the contract when Farmer accepts the offer.
+    sig_url = save_offer_signature_file(offer_id, offer["signature"])
+
+    return {
+        "offer_id": offer_id,
+        "bidding_offer_id": offer_id,
+        "offer_code": offer_code,
+        "bidding_id": bidding_id,
+        "supplier_profile_id": target_branch_id,
+        "offer_status": "pending",
+        "miller_signature_path": sig_url,
+    }
+
 
 @transaction.atomic
-def edit_offer(supplier_profile_id, offer_id, data):
+def edit_offer(supplier_profile_id, offer_id, data, *, miller_user_id=None):
     offer_id = _positive_id(offer_id, "Offer ID")
     offer = _validate_offer_payload(data)
+
+    if offer["fulfillment_date"] < timezone.localdate():
+        raise ValueError("Proposed Fulfillment Date cannot be in the past.")
+
+    if miller_user_id is not None:
+        branch_ids, _ = resolve_authorized_branch_ids(miller_user_id)
+    else:
+        branch_ids = [_positive_id(supplier_profile_id, "Miller Branch")]
+    placeholders = ", ".join(["%s"] * len(branch_ids))
+
     with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
         cursor.execute(
-            """
-            SELECT bidding_id, offer_status
-            FROM farmer_bidding_offers
-            WHERE offer_id=%s AND supplier_profile_id=%s
+            f"""
+            SELECT bidding_offer_id, bidding_id, supplier_profile_id, offer_status, offer_code
+            FROM existing_grainrise_farmer_bidding_offers
+            WHERE bidding_offer_id = %s
+              AND supplier_profile_id IN ({placeholders})
             FOR UPDATE
             """,
-            [offer_id, supplier_profile_id],
+            [offer_id] + branch_ids,
         )
         existing = cursor.fetchone()
         if not existing:
-            raise ValueError("Offer was not found.")
-        if existing[1] != "submitted":
-            raise ValueError("Only submitted offers can be edited.")
-        bidding = _lock_open_bidding(cursor, existing[0])
-        bidding_quantity = Decimal(str(bidding[2]))
-        minimum_price = Decimal(str(bidding[3])) if bidding[3] is not None else None
-        if offer["quantity"] > bidding_quantity:
-            raise ValueError("Offered Quantity exceeds the quantity open for bidding.")
-        if minimum_price is not None and offer["price"] < minimum_price:
-            raise ValueError("Offered Buying Price is below the Farmer's minimum acceptable price.")
-        if offer["fulfillment_date"] < date.today():
-            raise ValueError("Proposed Fulfillment Date cannot be in the past.")
-        cursor.execute(
-            """
-            UPDATE farmer_bidding_offers
-            SET offered_buying_price_per_kg=%s, offered_quantity_kg=%s,
-                proposed_fulfillment_date=%s, fulfillment_method=%s,
-                proposed_terms=%s, additional_notes_to_farmer=%s,
-                miller_signature_path=%s, miller_signed_at=CURRENT_TIMESTAMP,
-                updated_at=CURRENT_TIMESTAMP
-            WHERE offer_id=%s AND supplier_profile_id=%s
-            RETURNING *
-            """,
-            [
-                offer["price"], offer["quantity"], offer["fulfillment_date"],
-                offer["fulfillment_method"], offer["terms"], offer["notes"],
-                offer["signature"], offer_id, supplier_profile_id,
-            ],
-        )
-        return _row_to_dict(cursor)
+            raise ValueError("Offer was not found or does not belong to your account.")
 
-@transaction.atomic
-def withdraw_offer(supplier_profile_id, offer_id):
-    offer_id = _positive_id(offer_id, "Offer ID")
-    with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
-        cursor.execute(
-            """
-            SELECT fbo.bidding_id, fbo.offer_status, fob.bidding_status, fob.bidding_deadline
-            FROM farmer_bidding_offers fbo
-            INNER JOIN farmer_open_biddings fob ON fob.bidding_id=fbo.bidding_id
-            WHERE fbo.offer_id=%s AND fbo.supplier_profile_id=%s
-            FOR UPDATE OF fbo, fob
-            """,
-            [offer_id, supplier_profile_id],
-        )
-        row = cursor.fetchone()
-        if not row:
-            raise ValueError("Offer was not found.")
-        if row[1] != "submitted":
-            raise ValueError("This offer can no longer be withdrawn.")
-        if row[2] != "open" or (row[3] and row[3] < datetime.now()):
-            raise ValueError("This bidding is no longer open for offer withdrawal.")
-        cursor.execute(
-            """
-            UPDATE farmer_bidding_offers
-            SET offer_status='withdrawn', responded_at=CURRENT_TIMESTAMP,
-                updated_at=CURRENT_TIMESTAMP
-            WHERE offer_id=%s AND supplier_profile_id=%s
-            RETURNING offer_id, offer_code, offer_status, responded_at, updated_at
-            """,
-            [offer_id, supplier_profile_id],
-        )
-        return _row_to_dict(cursor)
+        bidding_id = existing[1]
+        owner_branch_id = existing[2]
+        current_status = str(existing[3] or "").strip().lower()
+        offer_code = existing[4]
 
-# FARMER APPLICATION REVIEW
+        _assert_active_miller_branch(cursor, owner_branch_id, miller_user_id=miller_user_id)
 
-@transaction.atomic
-def start_application_review(supplier_profile_id, application_id):
-    application_id = _positive_id(application_id, "Application ID")
-    with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
-        cursor.execute(
-            """
-            UPDATE farmer_contract_applications fca
-            SET application_status='under_review', review_started_at=CURRENT_TIMESTAMP,
-                updated_at=CURRENT_TIMESTAMP
-            FROM contract_postings cp
-            WHERE fca.application_id=%s
-              AND cp.posting_id=fca.posting_id
-              AND cp.supplier_profile_id=%s
-              AND fca.application_status='pending'
-            RETURNING fca.application_id, fca.application_code,
-                      fca.application_status, fca.review_started_at, fca.updated_at
-            """,
-            [application_id, supplier_profile_id],
-        )
-        result = _row_to_dict(cursor)
-        if not result:
-            raise ValueError("Application was not found or is no longer Pending.")
-        return result
+        if current_status != "pending":
+            raise ValueError("Only pending offers can be edited.")
 
-def _decline_remaining_applications(cursor, posting_id, excluded_application_id):
-    cursor.execute(
-        """
-        SELECT application_id, farm_product_id, quantity_to_commit_kg
-        FROM farmer_contract_applications
-        WHERE posting_id=%s AND application_id<>%s
-          AND application_status IN ('pending','under_review')
-        FOR UPDATE
-        """,
-        [posting_id, excluded_application_id],
-    )
-    rows = cursor.fetchall()
-    for application_id, farm_product_id, quantity in rows:
-        _adjust_reserved_stock(cursor, farm_product_id, -Decimal(str(quantity)))
-        cursor.execute(
-            """
-            UPDATE farmer_contract_applications
-            SET application_status='declined',
-                decline_reason='Posting requirement already fulfilled',
-                decline_remarks='The Miller completed the required procurement quantity.',
-                declined_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
-            WHERE application_id=%s
-            """,
-            [application_id],
-        )
+        bidding = _lock_open_bidding(cursor, bidding_id)
 
-@transaction.atomic
-def approve_application(supplier_profile_id, application_id, data=None):
-    application_id = _positive_id(application_id, "Application ID")
-    data = data or {}
-    miller_signature = _text(data.get("miller_signature_path")) or None
-    with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
-        cursor.execute(
-            """
-            SELECT
-                fca.posting_id, fca.farmer_user_id, fca.farm_product_id,
-                fca.quantity_to_commit_kg, fca.expected_availability_date,
-                fca.proposed_selling_price_per_kg, fca.farmer_signature_path,
-                fca.farmer_signed_at, fca.application_status,
-                cp.required_quantity_kg, cp.buying_price_per_kg,
-                cp.required_fulfillment_date, cp.partial_quantity_allowed,
-                cp.price_negotiation_allowed, cp.fulfillment_method,
-                cp.fulfillment_street_address, cp.fulfillment_barangay,
-                cp.fulfillment_municipality, cp.fulfillment_province,
-                cp.fulfillment_postal_code, cp.proposed_deal_terms,
-                cp.posting_status,
-                ff.street_address, ff.barangay, ff.municipality, ff.province, ff.postal_code,
-                fp.reserved_committed_quantity_kg
-            FROM farmer_contract_applications fca
-            INNER JOIN contract_postings cp ON cp.posting_id=fca.posting_id
-            INNER JOIN farm_products fp ON fp.farm_product_id=fca.farm_product_id
-            LEFT JOIN farmer_farms ff ON ff.farm_id=fp.source_farm_id
-            WHERE fca.application_id=%s AND cp.supplier_profile_id=%s
-            FOR UPDATE OF fca, cp, fp
-            """,
-            [application_id, supplier_profile_id],
-        )
-        row = cursor.fetchone()
-        if not row:
-            raise ValueError("Application was not found.")
-        (
-            posting_id, farmer_user_id, farm_product_id, quantity,
-            expected_date, proposed_price, farmer_signature, farmer_signed_at,
-            application_status, required_quantity, buying_price, fulfillment_date,
-            partial_allowed, negotiation_allowed, fulfillment_method,
-            fulfillment_street, fulfillment_barangay, fulfillment_municipality,
-            fulfillment_province, fulfillment_postal, posting_terms, posting_status,
-            farm_street, farm_barangay, farm_municipality, farm_province, farm_postal,
-            reserved_quantity,
-        ) = row
-        if application_status not in {"pending", "under_review"}:
-            raise ValueError("This application can no longer be approved.")
-        if posting_status == "cancelled":
-            raise ValueError("The parent Posting has been cancelled.")
-        quantity = Decimal(str(quantity))
-        required_quantity = Decimal(str(required_quantity))
-        reserved_quantity = Decimal(str(reserved_quantity or 0))
-        if reserved_quantity < quantity:
-            raise ValueError("The Farmer's committed Inventory quantity is no longer fully reserved.")
-        if expected_date > fulfillment_date:
-            raise ValueError("The Farmer's availability date does not satisfy the Posting fulfillment date.")
-        cursor.execute(
-            """
-            SELECT COALESCE(SUM(quantity_to_commit_kg),0)
-            FROM farmer_contract_applications
-            WHERE posting_id=%s AND application_status='approved'
-              AND application_id<>%s
-            """,
-            [posting_id, application_id],
-        )
-        already_approved = Decimal(str(cursor.fetchone()[0] or 0))
-        if already_approved + quantity > required_quantity:
-            raise ValueError("Approving this application would exceed the Posting's required quantity.")
-        agreed_price = (
-            Decimal(str(proposed_price))
-            if negotiation_allowed and proposed_price is not None
-            else Decimal(str(buying_price))
-        )
-        fulfillment_location = (
-            _location_text(farm_street, farm_barangay, farm_municipality, farm_province, farm_postal)
-            if fulfillment_method == "buyer_pickup"
-            else _location_text(
-                fulfillment_street, fulfillment_barangay, fulfillment_municipality,
-                fulfillment_province, fulfillment_postal,
+        if offer["quantity"] > bidding["remaining_quantity_kg"]:
+            raise ValueError(
+                f"Offered Quantity ({offer['quantity']} kg) exceeds the remaining quantity open for bidding ({bidding['remaining_quantity_kg']} kg)."
             )
-        )
-        contract_id, contract_code = _next_reference(
-            cursor, table_name="contracts", id_column="contract_id", prefix="CON"
-        )
-        cursor.execute(
-            """
-            UPDATE farmer_contract_applications
-            SET application_status='approved', approved_at=CURRENT_TIMESTAMP,
-                updated_at=CURRENT_TIMESTAMP
-            WHERE application_id=%s
-            """,
-            [application_id],
-        )
-        cursor.execute(
-            """
-            INSERT INTO contracts (
-                contract_id, contract_code, contract_source, application_id,
-                bidding_offer_id, farmer_user_id, supplier_profile_id,
-                farm_product_id, contracted_quantity_kg, agreed_price_per_kg,
-                contract_start_date, fulfillment_date, fulfillment_method,
-                fulfillment_location, fulfillment_status, quantity_fulfilled_kg,
-                agreed_terms, farmer_signature_path, farmer_signed_at,
-                miller_signature_path, miller_signed_at, contract_status,
-                created_at, updated_at
-            ) VALUES (
-                %s,%s,'posting_application',%s,NULL,%s,%s,%s,%s,%s,
-                CURRENT_DATE,%s,%s,%s,'pending',0,%s,%s,%s,%s,
-                CASE WHEN %s IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END,
-                'active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP
-            ) RETURNING *
-            """,
-            [
-                contract_id, contract_code, application_id, farmer_user_id,
-                supplier_profile_id, farm_product_id, quantity, agreed_price,
-                fulfillment_date, fulfillment_method, fulfillment_location,
-                posting_terms, farmer_signature, farmer_signed_at,
-                miller_signature, miller_signature,
-            ],
-        )
-        contract = _row_to_dict(cursor)
-        fulfilled_after = already_approved + quantity
-        if fulfilled_after >= required_quantity or not partial_allowed:
-            cursor.execute(
-                """
-                UPDATE contract_postings
-                SET posting_status='closed', updated_at=CURRENT_TIMESTAMP
-                WHERE posting_id=%s
-                """,
-                [posting_id],
+        if bidding["minimum_price_per_kg"] is not None and offer["price"] < bidding["minimum_price_per_kg"]:
+            raise ValueError(
+                f"Offered Buying Price must be at least ₱{bidding['minimum_price_per_kg']:,.2f}/kg."
             )
-            _decline_remaining_applications(cursor, posting_id, application_id)
-        return contract
-
-@transaction.atomic
-def decline_application(supplier_profile_id, application_id, data):
-    application_id = _positive_id(application_id, "Application ID")
-    data = data or {}
-    reason = _text(data.get("decline_reason"), required=True, field_name="Reason for Decline")
-    remarks = _text(data.get("decline_remarks")) or None
-    with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
-        cursor.execute(
-            """
-            SELECT fca.farm_product_id, fca.quantity_to_commit_kg, fca.application_status
-            FROM farmer_contract_applications fca
-            INNER JOIN contract_postings cp ON cp.posting_id=fca.posting_id
-            WHERE fca.application_id=%s AND cp.supplier_profile_id=%s
-            FOR UPDATE OF fca
-            """,
-            [application_id, supplier_profile_id],
-        )
-        row = cursor.fetchone()
-        if not row:
-            raise ValueError("Application was not found.")
-        if row[2] not in {"pending", "under_review"}:
-            raise ValueError("This application can no longer be declined.")
-        _adjust_reserved_stock(cursor, row[0], -Decimal(str(row[1])))
-        cursor.execute(
-            """
-            UPDATE farmer_contract_applications
-            SET application_status='declined', decline_reason=%s,
-                decline_remarks=%s, declined_at=CURRENT_TIMESTAMP,
-                updated_at=CURRENT_TIMESTAMP
-            WHERE application_id=%s
-            RETURNING application_id, application_code, application_status,
-                      decline_reason, decline_remarks, declined_at, updated_at
-            """,
-            [reason, remarks, application_id],
-        )
-        return _row_to_dict(cursor)
-
-# CURRENT CONTRACT ACTIONS
-
-@transaction.atomic
-def sign_contract(supplier_profile_id, contract_id, miller_signature_path):
-    contract_id = _positive_id(contract_id, "Contract ID")
-    signature = _text(miller_signature_path, required=True, field_name="Miller Electronic Signature")
-    with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
-        cursor.execute(
-            """
-            UPDATE contracts
-            SET miller_signature_path=%s, miller_signed_at=CURRENT_TIMESTAMP,
-                updated_at=CURRENT_TIMESTAMP
-            WHERE contract_id=%s AND supplier_profile_id=%s
-              AND contract_status IN ('active','void_requested')
-              AND miller_signature_path IS NULL
-            RETURNING contract_id, contract_code, miller_signature_path,
-                      miller_signed_at, contract_status, updated_at
-            """,
-            [signature, contract_id, supplier_profile_id],
-        )
-        result = _row_to_dict(cursor)
-        if not result:
-            raise ValueError("Contract was not found, is closed, or is already signed by the Miller.")
-        return result
-
-@transaction.atomic
-def mark_contract_completed(supplier_profile_id, contract_id):
-    """
-    Miller confirmation that the full contracted quantity has been received.
-
-    This is the terminal fulfillment action for the current Miller Contracts
-    workflow. Because there is no separate Miller fulfillment-confirmation
-    endpoint in this module, Mark as Completed performs both final fulfillment
-    confirmation and contract completion atomically.
-
-    Inventory behavior:
-    - Only the still-unfulfilled quantity is consumed from Farmer Inventory.
-    - The same quantity is removed from reserved/committed stock.
-    - Contract quantity is then set fully fulfilled.
-    - Contract status becomes completed.
-
-    The row and Inventory product are locked inside one database transaction,
-    so a partial failure rolls the entire operation back.
-    """
-    contract_id = _positive_id(
-        contract_id,
-        "Contract ID",
-    )
-
-    with connection.cursor() as cursor:
-        _assert_active_miller(
-            cursor,
-            supplier_profile_id,
-        )
 
         cursor.execute(
             """
-            SELECT
-                farm_product_id,
-                contracted_quantity_kg,
-                quantity_fulfilled_kg,
-                fulfillment_status,
-                contract_status
-            FROM contracts
-            WHERE contract_id = %s
+            UPDATE existing_grainrise_farmer_bidding_offers
+            SET offered_price_per_kg = %s,
+                offered_quantity_kg = %s,
+                proposed_fulfillment_date = %s,
+                fulfillment_method = %s,
+                proposed_terms = %s,
+                additional_notes = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE bidding_offer_id = %s
               AND supplier_profile_id = %s
+            """,
+            [
+                offer["price"],
+                offer["quantity"],
+                offer["fulfillment_date"],
+                offer["fulfillment_method"],
+                offer["terms"],
+                offer["notes"],
+                offer_id,
+                owner_branch_id,
+            ],
+        )
+
+    sig_url = save_offer_signature_file(offer_id, offer["signature"])
+
+    return {
+        "offer_id": offer_id,
+        "bidding_offer_id": offer_id,
+        "offer_code": offer_code,
+        "bidding_id": bidding_id,
+        "offer_status": "pending",
+        "miller_signature_path": sig_url,
+    }
+
+
+@transaction.atomic
+def withdraw_offer(supplier_profile_id, offer_id, data=None, *, miller_user_id=None):
+    offer_id = _positive_id(offer_id, "Offer ID")
+    data = data or {}
+    withdrawal_reason = (
+        _text(data.get("withdrawal_reason") or data.get("reason"))
+        or "Withdrawn by Miller Manager while bidding was open."
+    )
+
+    if miller_user_id is not None:
+        branch_ids, _ = resolve_authorized_branch_ids(miller_user_id)
+    else:
+        branch_ids = [_positive_id(supplier_profile_id, "Miller Branch")]
+    placeholders = ", ".join(["%s"] * len(branch_ids))
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"""
+            SELECT
+                o.bidding_offer_id,
+                o.bidding_id,
+                o.supplier_profile_id,
+                o.offer_status,
+                o.offer_code,
+                b.bidding_status,
+                b.bidding_deadline_at
+            FROM existing_grainrise_farmer_bidding_offers o
+            INNER JOIN existing_grainrise_farmer_open_biddings b ON b.bidding_id = o.bidding_id
+            WHERE o.bidding_offer_id = %s
+              AND o.supplier_profile_id IN ({placeholders})
             FOR UPDATE
             """,
-            [
-                contract_id,
-                supplier_profile_id,
-            ],
+            [offer_id] + branch_ids,
         )
-
         row = cursor.fetchone()
-
         if not row:
-            raise ValueError(
-                "Contract was not found."
+            raise ValueError("Offer was not found or does not belong to your account.")
+
+        owner_branch_id = row[2]
+        offer_status = str(row[3] or "").strip().lower()
+        offer_code = row[4]
+        bidding_status = str(row[5] or "").strip().lower()
+        bidding_deadline = row[6]
+
+        _assert_active_miller_branch(cursor, owner_branch_id, miller_user_id=miller_user_id)
+
+        if offer_status != "pending":
+            raise ValueError("This offer can no longer be withdrawn.")
+        if bidding_status != "open":
+            raise ValueError("This bidding is no longer open for offer withdrawal.")
+        if bidding_deadline:
+            now_naive = timezone.localtime(timezone.now()).replace(tzinfo=None)
+            dl_naive = (
+                bidding_deadline.replace(tzinfo=None)
+                if getattr(bidding_deadline, "tzinfo", None)
+                else bidding_deadline
             )
-
-        (
-            farm_product_id,
-            contracted,
-            fulfilled,
-            fulfillment_status,
-            status,
-        ) = row
-
-        contracted = Decimal(
-            str(contracted)
-        )
-
-        fulfilled = Decimal(
-            str(fulfilled or 0)
-        )
-
-        if status != "active":
-            raise ValueError(
-                "Only active contracts can be marked Completed."
-            )
-
-        if fulfilled < 0:
-            raise ValueError(
-                "Contract fulfilled quantity is invalid."
-            )
-
-        if fulfilled > contracted:
-            raise ValueError(
-                "Contract fulfilled quantity cannot exceed the contracted quantity."
-            )
-
-        remaining = (
-            contracted
-            - fulfilled
-        )
-
-        # Mark as Completed acts as the Miller's final receipt confirmation.
-        # Only the remaining commitment is consumed so any previously recorded
-        # fulfillment is not deducted twice.
-        if remaining > 0:
-            _consume_reserved_stock(
-                cursor,
-                farm_product_id,
-                remaining,
-            )
+            if dl_naive <= now_naive:
+                raise ValueError("The bidding deadline has passed; this offer can no longer be withdrawn.")
 
         cursor.execute(
             """
-            UPDATE contracts
-            SET
-                quantity_fulfilled_kg = contracted_quantity_kg,
-                fulfillment_status = 'fulfilled',
-                contract_status = 'completed',
+            UPDATE existing_grainrise_farmer_bidding_offers
+            SET offer_status = 'Withdrawn',
+                withdrawal_reason = %s,
+                withdrawn_at = CURRENT_TIMESTAMP,
+                responded_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE contract_id = %s
+            WHERE bidding_offer_id = %s
               AND supplier_profile_id = %s
-              AND contract_status = 'active'
-            RETURNING
-                contract_id,
-                contract_code,
-                contract_status,
-                fulfillment_status,
-                contracted_quantity_kg,
-                quantity_fulfilled_kg,
-                remaining_quantity_kg,
-                updated_at
             """,
-            [
-                contract_id,
-                supplier_profile_id,
-            ],
+            [withdrawal_reason, offer_id, owner_branch_id],
         )
 
-        result = _row_to_dict(
-            cursor
-        )
+    return {
+        "offer_id": offer_id,
+        "offer_code": offer_code,
+        "offer_status": "withdrawn",
+        "withdrawal_reason": withdrawal_reason,
+    }
 
-        if not result:
-            raise ValueError(
-                "Contract could not be marked Completed."
-            )
 
-        return result
+# ============================================================
+# SEGMENT 2B: FARMER APPLICATION REVIEW / APPROVAL / DECLINE
+# ============================================================
 
 @transaction.atomic
-def request_contract_void(supplier_profile_id, contract_id, data):
-    contract_id = _positive_id(contract_id, "Contract ID")
-    data = data or {}
-    reason = _text(data.get("void_reason"), required=True, field_name="Reason for Void Request")
-    remarks = _text(data.get("void_remarks")) or None
-    with connection.cursor() as cursor:
-        _assert_active_miller(cursor, supplier_profile_id)
-        cursor.execute(
-            """
-            UPDATE contracts
-            SET contract_status='void_requested', void_requested_by='miller',
-                void_reason=%s, void_remarks=%s,
-                void_requested_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
-            WHERE contract_id=%s AND supplier_profile_id=%s
-              AND contract_status='active'
-            RETURNING contract_id, contract_code, contract_status,
-                      void_requested_by, void_reason, void_remarks,
-                      void_requested_at, updated_at
-            """,
-            [reason, remarks, contract_id, supplier_profile_id],
-        )
-        result = _row_to_dict(cursor)
-        if not result:
-            raise ValueError("Contract was not found or is no longer eligible for a void request.")
-        return result
-
-# MILLER -> FARMER MESSAGES
-
-def _resolve_miller_message_farmer(
-    cursor, *, supplier_profile_id, reference_type, reference_id, requested_farmer_id=None
-):
-    if reference_type == "application":
-        cursor.execute(
-            """
-            SELECT fca.farmer_user_id
-            FROM farmer_contract_applications fca
-            INNER JOIN contract_postings cp ON cp.posting_id=fca.posting_id
-            WHERE fca.application_id=%s AND cp.supplier_profile_id=%s
-            LIMIT 1
-            """,
-            [reference_id, supplier_profile_id],
-        )
-    elif reference_type == "bidding":
-        cursor.execute(
-            """
-            SELECT fob.farmer_user_id
-            FROM farmer_open_biddings fob
-            INNER JOIN farmer_bidding_offers fbo ON fbo.bidding_id=fob.bidding_id
-            WHERE fob.bidding_id=%s AND fbo.supplier_profile_id=%s
-            LIMIT 1
-            """,
-            [reference_id, supplier_profile_id],
-        )
-    elif reference_type == "bidding_offer":
-        cursor.execute(
-            """
-            SELECT fob.farmer_user_id
-            FROM farmer_bidding_offers fbo
-            INNER JOIN farmer_open_biddings fob ON fob.bidding_id=fbo.bidding_id
-            WHERE fbo.offer_id=%s AND fbo.supplier_profile_id=%s
-            LIMIT 1
-            """,
-            [reference_id, supplier_profile_id],
-        )
-    elif reference_type == "contract":
-        cursor.execute(
-            """
-            SELECT farmer_user_id FROM contracts
-            WHERE contract_id=%s AND supplier_profile_id=%s
-            LIMIT 1
-            """,
-            [reference_id, supplier_profile_id],
-        )
-    elif reference_type == "posting":
-        farmer_id = _positive_id(requested_farmer_id, "Farmer")
-        cursor.execute(
-            """
-            SELECT fca.farmer_user_id
-            FROM farmer_contract_applications fca
-            INNER JOIN contract_postings cp ON cp.posting_id=fca.posting_id
-            WHERE cp.posting_id=%s AND cp.supplier_profile_id=%s
-              AND fca.farmer_user_id=%s
-            LIMIT 1
-            """,
-            [reference_id, supplier_profile_id, farmer_id],
-        )
+def start_application_review(supplier_profile_id, application_id, *, miller_user_id=None):
+    application_id = _positive_id(application_id, "Application ID")
+    if miller_user_id is not None:
+        branch_ids, _ = resolve_authorized_branch_ids(miller_user_id)
     else:
-        raise ValueError("Invalid message reference type.")
-    row = cursor.fetchone()
-    if not row:
-        raise ValueError("You cannot message a Farmer using this transaction reference.")
-    return row[0]
+        branch_ids = [_positive_id(supplier_profile_id, "Miller Branch")]
+    placeholders = ", ".join(["%s"] * len(branch_ids))
 
-@transaction.atomic
-def send_miller_message(miller_user_id, supplier_profile_id, data):
-    data = data or {}
-    reference_type = _text(
-        data.get("reference_type"), required=True, field_name="Message Reference Type"
-    ).lower()
-    reference_id = _positive_id(data.get("reference_id"), "Message Reference")
-    message_text = _text(data.get("message_text"), required=True, field_name="Message")
-    if reference_type not in {"posting", "application", "bidding", "bidding_offer", "contract"}:
-        raise ValueError("Invalid message reference type.")
-    if len(message_text) > 5000:
-        raise ValueError("Message cannot exceed 5000 characters.")
     with connection.cursor() as cursor:
-        actor = _assert_active_miller(cursor, supplier_profile_id, miller_user_id)
-        farmer_user_id = _resolve_miller_message_farmer(
-            cursor,
-            supplier_profile_id=supplier_profile_id,
-            reference_type=reference_type,
-            reference_id=reference_id,
-            requested_farmer_id=data.get("farmer_user_id"),
+        cursor.execute(
+            f"""
+            SELECT a.application_id, a.application_code, a.application_status, o.supplier_profile_id
+            FROM existing_grainrise_farmer_contract_applications a
+            INNER JOIN existing_grainrise_farmer_contract_opportunities o ON o.opportunity_id = a.opportunity_id
+            WHERE a.application_id = %s
+              AND o.supplier_profile_id IN ({placeholders})
+            FOR UPDATE
+            """,
+            [application_id] + branch_ids,
         )
-        moderation = moderate_and_report_chat_message(
-            message_text=message_text,
-            sender_actor_type="user",
-            sender_actor_id=actor["user_id"],
-            reported_by_user_id=farmer_user_id,
-            reference_type=reference_type,
-            reference_id=reference_id,
-            cursor=cursor,
-        )
-        if not moderation.get("allowed"):
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError("Application was not found or does not belong to your account.")
+
+        _assert_active_miller_branch(cursor, row[3], miller_user_id=miller_user_id)
+
+        if str(row[2] or "").strip().lower() != "pending":
             return {
-                "success": False,
-                "blocked": True,
-                "code": "PROFANITY_DETECTED",
-                "message": (
-                    "Your message contains language that is not allowed under "
-                    "GrainRise communication guidelines."
-                ),
+                "application_id": row[0],
+                "application_code": row[1],
+                "application_status": str(row[2] or "").strip().lower().replace(" ", "_"),
             }
 
         cursor.execute(
             """
-            INSERT INTO farmer_miller_message (
-                farmer_user_id, supplier_profile_id, reference_type,
-                reference_id, sender_type, message_text,
-                is_read, read_at, created_at
-            ) VALUES (%s,%s,%s,%s,'miller',%s,FALSE,NULL,CURRENT_TIMESTAMP)
-            RETURNING message_id, farmer_user_id, supplier_profile_id,
-                      reference_type, reference_id, sender_type,
-                      message_text, is_read, read_at, created_at
+            UPDATE existing_grainrise_farmer_contract_applications
+            SET application_status = 'Under Review',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE application_id = %s
+              AND application_status = 'Pending'
             """,
-            [farmer_user_id, supplier_profile_id, reference_type, reference_id, message_text],
+            [application_id],
         )
-        return {
-            "success": True,
-            "blocked": False,
-            "code": "MESSAGE_SENT",
-            "message": _row_to_dict(cursor),
-        }
+
+    return {
+        "application_id": application_id,
+        "application_code": row[1],
+        "application_status": "under_review",
+    }
+
+
+def _decline_remaining_applications(cursor, opportunity_id, excluded_application_id):
+    cursor.execute(
+        """
+        SELECT application_id
+        FROM existing_grainrise_farmer_contract_applications
+        WHERE opportunity_id = %s
+          AND application_id <> %s
+          AND application_status IN ('Pending', 'Under Review')
+        FOR UPDATE
+        """,
+        [opportunity_id, excluded_application_id],
+    )
+    remaining_ids = [r[0] for r in cursor.fetchall()]
+
+    for rem_app_id in remaining_ids:
+        cursor.execute(
+            """
+            UPDATE existing_grainrise_farmer_contract_applications
+            SET application_status = 'Declined',
+                cancellation_reason = 'Posting requirement already fulfilled: The Miller completed the required procurement quantity.',
+                cancelled_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE application_id = %s
+            """,
+            [rem_app_id],
+        )
+        cursor.execute(
+            """
+            UPDATE existing_grainrise_farmer_inventory_commitments
+            SET commitment_status = 'Released',
+                released_quantity_kg = committed_quantity_kg,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE application_id = %s
+              AND commitment_status = 'Active'
+            """,
+            [rem_app_id],
+        )
+
+
+@transaction.atomic
+def approve_application(supplier_profile_id, application_id, data=None, *, miller_user_id=None):
+    """
+    Approve an eligible Farmer application and atomically create the corresponding
+    Current Contract visible on BOTH Farmer and Miller sides (unchanged-terms rule:
+    no redundant Farmer confirmation required).
+    """
+    application_id = _positive_id(application_id, "Application ID")
+    data = data or {}
+    raw_miller_sig = _text(data.get("miller_signature_path") or data.get("signature")) or None
+
+    if miller_user_id is not None:
+        branch_ids, _ = resolve_authorized_branch_ids(miller_user_id)
+    else:
+        branch_ids = [_positive_id(supplier_profile_id, "Miller Branch")]
+    placeholders = ", ".join(["%s"] * len(branch_ids))
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"""
+            SELECT
+                a.application_id,
+                a.opportunity_id,
+                a.farm_profile_id,
+                a.farm_product_id,
+                a.committed_quantity_kg,
+                a.proposed_selling_price_per_kg,
+                a.expected_availability_date,
+                a.proposed_terms AS app_proposed_terms,
+                a.farmer_signature,
+                a.farmer_signed_at,
+                a.application_status,
+                -- Opportunity
+                o.supplier_profile_id,
+                o.required_quantity_kg,
+                o.buying_price_per_kg,
+                o.required_fulfillment_date,
+                o.partial_quantity_allowed,
+                o.price_negotiation_allowed,
+                o.fulfillment_method,
+                o.proposed_terms AS opp_proposed_terms,
+                o.opportunity_status,
+                -- Farm & Farmer
+                fprof.street_address AS farm_street,
+                fu.barangay AS farm_barangay,
+                fprof.municipality AS farm_municipality,
+                fprof.province AS farm_province,
+                fprof.postal_code AS farm_postal,
+                -- Product
+                fp.stock_quantity_kg,
+                fp.product_status
+            FROM existing_grainrise_farmer_contract_applications a
+            INNER JOIN existing_grainrise_farmer_contract_opportunities o ON o.opportunity_id = a.opportunity_id
+            INNER JOIN farm_profile fprof ON fprof.farm_profile_id = a.farm_profile_id
+            INNER JOIN users fu ON fu.user_id = fprof.user_id
+            INNER JOIN existing_grainrise_farmer_products fp ON fp.farm_product_id = a.farm_product_id
+            WHERE a.application_id = %s
+              AND o.supplier_profile_id IN ({placeholders})
+            FOR UPDATE
+            """,
+            [application_id] + branch_ids,
+        )
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError("Application was not found or does not belong to your account.")
+
+        (
+            app_id,
+            opp_id,
+            farm_profile_id,
+            farm_product_id,
+            committed_qty,
+            proposed_price,
+            expected_avail_date,
+            app_proposed_terms,
+            farmer_signature,
+            farmer_signed_at,
+            app_status,
+            owner_branch_id,
+            required_qty,
+            buying_price,
+            req_fulfillment_date,
+            partial_allowed,
+            negotiation_allowed,
+            fulfillment_method,
+            opp_proposed_terms,
+            opp_status,
+            farm_street,
+            farm_barangay,
+            farm_municipality,
+            farm_province,
+            farm_postal,
+            stock_qty,
+            product_status,
+        ) = row
+
+        branch = _assert_active_miller_branch(cursor, owner_branch_id, miller_user_id=miller_user_id)
+
+        app_status_clean = str(app_status or "").strip().lower()
+        if app_status_clean not in {"pending", "under review", "under_review"}:
+            raise ValueError(
+                f"This application cannot be approved because its status is '{app_status}'."
+            )
+
+        if str(opp_status or "").strip().lower() == "cancelled":
+            raise ValueError("The parent Posting has been cancelled.")
+
+        if str(product_status or "").strip().lower() != "active":
+            raise ValueError("The Farmer's linked inventory product is no longer active.")
+
+        qty_dec = Decimal(str(committed_qty or 0))
+        req_qty_dec = Decimal(str(required_qty or 0))
+        stock_dec = Decimal(str(stock_qty or 0))
+
+        if qty_dec <= 0:
+            raise ValueError("Application quantity must be greater than zero.")
+        if stock_dec < qty_dec:
+            raise ValueError(
+                "The Farmer's inventory product no longer has sufficient stock to fulfill this application."
+            )
+
+        # Ensure application doesn't already have a contract
+        cursor.execute(
+            """
+            SELECT contract_id
+            FROM existing_grainrise_farmer_contracts
+            WHERE application_id = %s
+            LIMIT 1
+            """,
+            [app_id],
+        )
+        if cursor.fetchone():
+            raise ValueError("A contract already exists for this application.")
+
+        # Check cumulative approved quantity on the posting
+        cursor.execute(
+            """
+            SELECT COALESCE(SUM(committed_quantity_kg), 0)
+            FROM existing_grainrise_farmer_contract_applications
+            WHERE opportunity_id = %s
+              AND application_status = 'Approved'
+              AND application_id <> %s
+            """,
+            [opp_id, app_id],
+        )
+        already_approved = Decimal(str(cursor.fetchone()[0] or 0))
+        if already_approved + qty_dec > req_qty_dec:
+            raise ValueError(
+                "Approving this application would exceed the Posting's required quantity."
+            )
+
+        agreed_price = (
+            Decimal(str(proposed_price))
+            if (negotiation_allowed and proposed_price is not None and Decimal(str(proposed_price)) > 0)
+            else Decimal(str(buying_price))
+        )
+
+        clean_opp_terms, _, pickup_loc = parse_opportunity_terms(opp_proposed_terms)
+        agreed_terms = (
+            _text(app_proposed_terms)
+            or clean_opp_terms
+            or "Standard GrainRise Procurement Contract terms"
+        )
+
+        norm_method = str(fulfillment_method or "Buyer Pickup").strip()
+        if norm_method.lower() in {"farmer_delivery", "farmer delivery"}:
+            norm_method = "Farmer Delivery"
+            fulfillment_location = _location_text(
+                branch["street_address"],
+                branch["barangay"],
+                branch["municipality"],
+                branch["province"],
+                branch["postal_code"],
+            )
+        else:
+            norm_method = "Buyer Pickup"
+            if pickup_loc and any(pickup_loc.values()):
+                fulfillment_location = _location_text(
+                    pickup_loc.get("street"),
+                    pickup_loc.get("barangay"),
+                    pickup_loc.get("municipality"),
+                    pickup_loc.get("province"),
+                    pickup_loc.get("postal"),
+                )
+            else:
+                fulfillment_location = _location_text(
+                    farm_street,
+                    farm_barangay,
+                    farm_municipality,
+                    farm_province,
+                    farm_postal,
+                )
+
+        # Miller approval of an unchanged application does NOT require or fabricate a Miller signature.
+        stored_miller_sig = None
+        if raw_miller_sig:
+            valid_miller_sig = require_drawn_signature(
+                raw_miller_sig, label="Miller electronic signature"
+            )
+            stored_miller_sig = persist_image_or_signature(
+                valid_miller_sig,
+                subfolder="contract_signatures/miller",
+                owner_id=owner_branch_id,
+            )
+
+        # 1. Update application status -> Approved
+        cursor.execute(
+            """
+            UPDATE existing_grainrise_farmer_contract_applications
+            SET application_status = 'Approved',
+                updated_at = CURRENT_TIMESTAMP
+            WHERE application_id = %s
+            """,
+            [app_id],
+        )
+
+        # 2. Insert shared Active Current Contract (visible immediately on both Farmer and Miller)
+        contract_code = f"CTR-{timezone.localdate().year}-{uuid.uuid4().hex[:6].upper()}"
+        cursor.execute(
+            """
+            INSERT INTO existing_grainrise_farmer_contracts (
+                farm_profile_id,
+                supplier_profile_id,
+                farm_product_id,
+                contract_code,
+                contract_source,
+                application_id,
+                bidding_offer_id,
+                contracted_quantity_kg,
+                agreed_price_per_kg,
+                contract_start_date,
+                fulfillment_date,
+                fulfillment_method,
+                fulfillment_location,
+                agreed_terms,
+                farmer_signature,
+                farmer_signed_at,
+                miller_signature,
+                miller_signed_at,
+                contract_status
+            ) VALUES (
+                %s, %s, %s, %s, 'Application', %s, NULL,
+                %s, %s, CURRENT_DATE, %s, %s, %s, %s,
+                %s, %s, %s, %s, 'Active'
+            )
+            """,
+            [
+                farm_profile_id,
+                owner_branch_id,
+                farm_product_id,
+                contract_code,
+                app_id,
+                qty_dec,
+                agreed_price,
+                req_fulfillment_date,
+                norm_method,
+                fulfillment_location[:500] if fulfillment_location else None,
+                agreed_terms,
+                farmer_signature,
+                farmer_signed_at,
+                stored_miller_sig,
+                timezone.now() if stored_miller_sig else None,
+            ],
+        )
+        contract_id = cursor.lastrowid
+
+        # 3. Transfer Farmer inventory reservation from application -> contract (no double-counting!)
+        cursor.execute(
+            """
+            UPDATE existing_grainrise_farmer_inventory_commitments
+            SET commitment_status = 'Released',
+                released_quantity_kg = committed_quantity_kg,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE application_id = %s
+              AND commitment_status = 'Active'
+            """,
+            [app_id],
+        )
+
+        cursor.execute(
+            """
+            INSERT INTO existing_grainrise_farmer_inventory_commitments (
+                farm_profile_id,
+                farm_product_id,
+                contract_id,
+                committed_quantity_kg,
+                commitment_status
+            ) VALUES (
+                %s, %s, %s, %s, 'Active'
+            )
+            """,
+            [farm_profile_id, farm_product_id, contract_id, qty_dec],
+        )
+
+        # 4. Close posting & decline remaining pending applications if requirement is met
+        fulfilled_after = already_approved + qty_dec
+        if fulfilled_after >= req_qty_dec or not bool(partial_allowed):
+            cursor.execute(
+                """
+                UPDATE existing_grainrise_farmer_contract_opportunities
+                SET opportunity_status = 'closed',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE opportunity_id = %s
+                """,
+                [opp_id],
+            )
+            _decline_remaining_applications(cursor, opp_id, app_id)
+
+    return get_miller_contract_details(
+        owner_branch_id, contract_id, miller_user_id=miller_user_id
+    )
+
+
+@transaction.atomic
+def decline_application(supplier_profile_id, application_id, data, *, miller_user_id=None):
+    application_id = _positive_id(application_id, "Application ID")
+    data = data or {}
+    reason = _text(
+        data.get("decline_reason") or data.get("reason"),
+        required=True,
+        field_name="Reason for Decline",
+    )
+    remarks = _text(data.get("decline_remarks") or data.get("remarks"))
+    full_reason = f"{reason}: {remarks}" if remarks else reason
+
+    if miller_user_id is not None:
+        branch_ids, _ = resolve_authorized_branch_ids(miller_user_id)
+    else:
+        branch_ids = [_positive_id(supplier_profile_id, "Miller Branch")]
+    placeholders = ", ".join(["%s"] * len(branch_ids))
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"""
+            SELECT a.application_id, a.application_status, o.supplier_profile_id
+            FROM existing_grainrise_farmer_contract_applications a
+            INNER JOIN existing_grainrise_farmer_contract_opportunities o ON o.opportunity_id = a.opportunity_id
+            WHERE a.application_id = %s
+              AND o.supplier_profile_id IN ({placeholders})
+            FOR UPDATE
+            """,
+            [application_id] + branch_ids,
+        )
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError("Application was not found or does not belong to your account.")
+
+        owner_branch_id = row[2]
+        _assert_active_miller_branch(cursor, owner_branch_id, miller_user_id=miller_user_id)
+
+        if str(row[1] or "").strip().lower() not in {"pending", "under review", "under_review"}:
+            raise ValueError("This application can no longer be declined.")
+
+        cursor.execute(
+            """
+            UPDATE existing_grainrise_farmer_contract_applications
+            SET application_status = 'Declined',
+                cancellation_reason = %s,
+                cancelled_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE application_id = %s
+            """,
+            [full_reason, application_id],
+        )
+
+        # Release Farmer's reserved inventory commitment
+        cursor.execute(
+            """
+            UPDATE existing_grainrise_farmer_inventory_commitments
+            SET commitment_status = 'Released',
+                released_quantity_kg = committed_quantity_kg,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE application_id = %s
+              AND commitment_status = 'Active'
+            """,
+            [application_id],
+        )
+
+    return get_miller_application_details(
+        owner_branch_id, application_id, miller_user_id=miller_user_id
+    )
+
+
+# ============================================================
+# SEGMENT 3: CURRENT CONTRACT ACTIONS
+# ============================================================
+
+@transaction.atomic
+def sign_contract(supplier_profile_id, contract_id, miller_signature_path, *, miller_user_id=None):
+    contract_id = _positive_id(contract_id, "Contract ID")
+    raw_sig = require_drawn_signature(
+        miller_signature_path, label="Miller electronic signature"
+    )
+
+    if miller_user_id is not None:
+        branch_ids, _ = resolve_authorized_branch_ids(miller_user_id)
+    else:
+        branch_ids = [_positive_id(supplier_profile_id, "Miller Branch")]
+    placeholders = ", ".join(["%s"] * len(branch_ids))
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"""
+            SELECT contract_id, supplier_profile_id, contract_status, miller_signature
+            FROM existing_grainrise_farmer_contracts
+            WHERE contract_id = %s
+              AND supplier_profile_id IN ({placeholders})
+            FOR UPDATE
+            """,
+            [contract_id] + branch_ids,
+        )
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError("Contract was not found or does not belong to your account.")
+
+        owner_branch_id = row[1]
+        _assert_active_miller_branch(cursor, owner_branch_id, miller_user_id=miller_user_id)
+
+        if str(row[2] or "").strip().lower() not in {"active", "void requested", "void_requested"}:
+            raise ValueError("This contract is closed and can no longer be signed.")
+        if row[3]:
+            raise ValueError("This contract has already been signed by the Miller.")
+
+        stored_sig = persist_image_or_signature(
+            raw_sig,
+            subfolder="contract_signatures/miller",
+            owner_id=owner_branch_id,
+        )
+
+        cursor.execute(
+            """
+            UPDATE existing_grainrise_farmer_contracts
+            SET miller_signature = %s,
+                miller_signed_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE contract_id = %s
+              AND supplier_profile_id = %s
+              AND miller_signature IS NULL
+            """,
+            [stored_sig, contract_id, owner_branch_id],
+        )
+
+    return get_miller_contract_details(
+        owner_branch_id, contract_id, miller_user_id=miller_user_id
+    )
+
+
+@transaction.atomic
+def request_contract_void(supplier_profile_id, contract_id, data, *, miller_user_id=None):
+    contract_id = _positive_id(contract_id, "Contract ID")
+    data = data or {}
+    reason = _text(
+        data.get("void_reason") or data.get("reason"),
+        required=True,
+        field_name="Reason for Void Request",
+    )
+    remarks = _text(data.get("void_remarks") or data.get("remarks"))
+    full_reason = f"{reason}: {remarks}" if remarks else reason
+
+    if miller_user_id is not None:
+        branch_ids, _ = resolve_authorized_branch_ids(miller_user_id)
+    else:
+        branch_ids = [_positive_id(supplier_profile_id, "Miller Branch")]
+    placeholders = ", ".join(["%s"] * len(branch_ids))
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"""
+            SELECT contract_id, supplier_profile_id, contract_status
+            FROM existing_grainrise_farmer_contracts
+            WHERE contract_id = %s
+              AND supplier_profile_id IN ({placeholders})
+            FOR UPDATE
+            """,
+            [contract_id] + branch_ids,
+        )
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError("Contract was not found or does not belong to your account.")
+
+        owner_branch_id = row[1]
+        _assert_active_miller_branch(cursor, owner_branch_id, miller_user_id=miller_user_id)
+
+        if str(row[2] or "").strip().lower() != "active":
+            raise ValueError(
+                f"Contract cannot be voided in its current state ({row[2]})."
+            )
+
+        cursor.execute(
+            """
+            UPDATE existing_grainrise_farmer_contracts
+            SET contract_status = 'Void Requested',
+                void_reason = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE contract_id = %s
+              AND supplier_profile_id = %s
+              AND contract_status = 'Active'
+            """,
+            [full_reason, contract_id, owner_branch_id],
+        )
+
+    return get_miller_contract_details(
+        owner_branch_id, contract_id, miller_user_id=miller_user_id
+    )

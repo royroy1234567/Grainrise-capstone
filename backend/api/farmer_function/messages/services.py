@@ -109,6 +109,19 @@ def send_farmer_message(farmer_user_id, data):
         else:
             raise ValueError(f"Unsupported participant type: {participant_type}")
 
+    # 2b. Bidirectional Block Enforcement
+    from api.messages_status.services import (
+        build_blocked_send_response,
+        check_send_blocked_for_user,
+    )
+    block_info = check_send_blocked_for_user(
+        sender_user_id=farmer_user_id,
+        participant_type=participant_type,
+        participant_id=participant_id,
+    )
+    if block_info["is_blocked"]:
+        return build_blocked_send_response(block_info)
+
     # 3. Validate Reply Reference if provided
     replied_to_id = data.get("replied_to_message_id")
     replied_meta = None

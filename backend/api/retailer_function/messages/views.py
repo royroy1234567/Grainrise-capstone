@@ -141,7 +141,12 @@ def send_message_view(request):
             )
         new_message = send_farmer_message(request.retailer_user_id, request.data)
         if isinstance(new_message, dict) and new_message.get("blocked"):
-            return Response(new_message, status=status.HTTP_400_BAD_REQUEST)
+            http_status = (
+                status.HTTP_403_FORBIDDEN
+                if new_message.get("code") == "CONVERSATION_BLOCKED"
+                else status.HTTP_400_BAD_REQUEST
+            )
+            return Response(new_message, status=http_status)
         if isinstance(new_message, dict):
             new_message["sender_type"] = "retailer"
         return Response(

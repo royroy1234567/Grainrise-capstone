@@ -123,7 +123,8 @@ def send_message_view(request):
     try:
         new_msg = send_farmer_message(farmer_user_id, body)
         if isinstance(new_msg, dict) and new_msg.get("blocked"):
-            return JsonResponse(new_msg, status=400)
+            http_status = 403 if new_msg.get("code") == "CONVERSATION_BLOCKED" else 400
+            return JsonResponse(new_msg, status=http_status)
 
         return JsonResponse(
             {

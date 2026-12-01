@@ -628,6 +628,20 @@ def send_driver_message(
                 403,
             )
 
+        # 1b. Bidirectional Block Enforcement
+        from api.messages_status.services import (
+            build_blocked_send_response,
+            check_send_blocked_for_warehouse,
+        )
+        block_info = check_send_blocked_for_warehouse(
+            warehouse_profile_ids=[warehouse_profile_id],
+            participant_type="user",
+            participant_id=recipient_id,
+            cursor=cursor,
+        )
+        if block_info["is_blocked"]:
+            return build_blocked_send_response(block_info)
+
         # 2. Get owner user ID of the warehouse profile
         cursor.execute(
             "SELECT user_id FROM warehouse_profiles WHERE warehouse_profile_id = %s LIMIT 1",
@@ -708,7 +722,23 @@ def record_driver_typing(
     Broadcasts via Channels to the retailer user group if available.
     """
     from django.core.cache import cache
+    from api.messages_status.services import check_send_blocked_for_warehouse
+
     cache_key = f"wh_{warehouse_profile_id}_driver_{driver_id}_typing_to_retailer_{recipient_id}"
+    block_info = check_send_blocked_for_warehouse(
+        warehouse_profile_ids=[warehouse_profile_id],
+        participant_type="user",
+        participant_id=recipient_id,
+    )
+    if block_info["is_blocked"]:
+        cache.delete(cache_key)
+        return {
+            "success": False,
+            "blocked": True,
+            "code": "CONVERSATION_BLOCKED",
+            "is_typing": False,
+        }
+
     if is_typing:
         cache.set(cache_key, True, timeout=4)
     else:

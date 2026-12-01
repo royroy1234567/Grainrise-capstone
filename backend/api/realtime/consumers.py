@@ -74,16 +74,38 @@ class MessageConsumer(AsyncJsonWebsocketConsumer):
             await self.send_json({"type": "pong"})
             return
 
-        if event_type == "typing":
+        if event_type in ("typing", "message.send"):
             thread_id = content.get("thread_id")
             if not thread_id:
+                return
+
+            branch_id = content.get("branch_id")
+
+            # Enforce bidirectional block on active WebSocket connections
+            from api.messages_status.services import check_realtime_blocked
+            block_info = await database_sync_to_async(check_realtime_blocked)(
+                self.identity,
+                thread_id,
+                branch_id,
+            )
+            if block_info.get("is_blocked"):
+                await self.send_json({
+                    "type": "conversation.blocked",
+                    "thread_id": thread_id,
+                    "code": "CONVERSATION_BLOCKED",
+                    "message": "Messaging is blocked for this conversation.",
+                    "is_blocked_by_me": bool(block_info.get("is_blocked_by_actor")),
+                    "is_blocked_by_other": bool(block_info.get("is_blocked_by_target")),
+                })
+                return
+
+            if event_type == "message.send":
                 return
 
             target_user_id = await database_sync_to_async(resolve_thread_target_user)(thread_id)
             if not target_user_id or target_user_id == self.user_id:
                 return
 
-            branch_id = content.get("branch_id")
             candidates = sender_branch_thread_ids(self.identity, branch_id)
             primary_thread_id = candidates[0] if candidates else f"user_{self.user_id}"
 

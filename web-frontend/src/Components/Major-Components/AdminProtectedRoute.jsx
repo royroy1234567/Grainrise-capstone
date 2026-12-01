@@ -14,6 +14,8 @@ import {
   hasRequiredEmployeeFields,
   getStoredSession,
   getAuthBroadcastChannel,
+  isAdminSessionVerified,
+  setAdminSessionVerified,
 } from "../hooks/useAuth";
 import { resolvePostLoginDashboard } from "../../Login/UserLogin";
 
@@ -300,13 +302,19 @@ export const AdminProtectedRoute = () => {
     window.addEventListener("grainrise_unauthorized", handleUnauthorized);
     window.addEventListener("grainrise_logout", handleUnauthorized);
 
-    // Backend JWT Validation for Admin
+    // Backend JWT Validation for Admin (once per valid JWT session in memory)
     const validateAdminWithBackend = async () => {
+      if (isAdminSessionVerified(token)) {
+        return;
+      }
       try {
         await request("/admin/dashboard/", {
           method: "GET",
           throwOnError: true,
         });
+        if (isMounted) {
+          setAdminSessionVerified(token);
+        }
       } catch (err) {
         if (!isMounted) return;
         if (err?.status === 401 || err?.status === 403) {

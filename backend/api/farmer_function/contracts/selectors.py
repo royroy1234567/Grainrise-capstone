@@ -4,6 +4,8 @@ from datetime import date, datetime
 
 from django.db import connection
 
+from .helpers import get_offer_signature_url, resolve_media_url, resolve_signature_info
+
 logger = logging.getLogger(__name__)
 
 
@@ -285,6 +287,7 @@ def get_farmer_application_details(farm_profile_id, application_id):
     rice_var = d.get("rice_variety") or d.get("opp_rice_variety") or "—"
     qty = _serialize_val(d.get("committed_quantity_kg")) or 0.0
     price = _serialize_val(d.get("proposed_selling_price_per_kg") or d.get("opp_buying_price_per_kg"))
+    farmer_sig_info = resolve_signature_info(d.get("farmer_signature"), d.get("farmer_signed_at"))
 
     return {
         "application_id": d["application_id"],
@@ -299,7 +302,7 @@ def get_farmer_application_details(farm_profile_id, application_id):
         "product_type": d.get("product_type") or d.get("opp_product_type") or "Unmilled Palay",
         "product_grade": d.get("product_grade") or d.get("opp_product_grade") or "Grade 1",
         "product_description": d.get("product_description") or d.get("opp_product_description") or "",
-        "product_image": d.get("product_image") or d.get("opp_product_image"),
+        "product_image": resolve_media_url(d.get("product_image") or d.get("opp_product_image")),
         "rice_variety": rice_var,
         "quantity_to_commit_kg": qty,
         "committed_quantity_kg": qty,
@@ -316,8 +319,10 @@ def get_farmer_application_details(farm_profile_id, application_id):
         "remarks": d.get("additional_notes") or d.get("cancellation_reason") or "",
         "cancellation_reason": d.get("cancellation_reason"),
         "cancelled_at": _serialize_val(d.get("cancelled_at")),
-        "farmer_signature": d.get("farmer_signature"),
-        "farmer_signed_at": _serialize_val(d.get("farmer_signed_at")),
+        "farmer_signature": farmer_sig_info["url"],
+        "farmer_signature_path": farmer_sig_info["url"],
+        "farmer_signature_status": farmer_sig_info["status"],
+        "farmer_signed_at": farmer_sig_info["signed_at"],
         # Opportunity specs
         "required_rice_variety": d.get("opp_rice_variety"),
         "required_quantity_kg": _serialize_val(d.get("opp_required_quantity_kg")),
@@ -457,7 +462,7 @@ def get_farmer_opportunities(farm_profile_id, filters=None):
             "product_grade": d.get("product_grade") or "Grade 1",
             "product_type": d.get("product_type") or "Unmilled Palay",
             "product_description": d.get("product_description") or "",
-            "product_image": d.get("product_image"),
+            "product_image": resolve_media_url(d.get("product_image")),
             "required_quantity_kg": _serialize_val(d.get("required_quantity_kg")),
             "buying_price_per_kg": _serialize_val(d.get("buying_price_per_kg")),
             "application_deadline": _serialize_val(d.get("application_deadline")),
@@ -553,7 +558,7 @@ def get_farmer_opportunity_details(opportunity_id, farm_profile_id=None):
         "product_grade": d.get("product_grade") or "Grade 1",
         "product_type": d.get("product_type") or "Unmilled Palay",
         "product_description": d.get("product_description") or "",
-        "product_image": d.get("product_image"),
+        "product_image": resolve_media_url(d.get("product_image")),
         "required_quantity_kg": _serialize_val(d.get("required_quantity_kg")),
         "buying_price_per_kg": _serialize_val(d.get("buying_price_per_kg")),
         "application_deadline": _serialize_val(d.get("application_deadline")),
@@ -804,6 +809,8 @@ def get_farmer_offer_details(farm_profile_id, offer_id):
     d = dict(zip(cols, row))
     qty = _serialize_val(d["offered_quantity_kg"]) or 0.0
     price = _serialize_val(d["offered_price_per_kg"]) or 0.0
+    offer_sig_raw = get_offer_signature_url(d["bidding_offer_id"])
+    miller_sig_info = resolve_signature_info(offer_sig_raw, d.get("created_at") if offer_sig_raw else None)
 
     return {
         "offer_id": d["bidding_offer_id"],
@@ -815,7 +822,7 @@ def get_farmer_offer_details(farm_profile_id, offer_id):
         "product_type": d.get("product_type") or "Unmilled Palay",
         "rice_variety": d.get("rice_variety") or "—",
         "product_grade": d.get("product_grade") or "Grade 1",
-        "product_image": d.get("product_image"),
+        "product_image": resolve_media_url(d.get("product_image")),
         "quantity_open_for_bidding_kg": _serialize_val(d.get("quantity_open_kg")),
         "minimum_acceptable_price_per_kg": _serialize_val(d.get("minimum_price_per_kg")),
         "bidding_deadline": _serialize_val(d.get("bidding_deadline_at")),
@@ -831,6 +838,7 @@ def get_farmer_offer_details(farm_profile_id, offer_id):
         "fulfillment_method": d.get("fulfillment_method") or "Buyer Pickup",
         "proposed_terms": d.get("proposed_terms") or "",
         "additional_notes": d.get("additional_notes") or "",
+        "additional_notes_to_farmer": d.get("additional_notes") or "",
         "remarks": d.get("additional_notes") or "",
         "offer_status": _normalize_status(d.get("offer_status")),
         "raw_offer_status": d.get("offer_status"),
@@ -841,6 +849,10 @@ def get_farmer_offer_details(farm_profile_id, offer_id):
         "business_street_address": d.get("business_street_address"),
         "official_email": d.get("official_email"),
         "official_contact_number": d.get("official_contact_number"),
+        "miller_signature_path": miller_sig_info["url"],
+        "miller_signature": miller_sig_info["url"],
+        "miller_signature_status": miller_sig_info["status"],
+        "miller_signed_at": miller_sig_info["signed_at"],
     }
 
 
@@ -951,6 +963,9 @@ def get_farmer_contracts(farm_profile_id, filters=None):
         price = _serialize_val(d["agreed_price_per_kg"]) or 0.0
         val = _serialize_val(d.get("total_contract_value")) or (qty * price)
 
+        farmer_sig_info = resolve_signature_info(d.get("farmer_signature"), d.get("farmer_signed_at"))
+        miller_sig_info = resolve_signature_info(d.get("miller_signature"), d.get("miller_signed_at"))
+
         results.append({
             "contract_id": d["contract_id"],
             "contract_code": d["contract_code"],
@@ -961,9 +976,10 @@ def get_farmer_contracts(farm_profile_id, filters=None):
             "product_grade": d.get("product_grade") or "Grade 1",
             "product_type": d.get("product_type") or "Unmilled Palay",
             "product_code": d.get("product_code") or "—",
-            "product_image": d.get("product_image"),
+            "product_image": resolve_media_url(d.get("product_image")),
             "contracted_quantity_kg": qty,
-            "remaining_quantity_kg": qty,
+            "quantity_fulfilled_kg": qty if normalized_status == "completed" else 0.0,
+            "remaining_quantity_kg": 0.0 if normalized_status == "completed" else qty,
             "agreed_price_per_kg": price,
             "total_contract_value": val,
             "contract_status": normalized_status,
@@ -976,10 +992,14 @@ def get_farmer_contracts(farm_profile_id, filters=None):
             "created_at": _serialize_val(d.get("created_at")),
             "void_reason": d.get("void_reason"),
             "voided_at": _serialize_val(d.get("voided_at")),
-            "farmer_signature": d.get("farmer_signature"),
-            "farmer_signed_at": _serialize_val(d.get("farmer_signed_at")),
-            "miller_signature": d.get("miller_signature"),
-            "miller_signed_at": _serialize_val(d.get("miller_signed_at")),
+            "farmer_signature": farmer_sig_info["url"],
+            "farmer_signature_path": farmer_sig_info["url"],
+            "farmer_signature_status": farmer_sig_info["status"],
+            "farmer_signed_at": farmer_sig_info["signed_at"],
+            "miller_signature": miller_sig_info["url"],
+            "miller_signature_path": miller_sig_info["url"],
+            "miller_signature_status": miller_sig_info["status"],
+            "miller_signed_at": miller_sig_info["signed_at"],
             "official_email": d.get("official_email"),
             "official_contact_number": d.get("official_contact_number"),
         })
@@ -1031,9 +1051,27 @@ def get_farmer_contract_details(farm_profile_id, contract_id):
             sp.postal_code AS business_postal_code,
             sp.official_email,
             sp.official_contact_number,
-            CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')) AS miller_name
+            CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')) AS miller_name,
+            -- Farmer & Farm
+            fprof.farm_lot_name,
+            fprof.street_address AS farm_street_address,
+            fprof.municipality AS farm_municipality,
+            fprof.province AS farm_province,
+            fprof.postal_code AS farm_postal_code,
+            fu.barangay AS farm_barangay,
+            fu.email AS farmer_email,
+            fu.contact_number AS farmer_contact_number,
+            CONCAT_WS(
+                ' ',
+                NULLIF(TRIM(fu.first_name), ''),
+                NULLIF(TRIM(fu.middle_initial), ''),
+                NULLIF(TRIM(fu.last_name), ''),
+                NULLIF(TRIM(fu.suffix), '')
+            ) AS farmer_name
         FROM existing_grainrise_farmer_contracts c
         INNER JOIN supplier_profiles sp ON sp.supplier_profile_id = c.supplier_profile_id
+        INNER JOIN farm_profile fprof ON fprof.farm_profile_id = c.farm_profile_id
+        INNER JOIN users fu ON fu.user_id = fprof.user_id
         LEFT JOIN users u ON u.user_id = sp.user_id
         LEFT JOIN existing_grainrise_farmer_products fp ON fp.farm_product_id = c.farm_product_id
         WHERE c.contract_id = %s
@@ -1046,20 +1084,56 @@ def get_farmer_contract_details(farm_profile_id, contract_id):
         cols = [c[0] for c in cursor.description]
         row = cursor.fetchone()
 
-    if not row:
-        return None
+        if not row:
+            return None
 
-    d = dict(zip(cols, row))
+        d = dict(zip(cols, row))
+        receivable = None
+        if str(d.get("contract_status") or "").strip().lower() == "completed":
+            cursor.execute(
+                """
+                SELECT inbound_order_id, batch_no, status
+                FROM inbound_order
+                WHERE supplier_profile_id = %s
+                  AND farm_profile_id = %s
+                  AND farmer_terms LIKE %s
+                ORDER BY inbound_order_id DESC
+                LIMIT 1
+                """,
+                [d["supplier_profile_id"], d["farm_profile_id"], f"%[Contract: {d['contract_code']}]%"],
+            )
+            rec_row = cursor.fetchone()
+            if rec_row:
+                receivable = {
+                    "inbound_order_id": rec_row[0],
+                    "batch_no": rec_row[1],
+                    "status": rec_row[2],
+                }
+
     raw_status = str(d.get("contract_status") or "")
     normalized_status = _normalize_status(raw_status)
     qty = _serialize_val(d["contracted_quantity_kg"]) or 0.0
     price = _serialize_val(d["agreed_price_per_kg"]) or 0.0
     val = _serialize_val(d.get("total_contract_value")) or (qty * price)
+    farmer_sig_info = resolve_signature_info(d.get("farmer_signature"), d.get("farmer_signed_at"))
+    miller_sig_info = resolve_signature_info(d.get("miller_signature"), d.get("miller_signed_at"))
+    raw_source = str(d.get("contract_source") or "Application").strip().lower()
+    norm_source = "bidding_offer" if "bidding" in raw_source else "posting_application"
 
     return {
         "contract_id": d["contract_id"],
         "contract_code": d["contract_code"],
-        "contract_source": d.get("contract_source") or "Application",
+        "contract_source": norm_source,
+        "raw_contract_source": d.get("contract_source") or "Application",
+        "farmer_name": (d.get("farmer_name") or "").strip() or "Farmer",
+        "farmer_email": d.get("farmer_email") or "",
+        "farmer_contact_number": d.get("farmer_contact_number") or "",
+        "farm_name": (d.get("farm_lot_name") or "").strip() or "Registered Farm",
+        "farm_street_address": d.get("farm_street_address") or "",
+        "farm_barangay": d.get("farm_barangay") or "",
+        "farm_municipality": d.get("farm_municipality") or "",
+        "farm_province": d.get("farm_province") or "",
+        "farm_postal_code": d.get("farm_postal_code") or "",
         "miller_name": (d.get("miller_name") or "").strip() or d.get("business_name") or "Miller",
         "business_name": d.get("business_name") or "",
         "organization_name": d.get("organization_name") or "",
@@ -1068,9 +1142,10 @@ def get_farmer_contract_details(farm_profile_id, contract_id):
         "product_type": d.get("product_type") or "Unmilled Palay",
         "product_description": d.get("product_description") or "",
         "product_code": d.get("product_code") or "—",
-        "product_image": d.get("product_image"),
+        "product_image": resolve_media_url(d.get("product_image")),
         "contracted_quantity_kg": qty,
-        "remaining_quantity_kg": qty,
+        "quantity_fulfilled_kg": qty if normalized_status == "completed" else 0.0,
+        "remaining_quantity_kg": 0.0 if normalized_status == "completed" else qty,
         "agreed_price_per_kg": price,
         "total_contract_value": val,
         "contract_status": normalized_status,
@@ -1081,10 +1156,14 @@ def get_farmer_contract_details(farm_profile_id, contract_id):
         "fulfillment_method": d.get("fulfillment_method") or "Buyer Pickup",
         "fulfillment_location": d.get("fulfillment_location") or "",
         "agreed_terms": d.get("agreed_terms") or "",
-        "farmer_signature": d.get("farmer_signature"),
-        "farmer_signed_at": _serialize_val(d.get("farmer_signed_at")),
-        "miller_signature": d.get("miller_signature"),
-        "miller_signed_at": _serialize_val(d.get("miller_signed_at")),
+        "farmer_signature": farmer_sig_info["url"],
+        "farmer_signature_path": farmer_sig_info["url"],
+        "farmer_signature_status": farmer_sig_info["status"],
+        "farmer_signed_at": farmer_sig_info["signed_at"],
+        "miller_signature": miller_sig_info["url"],
+        "miller_signature_path": miller_sig_info["url"],
+        "miller_signature_status": miller_sig_info["status"],
+        "miller_signed_at": miller_sig_info["signed_at"],
         "void_reason": d.get("void_reason"),
         "voided_at": _serialize_val(d.get("voided_at")),
         "created_at": _serialize_val(d.get("created_at")),
@@ -1095,4 +1174,7 @@ def get_farmer_contract_details(farm_profile_id, contract_id):
         "business_postal_code": d.get("business_postal_code"),
         "official_email": d.get("official_email"),
         "official_contact_number": d.get("official_contact_number"),
+        "receivable_inbound_order_id": receivable["inbound_order_id"] if receivable else None,
+        "receivable_batch_no": receivable["batch_no"] if receivable else None,
+        "receivable_status": receivable["status"] if receivable else None,
     }

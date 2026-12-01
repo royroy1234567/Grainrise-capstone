@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   KeyRound,
@@ -27,9 +27,13 @@ import {
 import Footer from "../Components/Minor-Components/CustomFooter";
 import Logo from "../assets/Logo.png";
 import useApi from "../Components/hooks/useApi";
-import useAuth from "../Components/hooks/useAuth";
+import useAuth, { clearVerifiedSessionCache } from "../Components/hooks/useAuth";
 import usePhilippineAddress from "../Components/hooks/usePhilippineAddress";
 import Dropdown from "../Components/Minor-Components/Dropdown";
+import {
+  acquireGlobalLoader,
+  releaseGlobalLoader,
+} from "../Components/Minor-Components/GlobalLoadingScreen";
 
 const LAND_OWNERSHIP_OPTIONS = [
   "Owned",
@@ -98,6 +102,17 @@ const CompleteProfile = () => {
   const { user, login } = useAuth();
 
   const [isLoadingProfile, setIsLoadingProfile] = useState(true);
+
+  useLayoutEffect(() => {
+    if (isLoadingProfile) {
+      acquireGlobalLoader("complete-profile-load");
+    } else {
+      releaseGlobalLoader("complete-profile-load");
+    }
+    return () => {
+      releaseGlobalLoader("complete-profile-load");
+    };
+  }, [isLoadingProfile]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSavingStep, setIsSavingStep] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -1596,6 +1611,7 @@ const CompleteProfile = () => {
 
       setTimeout(() => {
         const dest = roleRoutes[role] || "/dashboard-preview";
+        clearVerifiedSessionCache();
         navigate(dest, { replace: true });
       }, 1000);
     } catch (err) {
@@ -1609,14 +1625,7 @@ const CompleteProfile = () => {
   };
 
   if (isLoadingProfile) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="text-center">
-          <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-[3px] border-slate-200 border-t-[#08511f]" />
-          <p className="text-sm font-semibold text-slate-700">Loading your profile details...</p>
-        </div>
-      </div>
-    );
+    return <div className="min-h-screen global-loading-screen" />;
   }
 
   return (

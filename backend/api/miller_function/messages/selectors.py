@@ -252,6 +252,14 @@ def list_miller_message_threads(miller_user_id, search=""):
 
     # 5. Sort: conversations by their latest actual message timestamp, newest first
     final_threads.sort(key=lambda item: item["latest_message_at"] or "", reverse=True)
+
+    try:
+        from api.messages_status.services import annotate_threads_with_status
+        actor_keys = [f"supplier:{int(bid)}" for bid in owned_branch_ids] + [f"user:{int(miller_user_id)}"]
+        final_threads = annotate_threads_with_status(actor_keys, final_threads)
+    except Exception:
+        pass
+
     return final_threads
 
 

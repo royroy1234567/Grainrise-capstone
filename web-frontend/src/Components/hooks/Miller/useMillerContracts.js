@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import useApi from "../useApi";
 
 const BASE = "/miller/contracts";
@@ -134,6 +134,11 @@ export default function useMillerContracts() {
   ] = useState([]);
 
   const [
+    branches,
+    setBranches,
+  ] = useState([]);
+
+  const [
     postings,
     setPostings,
   ] = useState([]);
@@ -190,6 +195,8 @@ export default function useMillerContracts() {
     isLoading,
     setIsLoading,
   ] = useState(false);
+
+  const lastErrorRef = useRef("");
 
   const [
     isSaving,
@@ -251,14 +258,21 @@ export default function useMillerContracts() {
     async (
       endpoint,
       onSuccess = null,
-      messageLoading = false
+      options = false
     ) => {
-      if (messageLoading) {
-        setIsLoadingMessages(true);
-      } else {
-        setIsLoading(true);
+      const opts = typeof options === "boolean"
+        ? { messageLoading: options, silent: false }
+        : { messageLoading: false, silent: false, ...(options || {}) };
+
+      if (!opts.silent) {
+        if (opts.messageLoading) {
+          setIsLoadingMessages(true);
+        } else {
+          setIsLoading(true);
+        }
       }
 
+      lastErrorRef.current = "";
       setError("");
 
       try {
@@ -278,19 +292,21 @@ export default function useMillerContracts() {
 
         return data;
       } catch (err) {
-        setError(
-          errorMessage(
-            err,
-            "Unable to load Contracts data."
-          )
+        const msg = errorMessage(
+          err,
+          "Unable to load Contracts data."
         );
+        lastErrorRef.current = msg;
+        setError(msg);
 
         return null;
       } finally {
-        if (messageLoading) {
-          setIsLoadingMessages(false);
-        } else {
-          setIsLoading(false);
+        if (!opts.silent) {
+          if (opts.messageLoading) {
+            setIsLoadingMessages(false);
+          } else {
+            setIsLoading(false);
+          }
         }
       }
     },
@@ -306,6 +322,7 @@ export default function useMillerContracts() {
       body = undefined
     ) => {
       setIsSaving(true);
+      lastErrorRef.current = "";
       setError("");
 
       try {
@@ -338,6 +355,7 @@ export default function useMillerContracts() {
         if (isProfanity(payload)) {
           showProfanityBlock(payload);
 
+          lastErrorRef.current = "";
           setError("");
 
           return {
@@ -350,12 +368,12 @@ export default function useMillerContracts() {
           };
         }
 
-        setError(
-          errorMessage(
-            err,
-            "Unable to complete the Contracts request."
-          )
+        const msg = errorMessage(
+          err,
+          "Unable to complete the Contracts request."
         );
+        lastErrorRef.current = msg;
+        setError(msg);
 
         return null;
       } finally {
@@ -369,6 +387,24 @@ export default function useMillerContracts() {
   );
 
   // =========================================================
+  // OWNED BRANCHES
+  // =========================================================
+
+  const loadBranches = useCallback(async () => {
+    try {
+      const response = await request(`${BASE}/branches/`, {
+        method: "GET",
+        throwOnError: true,
+      });
+      const list = asList(response);
+      setBranches(list);
+      return list;
+    } catch {
+      return [];
+    }
+  }, [request]);
+
+  // =========================================================
   // BIDDING OFFERS
   // =========================================================
 
@@ -377,6 +413,9 @@ export default function useMillerContracts() {
       filters = {}
     ) => {
       const query = queryString({
+        branch_id:
+          filters.branch_id,
+
         search:
           filters.search,
 
@@ -434,7 +473,8 @@ export default function useMillerContracts() {
   const submitOffer = useCallback(
     async (
       biddingId,
-      payload
+      payload,
+      { skipRefresh = false } = {}
     ) => {
       if (!biddingId) {
         return null;
@@ -449,12 +489,12 @@ export default function useMillerContracts() {
       if (
         result
         && !result.blocked
+        && !skipRefresh
       ) {
-        await loadBiddingOffers();
-
-        await loadBiddingDetails(
-          biddingId
-        );
+        await Promise.all([
+          loadBiddingOffers(),
+          loadBiddingDetails(biddingId),
+        ]);
       }
 
       return result;
@@ -470,7 +510,8 @@ export default function useMillerContracts() {
     async (
       offerId,
       payload,
-      biddingId = null
+      biddingId = null,
+      { skipRefresh = false } = {}
     ) => {
       if (!offerId) {
         return null;
@@ -482,14 +523,11 @@ export default function useMillerContracts() {
         payload
       );
 
-      if (result) {
-        await loadBiddingOffers();
-
-        if (biddingId) {
-          await loadBiddingDetails(
-            biddingId
-          );
-        }
+      if (result && !skipRefresh) {
+        await Promise.all([
+          loadBiddingOffers(),
+          biddingId ? loadBiddingDetails(biddingId) : Promise.resolve(),
+        ]);
       }
 
       return result;
@@ -504,25 +542,29 @@ export default function useMillerContracts() {
   const withdrawOffer = useCallback(
     async (
       offerId,
-      biddingId = null
+      biddingId = null,
+      withdrawalReason = "",
+      { skipRefresh = false } = {}
     ) => {
       if (!offerId) {
         return null;
       }
 
+      const body = String(withdrawalReason || "").trim()
+        ? { withdrawal_reason: String(withdrawalReason).trim() }
+        : {};
+
       const result = await runWrite(
         `${BASE}/offers/${offerId}/withdraw/`,
-        "POST"
+        "POST",
+        body
       );
 
-      if (result) {
-        await loadBiddingOffers();
-
-        if (biddingId) {
-          await loadBiddingDetails(
-            biddingId
-          );
-        }
+      if (result && !skipRefresh) {
+        await Promise.all([
+          loadBiddingOffers(),
+          biddingId ? loadBiddingDetails(biddingId) : Promise.resolve(),
+        ]);
       }
 
       return result;
@@ -543,6 +585,9 @@ export default function useMillerContracts() {
       filters = {}
     ) => {
       const query = queryString({
+        branch_id:
+          filters.branch_id,
+
         search:
           filters.search,
 
@@ -581,7 +626,8 @@ export default function useMillerContracts() {
 
   const createPosting = useCallback(
     async (
-      payload
+      payload,
+      { skipRefresh = false } = {}
     ) => {
       const result = await runWrite(
         `${BASE}/postings/`,
@@ -589,7 +635,7 @@ export default function useMillerContracts() {
         payload
       );
 
-      if (result) {
+      if (result && !skipRefresh) {
         await loadPostings();
       }
 
@@ -604,7 +650,8 @@ export default function useMillerContracts() {
   const loadPostingDetails = useCallback(
     async (
       postingId,
-      filters = {}
+      filters = {},
+      { silent = false } = {}
     ) => {
       if (!postingId) {
         return null;
@@ -626,7 +673,8 @@ export default function useMillerContracts() {
 
       return runRead(
         `${BASE}/postings/${postingId}/${query}`,
-        setSelectedPosting
+        setSelectedPosting,
+        { silent }
       );
     },
     [
@@ -637,7 +685,8 @@ export default function useMillerContracts() {
   const editPosting = useCallback(
     async (
       postingId,
-      payload
+      payload,
+      { skipRefresh = false } = {}
     ) => {
       if (!postingId) {
         return null;
@@ -649,12 +698,11 @@ export default function useMillerContracts() {
         payload
       );
 
-      if (result) {
-        await loadPostings();
-
-        await loadPostingDetails(
-          postingId
-        );
+      if (result && !skipRefresh) {
+        await Promise.all([
+          loadPostings(),
+          loadPostingDetails(postingId),
+        ]);
       }
 
       return result;
@@ -668,7 +716,8 @@ export default function useMillerContracts() {
 
   const closePosting = useCallback(
     async (
-      postingId
+      postingId,
+      { skipRefresh = false } = {}
     ) => {
       if (!postingId) {
         return null;
@@ -679,12 +728,11 @@ export default function useMillerContracts() {
         "POST"
       );
 
-      if (result) {
-        await loadPostings();
-
-        await loadPostingDetails(
-          postingId
-        );
+      if (result && !skipRefresh) {
+        await Promise.all([
+          loadPostings(),
+          loadPostingDetails(postingId),
+        ]);
       }
 
       return result;
@@ -900,7 +948,8 @@ export default function useMillerContracts() {
   const startApplicationReview = useCallback(
     async (
       applicationId,
-      postingId = null
+      postingId = null,
+      { skipRefresh = false } = {}
     ) => {
       if (!applicationId) {
         return null;
@@ -911,16 +960,11 @@ export default function useMillerContracts() {
         "POST"
       );
 
-      if (result) {
-        await loadApplicationDetails(
-          applicationId
-        );
-
-        if (postingId) {
-          await loadPostingDetails(
-            postingId
-          );
-        }
+      if (result && !skipRefresh) {
+        await Promise.all([
+          loadApplicationDetails(applicationId),
+          postingId ? loadPostingDetails(postingId) : Promise.resolve(),
+        ]);
       }
 
       return result;
@@ -936,7 +980,8 @@ export default function useMillerContracts() {
     async (
       applicationId,
       payload = {},
-      postingId = null
+      postingId = null,
+      { skipRefresh = false } = {}
     ) => {
       if (!applicationId) {
         return null;
@@ -953,14 +998,12 @@ export default function useMillerContracts() {
           null
         );
 
-        if (postingId) {
-          await loadPostingDetails(
-            postingId
-          );
+        if (!skipRefresh) {
+          await Promise.all([
+            postingId ? loadPostingDetails(postingId) : Promise.resolve(),
+            loadPostings(),
+          ]);
         }
-
-        await loadPostings();
-        await loadCurrentContracts();
       }
 
       return result;
@@ -969,7 +1012,6 @@ export default function useMillerContracts() {
       runWrite,
       loadPostingDetails,
       loadPostings,
-      loadCurrentContracts,
     ]
   );
 
@@ -980,7 +1022,8 @@ export default function useMillerContracts() {
         declineReason,
         declineRemarks = "",
       } = {},
-      postingId = null
+      postingId = null,
+      { skipRefresh = false } = {}
     ) => {
       if (!applicationId) {
         return null;
@@ -998,18 +1041,12 @@ export default function useMillerContracts() {
         }
       );
 
-      if (result) {
-        await loadApplicationDetails(
-          applicationId
-        );
-
-        if (postingId) {
-          await loadPostingDetails(
-            postingId
-          );
-        }
-
-        await loadPostings();
+      if (result && !skipRefresh) {
+        await Promise.all([
+          loadApplicationDetails(applicationId),
+          postingId ? loadPostingDetails(postingId) : Promise.resolve(),
+          loadPostings(),
+        ]);
       }
 
       return result;
@@ -1204,6 +1241,7 @@ export default function useMillerContracts() {
     // ========================================================
 
     biddingOffers,
+    branches,
     postings,
     currentContracts,
     messageThreads,
@@ -1235,6 +1273,12 @@ export default function useMillerContracts() {
 
     clearError,
     clearProfanityBlock,
+
+    // ========================================================
+    // OWNED BRANCHES
+    // ========================================================
+
+    loadBranches,
 
     // ========================================================
     // BIDDING OFFERS
@@ -1284,5 +1328,6 @@ export default function useMillerContracts() {
     selectMessageThread,
     sendMessage,
     clearMessageConversation,
+    getLastError: () => lastErrorRef.current,
   };
 }

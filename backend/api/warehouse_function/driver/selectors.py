@@ -491,6 +491,24 @@ def get_driver_assigned_conversations(
         key=lambda c: (1 if c["has_active_assignment"] else 0, c["lastMsgTime"] or ""),
         reverse=True,
     )
+
+    try:
+        from api.messages_status.services import get_active_statuses_for_actor_keys
+        status_map = get_active_statuses_for_actor_keys([f"warehouse:{int(warehouse_profile_id)}"])
+        for conv in conversations:
+            key = f"user:{int(conv['recipient_id'])}"
+            st = status_map.get(key) or {}
+            conv["is_muted"] = bool(st.get("is_muted"))
+            conv["notifications_suppressed"] = conv["is_muted"]
+            conv["mute_expires_at"] = st.get("mute_expires_at")
+            conv["is_blocked"] = bool(st.get("is_blocked"))
+            conv["is_blocked_by_me"] = bool(st.get("is_blocked_by_me"))
+            conv["is_blocked_by_other"] = bool(st.get("is_blocked_by_other"))
+            # Preserve accurate unread count; suppress only notification alert count when muted
+            conv["notification_unread"] = 0 if conv["is_muted"] else int(conv.get("unread", 0) or 0)
+    except Exception:
+        pass
+
     return conversations
 
 

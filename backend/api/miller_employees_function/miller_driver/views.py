@@ -363,7 +363,12 @@ def driver_messages_send_view(request):
             content=content,
         )
         if isinstance(result, dict) and result.get("blocked"):
-            return Response(result, status=status.HTTP_400_BAD_REQUEST)
+            http_status = (
+                status.HTTP_403_FORBIDDEN
+                if result.get("code") == "CONVERSATION_BLOCKED"
+                else status.HTTP_400_BAD_REQUEST
+            )
+            return Response(result, status=http_status)
         return Response(result, status=status.HTTP_201_CREATED)
     except DriverDeliveryError as e:
         return Response({"success": False, "message": e.message}, status=e.status_code)

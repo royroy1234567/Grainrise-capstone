@@ -291,7 +291,7 @@ export const ToastNotification = ({
   );
 };
 
-const ToastCollection = ({ toasts = [], removeToast, containerClassName = "", zIndex = 9999 }) => {
+const ToastCollection = ({ toasts = [], removeToast, containerClassName = "", zIndex = 100050 }) => {
   const toastContainer = (
     <div
       className={`fixed top-20 right-5 flex flex-col gap-2 pointer-events-none ${containerClassName}`}

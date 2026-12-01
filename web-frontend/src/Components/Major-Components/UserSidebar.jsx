@@ -1060,6 +1060,11 @@ export const getUserSidebarConfig = (role = "admin") => {
               path: "/miller-manager/suppliers",
             },
             {
+              label: "Contracts",
+              icon: ClipboardList,
+              path: "/miller-manager/contracts",
+            },
+            {
               label: "Messages",
               icon: MessagesSquare,
               path: "/miller-manager/messages",

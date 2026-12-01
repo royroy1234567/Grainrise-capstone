@@ -645,6 +645,20 @@ def send_driver_message(
                 403,
             )
 
+        # 1b. Bidirectional Block Enforcement
+        from api.messages_status.services import (
+            build_blocked_send_response,
+            check_send_blocked_for_supplier,
+        )
+        block_info = check_send_blocked_for_supplier(
+            supplier_profile_ids=[supplier_profile_id],
+            participant_type="user" if is_retailer else "warehouse",
+            participant_id=recipient_id,
+            cursor=cursor,
+        )
+        if block_info["is_blocked"]:
+            return build_blocked_send_response(block_info)
+
         # 2. Get owner user ID of the supplier profile
         cursor.execute(
             "SELECT user_id FROM supplier_profiles WHERE supplier_profile_id = %s LIMIT 1",

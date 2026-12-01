@@ -27,6 +27,7 @@ import usePhilippineAddress from "../../hooks/usePhilippineAddress";
 // ============================================================
 
 const EMPTY_FORM = {
+  supplierProfileId: "",
   applicationDeadline: "",
 
   productType: "",
@@ -190,6 +191,7 @@ export default function MillerCreatePostingModal({
   open,
   mode = "create",
   posting = null,
+  branches = [],
   isSaving = false,
   error = "",
   onClose,
@@ -308,6 +310,13 @@ export default function MillerCreatePostingModal({
 
 
       return {
+        supplierProfileId:
+          posting.supplier_profile_id
+            ? String(posting.supplier_profile_id)
+            : branches?.[0]?.supplier_profile_id
+              ? String(branches[0].supplier_profile_id)
+              : "",
+
         applicationDeadline:
           posting.application_deadline
             ? String(
@@ -474,6 +483,10 @@ export default function MillerCreatePostingModal({
 
       setForm({
         ...EMPTY_FORM,
+        supplierProfileId:
+          branches?.[0]?.supplier_profile_id
+            ? String(branches[0].supplier_profile_id)
+            : "",
       });
 
       setPickupAddressSeed(
@@ -484,6 +497,7 @@ export default function MillerCreatePostingModal({
       open,
       isEdit,
       posting,
+      branches,
     ]
   );
 
@@ -636,9 +650,12 @@ export default function MillerCreatePostingModal({
 
 
           try {
+            const branchQuery = form.supplierProfileId
+              ? `?supplier_profile_id=${encodeURIComponent(form.supplierProfileId)}`
+              : "";
             const response =
               await request(
-                "/miller/contracts/business-address/",
+                `/miller/contracts/business-address/${branchQuery}`,
                 {
                   method: "GET",
                   throwOnError: true,
@@ -695,6 +712,7 @@ export default function MillerCreatePostingModal({
     [
       open,
       request,
+      form.supplierProfileId,
     ]
   );
 
@@ -1412,6 +1430,8 @@ export default function MillerCreatePostingModal({
 
 
       await onSubmit?.({
+        ...(form.supplierProfileId ? { supplier_profile_id: Number(form.supplierProfileId) } : {}),
+
         application_deadline:
           form.applicationDeadline,
 
@@ -1471,25 +1491,25 @@ export default function MillerCreatePostingModal({
 
         fulfillment_province:
           isFarmerDelivery
-            ? businessAddress.province
+            ? businessAddress?.province || ""
             : address.province,
 
 
         fulfillment_municipality:
           isFarmerDelivery
-            ? businessAddress.municipality
+            ? businessAddress?.municipality || ""
             : address.municipality,
 
 
         fulfillment_barangay:
           isFarmerDelivery
-            ? businessAddress.barangay
+            ? businessAddress?.barangay || ""
             : address.barangay,
 
 
         fulfillment_postal_code:
           isFarmerDelivery
-            ? businessAddress.postal_code
+            ? businessAddress?.postal_code
               || null
             : address.postalCode
               || null,
@@ -1497,7 +1517,7 @@ export default function MillerCreatePostingModal({
 
         fulfillment_street_address:
           isFarmerDelivery
-            ? businessAddress.street_address
+            ? businessAddress?.street_address || ""
             : form.pickupStreetAddress.trim(),
 
 
@@ -1760,6 +1780,33 @@ export default function MillerCreatePostingModal({
               title="Posting Information"
               description="Posting ID and posting date are generated automatically by GrainRise."
             />
+
+            {!isEdit && Array.isArray(branches) && branches.length > 1 ? (
+              <div className="mb-4">
+                <label className="block">
+                  <span className="text-xs font-semibold text-slate-700">
+                    Receiving Miller Branch *
+                  </span>
+                  <select
+                    value={form.supplierProfileId}
+                    onChange={(event) => updateField("supplierProfileId", event.target.value)}
+                    className={inputClass("supplierProfileId")}
+                  >
+                    {branches.map((branch) => (
+                      <option
+                        key={branch.supplier_profile_id}
+                        value={String(branch.supplier_profile_id)}
+                      >
+                        {branch.business_name}
+                        {branch.municipality || branch.province
+                          ? ` — ${[branch.municipality, branch.province].filter(Boolean).join(", ")}`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            ) : null}
 
 
             <div

@@ -5,6 +5,7 @@ import {
 } from "react";
 
 import {
+  Building2,
   CalendarDays,
   Eye,
   Loader2,
@@ -14,6 +15,8 @@ import {
 } from "lucide-react";
 
 import useMillerCurrentContracts from "../../../Components/hooks/Miller/useMillerCurrentContracts";
+import Toast from "../../../Components/Modals/Toast";
+import useToast from "../../../Components/hooks/useToast";
 
 import MillerCurrentContractDetailsModal from "../../../Components/Modals/Miller/MillerCurrentContractDetailsModal";
 
@@ -445,6 +448,7 @@ function FilterSelect({
 function ContractCard({
   contract,
   onView,
+  showBranch = false,
 }) {
   const status =
     String(
@@ -790,6 +794,7 @@ function ContractCard({
         <div
           className="
             mt-4
+            mb-4
             border-t
             border-slate-100
             pt-3
@@ -816,6 +821,19 @@ function ContractCard({
               contract.contract_source
             )}
           </p>
+
+          {showBranch && contract.business_name && (
+            <p className="mt-2 inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+              <Building2 size={11} />
+              {contract.business_name}
+            </p>
+          )}
+
+          {status === "completed" && contract.receivable_batch_no && (
+            <p className="mt-2 truncate rounded-lg bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-700" title={`Receivable Batch: ${contract.receivable_batch_no}`}>
+              Receivable: {contract.receivable_batch_no}
+            </p>
+          )}
         </div>
 
 
@@ -862,8 +880,13 @@ function ContractCard({
 // ============================================================
 
 export default function CurrentContractsTab({
+  branches = [],
+  refreshKey = 0,
+  onMessageFarmer,
   onOpenMessages,
 }) {
+  const { toasts, showToast, removeToast } = useToast();
+
   const {
     contracts,
     isContractsLoading,
@@ -880,12 +903,13 @@ export default function CurrentContractsTab({
     loadContractDetails,
 
     signContract,
-    completeContract,
     requestVoid,
 
     clearSelectedContract,
     clearActionError,
   } = useMillerCurrentContracts();
+
+  const safeContracts = Array.isArray(contracts) ? contracts : [];
 
 
   // ==========================================================
@@ -895,6 +919,11 @@ export default function CurrentContractsTab({
   const [
     search,
     setSearch,
+  ] = useState("");
+
+  const [
+    debouncedSearch,
+    setDebouncedSearch,
   ] = useState("");
 
 
@@ -937,19 +966,48 @@ export default function CurrentContractsTab({
 
 
   const [
+    branchId,
+    setBranchId,
+  ] = useState("");
+
+
+  const [
     detailModalOpen,
     setDetailModalOpen,
   ] = useState(false);
+
+
+  const branchOptions = useMemo(
+    () => [
+      { value: "", label: "All Branches" },
+      ...(branches || []).map((branch) => ({
+        value: String(branch.supplier_profile_id),
+        label: branch.business_name || `Branch #${branch.supplier_profile_id}`,
+      })),
+    ],
+    [branches]
+  );
 
 
   // ==========================================================
   // QUERY OBJECT
   // ==========================================================
 
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === debouncedSearch) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search, debouncedSearch]);
+
   const currentFilters =
     useMemo(
       () => ({
-        search,
+        search: debouncedSearch,
         status:
           statusFilter,
 
@@ -958,15 +1016,17 @@ export default function CurrentContractsTab({
         year,
         month,
         sortBy,
+        branchId,
       }),
       [
-        search,
+        debouncedSearch,
         statusFilter,
         productType,
         riceVariety,
         year,
         month,
         sortBy,
+        branchId,
       ]
     );
 
@@ -977,27 +1037,15 @@ export default function CurrentContractsTab({
 
   useEffect(
     () => {
-      const timer =
-        window.setTimeout(
-          () => {
-            loadContracts(
-              currentFilters
-            ).catch(
-              () => {}
-            );
-          },
-          250
-        );
-
-
-      return () => {
-        window.clearTimeout(
-          timer
-        );
-      };
+      loadContracts(
+        currentFilters
+      ).catch(
+        () => {}
+      );
     },
     [
       currentFilters,
+      refreshKey,
       loadContracts,
     ]
   );
@@ -1016,7 +1064,7 @@ export default function CurrentContractsTab({
           );
 
 
-        contracts.forEach(
+        safeContracts.forEach(
           (
             contract
           ) => {
@@ -1080,7 +1128,7 @@ export default function CurrentContractsTab({
           ]);
 
 
-        contracts.forEach(
+        safeContracts.forEach(
           (
             contract
           ) => {
@@ -1236,41 +1284,20 @@ export default function CurrentContractsTab({
 
 
         await refreshCurrentContract();
-
-
-        return true;
-
-      } catch {
-        return false;
-      }
-    };
-
-
-  // ==========================================================
-  // COMPLETE
-  // ==========================================================
-
-  const handleComplete =
-    async () => {
-      if (
-        !selectedContract?.contract_id
-      ) {
-        return false;
-      }
-
-
-      try {
-        await completeContract(
-          selectedContract.contract_id
-        );
-
-
-        await refreshCurrentContract();
-
+        showToast({
+          type: "success",
+          title: "Contract Signed",
+          message: "Contract signed successfully.",
+        });
 
         return true;
 
-      } catch {
+      } catch (err) {
+        showToast({
+          type: "error",
+          title: "Signature Failed",
+          message: err?.message || "Failed to sign contract.",
+        });
         return false;
       }
     };
@@ -1303,18 +1330,27 @@ export default function CurrentContractsTab({
 
 
         await refreshCurrentContract();
-
+        showToast({
+          type: "success",
+          title: "Void Request Submitted",
+          message: "Void request submitted to the Farmer.",
+        });
 
         return true;
 
-      } catch {
+      } catch (err) {
+        showToast({
+          type: "error",
+          title: "Void Request Failed",
+          message: err?.message || "Failed to submit void request.",
+        });
         return false;
       }
     };
 
 
   // ==========================================================
-  // OPEN CONTRACT CONVERSATION IN MESSAGES TAB
+  // OPEN DEDICATED MESSAGES MODULE
   // ==========================================================
 
   const handleMessageFarmer =
@@ -1354,9 +1390,11 @@ export default function CurrentContractsTab({
 
       clearSelectedContract();
 
-      onOpenMessages?.(
-        target
-      );
+      if (onMessageFarmer) {
+        onMessageFarmer(target);
+      } else {
+        onOpenMessages?.(target);
+      }
     };
 
   return (
@@ -1500,6 +1538,14 @@ export default function CurrentContractsTab({
           />
 
 
+          {branches.length > 1 && (
+            <FilterSelect
+              value={branchId}
+              onChange={setBranchId}
+              options={branchOptions}
+            />
+          )}
+
           <FilterSelect
             value={
               sortBy
@@ -1565,6 +1611,11 @@ export default function CurrentContractsTab({
         {contractsError && (
           <div
             className="
+              flex
+              flex-wrap
+              items-center
+              justify-between
+              gap-3
               rounded-xl
               border
               border-red-200
@@ -1575,7 +1626,14 @@ export default function CurrentContractsTab({
               text-red-700
             "
           >
-            {contractsError}
+            <span>{contractsError}</span>
+            <button
+              type="button"
+              onClick={() => loadContracts(currentFilters).catch(() => {})}
+              className="rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+            >
+              Retry
+            </button>
           </div>
         )}
 
@@ -1631,7 +1689,7 @@ export default function CurrentContractsTab({
 
         {!isContractsLoading
           && !contractsError
-          && contracts.length === 0 && (
+          && safeContracts.length === 0 && (
           <div
             className="
               rounded-2xl
@@ -1675,7 +1733,7 @@ export default function CurrentContractsTab({
         ================================================== */}
 
         {!isContractsLoading
-          && contracts.length > 0 && (
+          && safeContracts.length > 0 && (
           <div
             className="
               grid
@@ -1685,7 +1743,7 @@ export default function CurrentContractsTab({
               xl:grid-cols-3
             "
           >
-            {contracts.map(
+            {safeContracts.map(
               (
                 contract
               ) => (
@@ -1696,6 +1754,7 @@ export default function CurrentContractsTab({
                   contract={
                     contract
                   }
+                  showBranch={branches.length > 1}
                   onView={
                     handleViewContract
                   }
@@ -1744,10 +1803,6 @@ export default function CurrentContractsTab({
           handleSign
         }
 
-        onComplete={
-          handleComplete
-        }
-
         onRequestVoid={
           handleRequestVoid
         }
@@ -1759,6 +1814,12 @@ export default function CurrentContractsTab({
         onClearActionError={
           clearActionError
         }
+      />
+
+      <Toast
+        toasts={toasts}
+        removeToast={removeToast}
+        zIndex={100050}
       />
     </>
   );

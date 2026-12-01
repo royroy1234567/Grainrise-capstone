@@ -259,6 +259,23 @@ urlpatterns = [
         ),
     ),
 
+    # ========================================================
+    # CENTRALIZED MESSAGES STATUS (MUTE / BLOCK)
+    # ========================================================
+
+    path(
+        "messages/status/",
+        include(
+            "api.messages_status.urls"
+        ),
+    ),
+    path(
+        "messages/status",
+        include(
+            "api.messages_status.urls"
+        ),
+    ),
+
 
     # ========================================================
     # ADMIN – RETAILER MANAGEMENT

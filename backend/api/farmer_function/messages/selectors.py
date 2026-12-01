@@ -21,6 +21,15 @@ def _format_datetime(dt):
     return str(dt)
 
 
+def _attach_farmer_thread_statuses(user_id, threads):
+    try:
+        from api.messages_status.services import annotate_threads_with_status, resolve_user_keys
+        actor_keys = resolve_user_keys(int(user_id))
+        return annotate_threads_with_status(actor_keys, threads)
+    except Exception:
+        return threads
+
+
 def list_farmer_message_threads(farmer_user_id, search=""):
     """
     List all active message threads for the authenticated Farmer.
@@ -32,7 +41,7 @@ def list_farmer_message_threads(farmer_user_id, search=""):
     if not clean_search:
         cached = cache.get(cache_key)
         if cached is not None:
-            return cached
+            return _attach_farmer_thread_statuses(farmer_user_id, cached)
     query = """
         SELECT
             m.message_id,
@@ -245,7 +254,7 @@ def list_farmer_message_threads(farmer_user_id, search=""):
     if not clean_search:
         cache.set(cache_key, final_threads, timeout=60)
 
-    return final_threads
+    return _attach_farmer_thread_statuses(farmer_user_id, final_threads)
 
 
 def get_farmer_conversation(farmer_user_id, thread_id=None, participant_type=None, participant_id=None):

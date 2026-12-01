@@ -126,6 +126,20 @@ def authenticate_token(token):
         pass
 
     try:
+        from api.miller_employees_function.employee_auth import get_authenticated_miller_employee
+        miller_drv = get_authenticated_miller_employee(shim, required_position="driver")
+        if miller_drv and miller_drv.get("owner_user_id"):
+            return {
+                "user_id": int(miller_drv["owner_user_id"]),
+                "role": ROLE_MILLER,
+                "supplier_ids": [int(miller_drv["supplier_profile_id"])],
+                "warehouse_ids": [],
+                "driver_id": int(miller_drv["supplier_employee_id"]),
+            }
+    except Exception:
+        pass
+
+    try:
         from api.utils import decode_access_token
         decoded = decode_access_token(token)
         if decoded and decoded.get("auth_source") == "grainrise":

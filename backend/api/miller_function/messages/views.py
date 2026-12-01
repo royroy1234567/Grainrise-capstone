@@ -115,7 +115,12 @@ def send_message_view(request):
     try:
         new_msg = send_miller_message(miller_user_id, request.data)
         if isinstance(new_msg, dict) and new_msg.get("blocked"):
-            return Response(new_msg, status=status.HTTP_400_BAD_REQUEST)
+            http_status = (
+                status.HTTP_403_FORBIDDEN
+                if new_msg.get("code") == "CONVERSATION_BLOCKED"
+                else status.HTTP_400_BAD_REQUEST
+            )
+            return Response(new_msg, status=http_status)
         return Response(
             {
                 "success": True,

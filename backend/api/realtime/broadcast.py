@@ -191,12 +191,28 @@ def _publish_message_created(message_id):
                 "sender_name": "You" if replied_sender_u == ident["user_id"] else None,
             }
 
+        # Mute / notification suppression applies ONLY to the setter (recipient)
+        # and NEVER to the sender or affected participant.
+        is_muted = False
+        if not is_mine:
+            try:
+                from api.messages_status.services import is_message_muted_for_recipient_row
+                is_muted = is_message_muted_for_recipient_row(
+                    recipient_identity=ident,
+                    message_core=core,
+                )
+            except Exception:
+                logger.debug("Mute check skipped during realtime broadcast", exc_info=True)
+                is_muted = False
+
         out.append((
             user_group(ident["user_id"]),
             {
                 "type": "message.created",
                 "thread_id": thread_id,
                 "is_mine": is_mine,
+                "is_muted": is_muted,
+                "suppress_notification": is_muted,
                 "message": {
                     "message_id": msg_id,
                     "sender_type": mine_type if is_mine else "other",
@@ -298,4 +314,11 @@ def broadcast_messages_seen(message_ids):
 
 
 def publish_typing(target_user_id, payload):
+    _send([(user_group(target_user_id), payload)])
+
+
+def broadcast_conversation_status_changed(target_user_id, payload):
+    """Push real-time conversation status (mute/block) change to a connected user."""
+    if not target_user_id:
+        return
     _send([(user_group(target_user_id), payload)])

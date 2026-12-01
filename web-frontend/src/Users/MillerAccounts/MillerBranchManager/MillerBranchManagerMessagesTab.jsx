@@ -24,6 +24,12 @@ import {
   ConversationSearchBar,
   ConversationSearchEmptyState,
 } from "../../../Components/Minor-Components/ConversationSearchBar";
+import ConversationSettingsMenu, {
+  BlockedConversationBanner,
+  ConversationMutedBadge,
+  ThreadUnreadIndicator,
+} from "../../../Components/Minor-Components/ConversationSettingsMenu";
+import useConversationStatus from "../../../Components/hooks/useConversationStatus";
 import { filterConversationMessages } from "../../../utils/chatMessageSearch";
 
 
@@ -555,7 +561,7 @@ function ThreadItem({
               text-xs
 
               ${
-                unread > 0
+                unread > 0 && !thread.is_muted
                 ? "font-semibold text-slate-700"
                 : "font-normal text-slate-500"
               }
@@ -571,29 +577,11 @@ function ThreadItem({
           </p>
 
 
-          {unread > 0
-            && !selected && (
-            <span
-              className="
-                flex
-                h-5
-                min-w-5
-                shrink-0
-                items-center
-                justify-center
-                rounded-full
-                bg-[#0B5D1E]
-                px-1.5
-                text-[9px]
-                font-bold
-                text-white
-              "
-            >
-              {unread > 99
-                ? "99+"
-                : unread}
-            </span>
-          )}
+          <ThreadUnreadIndicator
+            unread={unread}
+            isMuted={Boolean(thread.is_muted)}
+            selected={selected}
+          />
         </div>
       </div>
     </button>
@@ -858,6 +846,28 @@ export default function MessagesTab({
 
 
   // ==========================================================
+  // CONVERSATION STATUS (MUTE / BLOCK)
+  // ==========================================================
+
+  const {
+    status: convStatus,
+    actionLoading: convStatusLoading,
+    error: convStatusError,
+    mute: muteConversation,
+    unmute: unmuteConversation,
+    block: blockConversation,
+    unblock: unblockConversation,
+    refresh: refreshConversationStatus,
+  } = useConversationStatus({
+    participantType: activeThread?.farmer_user_id ? "user" : null,
+    participantId: activeThread?.farmer_user_id || null,
+    enabled: Boolean(activeThread?.farmer_user_id),
+    onStatusChange: () => {
+      loadThreads(search).catch(() => {});
+    },
+  });
+
+  // ==========================================================
   // SEND
   // ==========================================================
 
@@ -866,6 +876,9 @@ export default function MessagesTab({
       event
     ) => {
       event?.preventDefault?.();
+      if (convStatus.is_blocked) {
+        return;
+      }
 
 
       const message =
@@ -894,7 +907,10 @@ export default function MessagesTab({
         textareaRef.current
           ?.focus();
 
-      } catch {
+      } catch (err) {
+        if (err?.data?.code === "CONVERSATION_BLOCKED" || err?.code === "CONVERSATION_BLOCKED") {
+          refreshConversationStatus();
+        }
         // Error displayed by hook.
       }
     };
@@ -1375,17 +1391,20 @@ export default function MessagesTab({
                       min-w-0
                     "
                   >
-                    <h3
-                      className="
-                        truncate
-                        text-sm
-                        font-bold
-                        text-slate-900
-                      "
-                    >
-                      {activeThread.farmer_name
-                        || "Farmer"}
-                    </h3>
+                    <div className="flex items-center gap-2">
+                      <h3
+                        className="
+                          truncate
+                          text-sm
+                          font-bold
+                          text-slate-900
+                        "
+                      >
+                        {activeThread.farmer_name
+                          || "Farmer"}
+                      </h3>
+                      <ConversationMutedBadge status={convStatus} />
+                    </div>
 
 
                     <p
@@ -1466,6 +1485,18 @@ export default function MessagesTab({
 
                     <span className="hidden sm:inline">Refresh</span>
                   </button>
+
+                  <ConversationSettingsMenu
+                    status={convStatus}
+                    actionLoading={convStatusLoading}
+                    error={convStatusError}
+                    onMute={muteConversation}
+                    onUnmute={unmuteConversation}
+                    onBlock={blockConversation}
+                    onUnblock={unblockConversation}
+                    participantName={activeThread.farmer_name || "this farmer"}
+                    buttonClassName="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 cursor-pointer"
+                  />
                 </div>
               </div>
 
@@ -1847,6 +1878,16 @@ export default function MessagesTab({
                   MESSAGE COMPOSER
               ============================================== */}
 
+              {convStatus.is_blocked ? (
+                <div className="border-t border-slate-200 bg-white p-4">
+                  <BlockedConversationBanner
+                    status={convStatus}
+                    onUnblock={unblockConversation}
+                    loading={convStatusLoading}
+                    participantName={activeThread.farmer_name || "this farmer"}
+                  />
+                </div>
+              ) : (
               <form
                 onSubmit={
                   handleSend
@@ -2010,6 +2051,7 @@ export default function MessagesTab({
                   </button>
                 </div>
               </form>
+              )}
             </>
           )}
         </main>

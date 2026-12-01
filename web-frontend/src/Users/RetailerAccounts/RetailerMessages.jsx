@@ -7,6 +7,12 @@ import {
   ConversationSearchBar,
   ConversationSearchEmptyState,
 } from "../../Components/Minor-Components/ConversationSearchBar";
+import ConversationSettingsMenu, {
+  BlockedConversationBanner,
+  ConversationMutedBadge,
+  ThreadUnreadIndicator,
+} from "../../Components/Minor-Components/ConversationSettingsMenu";
+import useConversationStatus from "../../Components/hooks/useConversationStatus";
 import ProfanityWarningModal from "../../Components/Modals/ProfanityWarningModal";
 import useRetailerMessages from "../../Components/hooks/Retailer/useRetailerMessages";
 import { filterConversationMessages } from "../../utils/chatMessageSearch";
@@ -60,6 +66,25 @@ export default function RetailerMessages() {
   const [showMessageSearch, setShowMessageSearch] = useState(false);
   const [messageSearchQuery, setMessageSearchQuery] = useState("");
   const [profanity, setProfanity] = useState({ isOpen: false, message: "", detectedWords: [] });
+
+  const {
+    status: convStatus,
+    actionLoading: convStatusLoading,
+    error: convStatusError,
+    mute: muteConversation,
+    unmute: unmuteConversation,
+    block: blockConversation,
+    unblock: unblockConversation,
+    refresh: refreshConversationStatus,
+  } = useConversationStatus({
+    threadId: activeThread?.thread_id,
+    participantType: activeThread?.participant_type,
+    participantId: activeThread?.participant_id,
+    enabled: Boolean(activeThread),
+    onStatusChange: () => {
+      loadThreads(search).catch(() => {});
+    },
+  });
   const endRef = useRef(null);
   const openedTargetRef = useRef("");
 
@@ -132,6 +157,7 @@ export default function RetailerMessages() {
 
   const handleSend = async (event) => {
     event.preventDefault();
+    if (convStatus.is_blocked) return;
     const text = inputText.trim();
     if (!text || isSending) return;
     const reply = replyingTo;
@@ -141,6 +167,10 @@ export default function RetailerMessages() {
       await sendMessage(text, reply);
     } catch (error) {
       const data = error?.data || {};
+      if (data.code === "CONVERSATION_BLOCKED" || error?.code === "CONVERSATION_BLOCKED") {
+        refreshConversationStatus();
+        return;
+      }
       if (data.code === "PROFANITY_DETECTED" || data.blocked || error?.code === "PROFANITY_DETECTED") {
         setInputText(text);
         setReplyingTo(reply);
@@ -186,9 +216,9 @@ export default function RetailerMessages() {
                   <div className="min-w-0 flex-1">
                     <div className="flex justify-between gap-2"><p className="truncate text-sm font-semibold text-slate-900">{thread.name}</p><span className="shrink-0 text-[10px] text-slate-400">{formatTimestamp(thread.latest_message_at)}</span></div>
                     <p className="truncate text-xs text-slate-500">{thread.subtitle || thread.role}</p>
-                    <p className={`mt-2 truncate text-xs ${thread.unread_count ? "font-semibold text-slate-800" : "text-slate-500"}`}>{thread.is_sender_me ? "You: " : ""}{thread.latest_message}</p>
+                    <p className={`mt-2 truncate text-xs ${thread.unread_count && !thread.is_muted ? "font-semibold text-slate-800" : "text-slate-500"}`}>{thread.is_sender_me ? "You: " : ""}{thread.latest_message}</p>
                   </div>
-                  {!!thread.unread_count && !selected && <span className="rounded-full bg-[#0B5D1E] px-1.5 py-0.5 text-[9px] font-bold text-white">{thread.unread_count}</span>}
+                  <ThreadUnreadIndicator unread={thread.unread_count} isMuted={Boolean(thread.is_muted)} selected={selected} />
                 </button>
               );
             })}
@@ -210,27 +240,46 @@ export default function RetailerMessages() {
                     <span>Back</span>
                   </button>
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-sm font-bold text-white">{getInitials(activeThread.name)}</div>
-                  <div className="min-w-0"><h3 className="truncate text-sm font-bold text-gray-900">{activeThread.name}</h3><p className="flex items-center gap-1 text-xs font-medium text-emerald-700"><ShieldCheck size={13} />{activeThread.role || "Contact"}</p></div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h3 className="truncate text-sm font-bold text-gray-900">{activeThread.name}</h3>
+                      <ConversationMutedBadge status={convStatus} />
+                    </div>
+                    <p className="flex items-center gap-1 text-xs font-medium text-emerald-700"><ShieldCheck size={13} />{activeThread.role || "Contact"}</p>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowMessageSearch((prev) => {
-                      if (prev) setMessageSearchQuery("");
-                      return !prev;
-                    });
-                  }}
-                  title="Search in conversation"
-                  aria-label="Search in conversation"
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition cursor-pointer ${
-                    showMessageSearch
-                      ? "border-[#0B5D1E] bg-emerald-50 text-[#0B5D1E]"
-                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  <Search size={13} />
-                  <span className="hidden sm:inline">Search</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMessageSearch((prev) => {
+                        if (prev) setMessageSearchQuery("");
+                        return !prev;
+                      });
+                    }}
+                    title="Search in conversation"
+                    aria-label="Search in conversation"
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                      showMessageSearch
+                        ? "border-[#0B5D1E] bg-emerald-50 text-[#0B5D1E]"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <Search size={13} />
+                    <span className="hidden sm:inline">Search</span>
+                  </button>
+                  <ConversationSettingsMenu
+                    status={convStatus}
+                    actionLoading={convStatusLoading}
+                    error={convStatusError}
+                    onMute={muteConversation}
+                    onUnmute={unmuteConversation}
+                    onBlock={blockConversation}
+                    onUnblock={unblockConversation}
+                    participantName={activeThread.name || "this contact"}
+                    buttonClassName="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 cursor-pointer"
+                  />
+                </div>
               </header>
               {showMessageSearch && (
                 <ConversationSearchBar
@@ -252,16 +301,40 @@ export default function RetailerMessages() {
                   />
                 ) : displayedMessages.map((message) => (
                   <div key={message.message_id} className={`mb-3 flex flex-col ${message.is_mine ? "items-end" : "items-start"}`}>
-                    {message.replied_message && <button type="button" onClick={() => setReplyingTo(message.replied_message)} className="mb-1 max-w-[80%] truncate rounded-lg bg-slate-100 px-3 py-1 text-left text-[10px] text-slate-500">Replying to: {message.replied_message.message_content}</button>}
-                    <button type="button" onClick={() => setReplyingTo(message)} className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-left text-sm ${message.is_mine ? "rounded-br-none bg-emerald-700 text-white" : "rounded-bl-none border border-slate-200 bg-white text-gray-800 shadow-xs"}`}>
+                    {message.replied_message && (
+                      <button
+                        type="button"
+                        disabled={convStatus.is_blocked}
+                        onClick={() => { if (!convStatus.is_blocked) setReplyingTo(message.replied_message); }}
+                        className="mb-1 max-w-[80%] truncate rounded-lg bg-slate-100 px-3 py-1 text-left text-[10px] text-slate-500 disabled:cursor-default"
+                      >
+                        Replying to: {message.replied_message.message_content}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={convStatus.is_blocked}
+                      onClick={() => { if (!convStatus.is_blocked) setReplyingTo(message); }}
+                      className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-left text-sm disabled:cursor-default ${message.is_mine ? "rounded-br-none bg-emerald-700 text-white" : "rounded-bl-none border border-slate-200 bg-white text-gray-800 shadow-xs"}`}
+                    >
                       <ArticleMessageContent content={message.message_content || message.message_text} isMine={message.is_mine} highlightQuery={messageSearchQuery} className="leading-relaxed" />
                     </button>
                     <span className="mt-1 flex items-center gap-1 px-1 text-[10px] text-gray-400">{formatTimestamp(message.created_at)} {message.is_mine && <CheckCheck size={12} />}</span>
                   </div>
                 ))}
-                {isPartnerTyping && <p className="text-xs italic text-slate-400">Typing...</p>}
+                {!convStatus.is_blocked && isPartnerTyping && <p className="text-xs italic text-slate-400">Typing...</p>}
                 <div ref={endRef} />
               </div>
+              {convStatus.is_blocked ? (
+                <div className="border-t border-slate-200 bg-white p-4">
+                  <BlockedConversationBanner
+                    status={convStatus}
+                    onUnblock={unblockConversation}
+                    loading={convStatusLoading}
+                    participantName={activeThread.name || "this contact"}
+                  />
+                </div>
+              ) : (
               <form onSubmit={handleSend} className="border-t border-slate-200 bg-white p-4">
                 {replyingTo && <div className="mb-2 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800"><span className="truncate">Replying to: {replyingTo.message_content}</span><button type="button" onClick={() => setReplyingTo(null)}>Cancel</button></div>}
                 {sendError && <p className="mb-2 text-xs text-red-600">{sendError}</p>}
@@ -270,6 +343,7 @@ export default function RetailerMessages() {
                   <button disabled={isSending || !inputText.trim()} className="rounded-xl bg-emerald-700 px-4 text-white disabled:opacity-50"><Send size={16} /></button>
                 </div>
               </form>
+              )}
             </>
           ) : <div className="flex flex-1 flex-col items-center justify-center text-slate-400"><MessageCircle size={34} /><p className="mt-2 text-sm">Select a conversation to start messaging.</p></div>}
         </section>

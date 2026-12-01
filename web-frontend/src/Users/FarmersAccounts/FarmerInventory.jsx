@@ -154,32 +154,42 @@ export default function FarmerInventory() {
     loadFarmOptions();
   }, [loadFarmOptions]);
 
-  // Load products when tab or server filters change
+  // Debounce search separately to avoid duplicate initial-mount requests
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === debouncedSearch) return undefined;
+    const timer = setTimeout(() => {
+      setDebouncedSearch(trimmed);
+      setCurrentPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, debouncedSearch]);
+
+  // Load products when tab, sort, or debounced search changes
   const fetchCurrentTabProducts = useCallback(() => {
     loadProducts({
       status: activeTab,
-      search,
+      search: debouncedSearch,
       sortBy,
     });
-  }, [activeTab, search, sortBy, loadProducts]);
+  }, [activeTab, debouncedSearch, sortBy, loadProducts]);
 
   useEffect(() => {
     fetchCurrentTabProducts();
     setCurrentPage(1);
-  }, [activeTab, sortBy]);
+  }, [fetchCurrentTabProducts]);
 
-  // Handle Search submit / debounce
+  // Refresh inventory immediately when a Farmer contract completion deducts stock
   useEffect(() => {
-    const timer = setTimeout(() => {
-      loadProducts({
-        status: activeTab,
-        search,
-        sortBy,
-      });
-      setCurrentPage(1);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [search, activeTab, sortBy, loadProducts]);
+    const handleInventoryUpdated = () => {
+      fetchCurrentTabProducts();
+    };
+    window.addEventListener("grainrise:farmer-inventory-updated", handleInventoryUpdated);
+    return () => {
+      window.removeEventListener("grainrise:farmer-inventory-updated", handleInventoryUpdated);
+    };
+  }, [fetchCurrentTabProducts]);
 
   // Client-side Stock Level filtering & pagination
   const filteredProducts = useMemo(() => {

@@ -4,7 +4,14 @@ from decimal import Decimal
 from datetime import datetime, date
 
 from django.db import connection, transaction
+from django.utils import timezone
 
+from .helpers import (
+    generate_contract_receivable_batch_number,
+    get_offer_signature_url,
+    persist_image_or_signature,
+    require_drawn_signature,
+)
 from .selectors import (
     get_farmer_application_details,
     get_farmer_offer_details,
@@ -110,6 +117,7 @@ def submit_farmer_application(farm_profile_id, data):
         raise ValueError("Opportunity ID is required.")
     if not farm_product_id:
         raise ValueError("Please select a farm product.")
+    signature = require_drawn_signature(signature, label="Farmer electronic signature")
     try:
         qty_dec = Decimal(str(quantity))
         if qty_dec <= 0:
@@ -211,6 +219,15 @@ def submit_farmer_application(farm_profile_id, data):
             app_code = f"APP-{date.today().year}-{uuid.uuid4().hex[:6].upper()}"
             final_price = Decimal(str(price)) if (price and price_allowed) else opp_price
             date_val = str(avail_date or date.today().isoformat()).split("T")[0]
+            stored_sig = (
+                persist_image_or_signature(
+                    signature,
+                    subfolder="contract_signatures/farmer",
+                    owner_id=farm_profile_id,
+                )
+                if signature
+                else None
+            )
 
             cursor.execute(
                 """
@@ -230,7 +247,7 @@ def submit_farmer_application(farm_profile_id, data):
                     farm_profile_id, opportunity_id, farm_product_id, app_code,
                     qty_dec, final_price,
                     date_val,
-                    notes, signature[:500] if signature else None, datetime.now() if signature else None
+                    notes, stored_sig, datetime.now() if stored_sig else None
                 ],
             )
             app_id = cursor.lastrowid
@@ -389,12 +406,20 @@ def accept_bidding_offer(farm_profile_id, offer_id, signature=None):
                     o.bidding_offer_id, o.bidding_id, o.supplier_profile_id,
                     o.offered_quantity_kg, o.offered_price_per_kg,
                     o.proposed_fulfillment_date, o.fulfillment_method,
-                    o.proposed_terms, o.offer_status,
+                    o.proposed_terms, o.offer_status, o.updated_at, o.created_at,
                     b.quantity_open_kg, b.bidding_status, b.farm_product_id,
-                    sp.business_name
+                    sp.business_name,
+                    sp.street_address AS sp_street, sp.barangay AS sp_barangay,
+                    sp.municipality AS sp_municipality, sp.province AS sp_province,
+                    sp.postal_code AS sp_postal,
+                    f.street_address AS farm_street, f.municipality AS farm_municipality,
+                    f.province AS farm_province, f.postal_code AS farm_postal,
+                    fu.barangay AS farm_barangay
                 FROM existing_grainrise_farmer_bidding_offers o
                 INNER JOIN existing_grainrise_farmer_open_biddings b ON b.bidding_id = o.bidding_id
                 INNER JOIN supplier_profiles sp ON sp.supplier_profile_id = o.supplier_profile_id
+                INNER JOIN farm_profile f ON f.farm_profile_id = b.farm_profile_id
+                LEFT JOIN users fu ON fu.user_id = f.user_id
                 WHERE o.bidding_offer_id = %s
                   AND b.farm_profile_id = %s
                 FOR UPDATE
@@ -409,8 +434,11 @@ def accept_bidding_offer(farm_profile_id, offer_id, signature=None):
                 b_offer_id, bidding_id, supplier_id,
                 offered_qty, offered_price,
                 ful_date, ful_method, proposed_terms, offer_status,
+                offer_updated_at, offer_created_at,
                 open_qty, bidding_status, farm_product_id,
-                business_name
+                business_name,
+                sp_street, sp_barangay, sp_municipality, sp_province, sp_postal,
+                farm_street, farm_municipality, farm_province, farm_postal, farm_barangay,
             ) = row
 
             if offer_status != "Pending":
@@ -449,11 +477,32 @@ def accept_bidding_offer(farm_profile_id, offer_id, signature=None):
                 [b_offer_id],
             )
 
-            # Create Contract
+            # Create Contract — preserve authentic drawn signatures only (never fabricate text names)
             contract_code = f"CTR-{date.today().year}-{uuid.uuid4().hex[:6].upper()}"
             offered_price_dec = Decimal(str(offered_price))
-            total_val = round(offered_qty_dec * offered_price_dec, 2)
-            sig_text = signature or f"Accepted by Farmer Profile #{farm_profile_id}"
+            valid_farmer_sig = require_drawn_signature(
+                signature, label="Farmer electronic signature"
+            )
+            sig_text = persist_image_or_signature(
+                valid_farmer_sig,
+                subfolder="contract_signatures/farmer",
+                owner_id=farm_profile_id,
+            )
+            miller_sig = get_offer_signature_url(b_offer_id)
+            miller_signed_at = (
+                (offer_updated_at or offer_created_at or timezone.now())
+                if miller_sig
+                else None
+            )
+
+            normalized_method = str(ful_method or "Buyer Pickup").strip()
+            if normalized_method.lower() in ("farmer_delivery", "farmer delivery"):
+                normalized_method = "Farmer Delivery"
+                loc_parts = [sp_street, sp_barangay, sp_municipality, sp_province, sp_postal]
+            else:
+                normalized_method = "Buyer Pickup"
+                loc_parts = [farm_street, farm_barangay, farm_municipality, farm_province, farm_postal]
+            fulfillment_location = ", ".join(str(p).strip() for p in loc_parts if p and str(p).strip()) or None
 
             cursor.execute(
                 """
@@ -462,14 +511,18 @@ def accept_bidding_offer(farm_profile_id, offer_id, signature=None):
                     contract_code, contract_source, bidding_offer_id,
                     contracted_quantity_kg, agreed_price_per_kg,
                     contract_start_date, fulfillment_date, fulfillment_method,
-                    agreed_terms, farmer_signature, farmer_signed_at,
+                    fulfillment_location, agreed_terms,
+                    farmer_signature, farmer_signed_at,
+                    miller_signature, miller_signed_at,
                     contract_status
                 ) VALUES (
                     %s, %s, %s,
                     %s, 'Bidding Offer', %s,
                     %s, %s,
                     CURRENT_DATE, %s, %s,
-                    %s, %s, CURRENT_TIMESTAMP,
+                    %s, %s,
+                    %s, CURRENT_TIMESTAMP,
+                    %s, %s,
                     'Active'
                 )
                 """,
@@ -477,14 +530,29 @@ def accept_bidding_offer(farm_profile_id, offer_id, signature=None):
                     farm_profile_id, supplier_id, farm_product_id,
                     contract_code, b_offer_id,
                     offered_qty_dec, offered_price_dec,
-                    ful_date, ful_method or "Buyer Pickup",
+                    ful_date, normalized_method,
+                    fulfillment_location,
                     proposed_terms or "Standard GrainRise Bidding Acceptance terms",
-                    sig_text
+                    sig_text,
+                    miller_sig, miller_signed_at,
                 ],
             )
             contract_id = cursor.lastrowid
 
-            # Transfer accepted quantity to contract commitment
+            # Release bidding commitment and transfer accepted quantity to contract commitment
+            # so Farmer reserved inventory is never double-counted.
+            cursor.execute(
+                """
+                UPDATE existing_grainrise_farmer_inventory_commitments
+                SET commitment_status = 'Released',
+                    released_quantity_kg = committed_quantity_kg,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE bidding_id = %s
+                  AND commitment_status = 'Active'
+                """,
+                [bidding_id],
+            )
+
             cursor.execute(
                 """
                 INSERT INTO existing_grainrise_farmer_inventory_commitments (
@@ -521,7 +589,7 @@ def accept_bidding_offer(farm_profile_id, offer_id, signature=None):
                         supplier_id,
                         "Bidding Offer Accepted",
                         f"Your offer for bidding #{bidding_id} was accepted by the Farmer. Contract {contract_code} has been created.",
-                        "/miller/contracts?tab=contracts",
+                        "/miller-manager/contracts?tab=contracts",
                     ],
                 )
             except Exception as exc:
@@ -589,7 +657,7 @@ def decline_bidding_offer(farm_profile_id, offer_id, reason=None):
                         supplier_profile_id,
                         "Bidding Offer Declined",
                         f"Your offer for bidding #{bidding_code} was declined by the Farmer. Reason: {clean_reason}",
-                        "/miller/contracts?tab=offers",
+                        "/miller-manager/contracts?tab=bidding",
                     ],
                 )
             except Exception as exc:
@@ -646,14 +714,18 @@ def request_void_contract(farm_profile_id, contract_id, void_reason, remarks=Non
 
 
 def sign_contract(farm_profile_id, contract_id, signature):
-    sig = str(signature or "").strip()
-    if not sig:
-        raise ValueError("Signature cannot be empty.")
+    sig = require_drawn_signature(signature, label="Farmer electronic signature")
 
     try:
         cid_int = int(contract_id)
     except (TypeError, ValueError):
         raise ValueError("Invalid Contract ID.")
+
+    stored_sig = persist_image_or_signature(
+        sig,
+        subfolder="contract_signatures/farmer",
+        owner_id=farm_profile_id,
+    )
 
     with transaction.atomic():
         with connection.cursor() as cursor:
@@ -665,26 +737,69 @@ def sign_contract(farm_profile_id, contract_id, signature):
                     updated_at = CURRENT_TIMESTAMP
                 WHERE contract_id = %s AND farm_profile_id = %s
                 """,
-                [sig, cid_int, farm_profile_id],
+                [stored_sig, cid_int, farm_profile_id],
             )
 
     return get_farmer_contract_details(farm_profile_id, cid_int)
 
 
 def complete_contract(farm_profile_id, contract_id):
+    """
+    Authoritative Farmer contract completion service.
+
+    CRITICAL BUSINESS RULE:
+    When the Farmer confirms "Mark as Completed" for an eligible Active contract,
+    automatically transfer that completed contract to Miller Procurement > Receivables
+    (`inbound_order` with status='farmer_confirmed') inside ONE atomic transaction.
+    No additional Miller Manager confirmation is required.
+    Goods are NOT automatically marked as physically received.
+    """
     try:
         cid_int = int(contract_id)
     except (TypeError, ValueError):
         raise ValueError("Invalid Contract ID.")
 
+    receivable_info = None
+
     with transaction.atomic():
         with connection.cursor() as cursor:
-            # 1. Lock contract and verify ownership & status
+            # 1. Lock contract and validate Farmer, Miller, Branch, and Product ownership/state
             cursor.execute(
                 """
-                SELECT contract_id, contract_status, farm_product_id, contracted_quantity_kg
-                FROM existing_grainrise_farmer_contracts
-                WHERE contract_id = %s AND farm_profile_id = %s
+                SELECT
+                    c.contract_id,
+                    c.contract_code,
+                    c.contract_status,
+                    c.farm_profile_id,
+                    c.supplier_profile_id,
+                    c.farm_product_id,
+                    c.contracted_quantity_kg,
+                    c.agreed_price_per_kg,
+                    c.fulfillment_date,
+                    c.agreed_terms,
+                    -- Farmer & Farm
+                    f.farm_lot_name,
+                    CONCAT_WS(' ', NULLIF(TRIM(fu.first_name), ''), NULLIF(TRIM(fu.last_name), '')) AS farmer_name,
+                    fu.user_role AS farmer_role,
+                    fu.status AS farmer_status,
+                    -- Receiving Miller Branch
+                    sp.business_name AS branch_name,
+                    mu.user_role AS miller_role,
+                    mu.status AS miller_status,
+                    -- Farmer Inventory Product
+                    fp.product_type,
+                    fp.rice_variety,
+                    fp.product_grade,
+                    fp.product_description,
+                    fp.product_image
+                FROM existing_grainrise_farmer_contracts c
+                INNER JOIN farm_profile f ON f.farm_profile_id = c.farm_profile_id
+                INNER JOIN users fu ON fu.user_id = f.user_id
+                INNER JOIN supplier_profiles sp ON sp.supplier_profile_id = c.supplier_profile_id
+                INNER JOIN users mu ON mu.user_id = sp.user_id
+                LEFT JOIN existing_grainrise_farmer_products fp ON fp.farm_product_id = c.farm_product_id
+                WHERE c.contract_id = %s
+                  AND c.farm_profile_id = %s
                 FOR UPDATE
                 """,
                 [cid_int, farm_profile_id],
@@ -693,51 +808,275 @@ def complete_contract(farm_profile_id, contract_id):
             if not row:
                 raise ValueError("Contract not found or does not belong to your account.")
 
-            c_id, status, product_id, contracted_qty = row
-            status_clean = str(status or "").strip().lower()
+            (
+                c_id,
+                contract_code,
+                status,
+                c_farm_profile_id,
+                supplier_profile_id,
+                product_id,
+                contracted_qty,
+                agreed_price,
+                fulfillment_date,
+                agreed_terms,
+                farm_lot_name,
+                farmer_name,
+                farmer_role,
+                farmer_status,
+                branch_name,
+                miller_role,
+                miller_status,
+                product_type,
+                rice_variety,
+                product_grade,
+                product_description,
+                product_image,
+            ) = row
 
+            status_clean = str(status or "").strip().lower()
             if status_clean == "completed":
                 raise ValueError("Contract is already marked as Completed.")
             if status_clean != "active":
-                raise ValueError(f"Contract cannot be marked as completed in its current state ({status}).")
+                raise ValueError(
+                    f"Contract cannot be marked as completed in its current state ({status})."
+                )
 
-            contracted_qty_dec = Decimal(str(contracted_qty or 0))
+            if str(farmer_role or "").strip().lower() != "farmer" or str(farmer_status or "").strip().lower() != "active":
+                raise ValueError("Authenticated Farmer account is not active.")
 
-            # 2. Update contract_status to 'Completed'
+            if not supplier_profile_id or not str(branch_name or "").strip():
+                raise ValueError("Receiving Miller branch is invalid or missing for this contract.")
+
+            if str(miller_role or "").strip().lower() != "miller_manager":
+                raise ValueError("Contract counterparty is not a valid Miller Manager branch.")
+
+            contracted_qty_dec = Decimal(str(contracted_qty or 0)).quantize(Decimal("0.01"))
+            agreed_price_dec = Decimal(str(agreed_price or 0)).quantize(Decimal("0.01"))
+
+            if contracted_qty_dec <= Decimal("0.00"):
+                raise ValueError("Contracted quantity must be greater than zero.")
+            if agreed_price_dec <= Decimal("0.00"):
+                raise ValueError("Agreed price per kg must be greater than zero.")
+            if not product_id:
+                raise ValueError("Contract is missing a linked Farmer inventory product.")
+
+            # 2. Lock linked Farmer inventory product and verify sufficient physical stock before completing
+            cursor.execute(
+                """
+                SELECT farm_product_id, stock_quantity_kg
+                FROM existing_grainrise_farmer_products
+                WHERE farm_product_id = %s
+                  AND farm_profile_id = %s
+                FOR UPDATE
+                """,
+                [product_id, c_farm_profile_id],
+            )
+            prod_stock_row = cursor.fetchone()
+            if not prod_stock_row:
+                raise ValueError("Linked Farmer inventory product was not found for this contract.")
+
+            current_stock_dec = Decimal(str(prod_stock_row[1] or 0))
+            if current_stock_dec < contracted_qty_dec:
+                raise ValueError(
+                    f"Insufficient inventory stock ({current_stock_dec:,.2f} kg available) "
+                    f"to complete contracted quantity ({contracted_qty_dec:,.2f} kg)."
+                )
+
+            # 3. Atomically transition contract_status from 'Active' -> 'Completed'
             cursor.execute(
                 """
                 UPDATE existing_grainrise_farmer_contracts
                 SET contract_status = 'Completed',
                     updated_at = CURRENT_TIMESTAMP
-                WHERE contract_id = %s AND farm_profile_id = %s
+                WHERE contract_id = %s
+                  AND farm_profile_id = %s
+                  AND contract_status = 'Active'
                 """,
                 [cid_int, farm_profile_id],
             )
+            if cursor.rowcount != 1:
+                raise ValueError("Contract could not be completed because its status has changed.")
 
-            # 3. Handle commitment and inventory stock
-            if product_id and contracted_qty_dec > 0:
-                # Update active commitment to 'Fulfilled'
-                cursor.execute(
-                    """
-                    UPDATE existing_grainrise_farmer_inventory_commitments
-                    SET commitment_status = 'Fulfilled',
-                        updated_at = CURRENT_TIMESTAMP
-                    WHERE contract_id = %s
-                      AND commitment_status = 'Active'
-                    """,
-                    [cid_int],
+            # 4. Fulfill active inventory commitment & deduct contracted quantity exactly once
+            cursor.execute(
+                """
+                UPDATE existing_grainrise_farmer_inventory_commitments
+                SET commitment_status = 'Fulfilled',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE contract_id = %s
+                  AND commitment_status = 'Active'
+                """,
+                [cid_int],
+            )
+
+            cursor.execute(
+                """
+                UPDATE existing_grainrise_farmer_products
+                SET stock_quantity_kg = stock_quantity_kg - %s,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE farm_product_id = %s
+                  AND farm_profile_id = %s
+                  AND stock_quantity_kg >= %s
+                """,
+                [contracted_qty_dec, product_id, c_farm_profile_id, contracted_qty_dec],
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Unable to deduct contracted quantity from Farmer inventory.")
+
+            updated_stock_dec = (current_stock_dec - contracted_qty_dec).quantize(Decimal("0.01"))
+
+            # 4. Duplicate-prevention check before creating Procurement Receivable
+            contract_marker = f"[Contract: {contract_code}]"
+            cursor.execute(
+                """
+                SELECT inbound_order_id, batch_no
+                FROM inbound_order
+                WHERE supplier_profile_id = %s
+                  AND farm_profile_id = %s
+                  AND farmer_terms LIKE %s
+                LIMIT 1
+                """,
+                [supplier_profile_id, c_farm_profile_id, f"%{contract_marker}%"],
+            )
+            existing_receivable = cursor.fetchone()
+
+            if existing_receivable:
+                receivable_info = {
+                    "inbound_order_id": existing_receivable[0],
+                    "batch_no": existing_receivable[1],
+                    "status": "farmer_confirmed",
+                }
+            else:
+                completed_now = timezone.localtime(timezone.now())
+                batch_no = generate_contract_receivable_batch_number(
+                    cursor,
+                    farmer_name=farmer_name or farm_lot_name or "Farmer",
+                    farm_name=farm_lot_name or farmer_name or "Farm",
+                    branch_name=branch_name,
+                    completed_at=completed_now,
                 )
 
-                # Deduct fulfilled quantity from physical stock
-                cursor.execute(
-                    """
-                    UPDATE existing_grainrise_farmer_products
-                    SET stock_quantity_kg = GREATEST(stock_quantity_kg - %s, 0),
-                        updated_at = CURRENT_TIMESTAMP
-                    WHERE farm_product_id = %s AND farm_profile_id = %s
-                    """,
-                    [contracted_qty_dec, product_id, farm_profile_id],
+                product_name = (
+                    f"{rice_variety} - {product_type}".strip(" -")
+                    if (rice_variety or product_type)
+                    else f"Contract Product ({contract_code})"
+                )
+                desc_parts = []
+                if product_description and str(product_description).strip():
+                    desc_parts.append(str(product_description).strip())
+                if product_grade and str(product_grade).strip():
+                    desc_parts.append(f"Grade: {str(product_grade).strip()}")
+                receivable_description = " | ".join(desc_parts) if desc_parts else None
+
+                clean_terms = str(agreed_terms or "").strip()
+                traceable_terms = (
+                    f"{contract_marker} {clean_terms}".strip()
+                    if clean_terms
+                    else contract_marker
                 )
 
-    logger.info("Successfully completed contract %s for farm_profile %s", cid_int, farm_profile_id)
-    return get_farmer_contract_details(farm_profile_id, cid_int)
+                expected_arrival = fulfillment_date or completed_now.date()
+
+                # Insert into inbound_order as 'farmer_confirmed' (Ready to Receive in Miller Procurement)
+                # Goods are NOT marked as physically received; Procurement performs QC & receiving.
+                cursor.execute(
+                    """
+                    INSERT INTO inbound_order (
+                        supplier_profile_id,
+                        farmer_contact_id,
+                        farm_profile_id,
+                        farm_product_id,
+                        batch_no,
+                        product_name,
+                        product_description,
+                        product_photo,
+                        ordered_quantity,
+                        expected_arrival_date,
+                        farmer_selling_price_per_kg,
+                        farmer_terms,
+                        status,
+                        created_at,
+                        updated_at
+                    ) VALUES (
+                        %s, NULL, %s, %s, %s,
+                        %s, %s, %s,
+                        %s, %s, %s, %s,
+                        'farmer_confirmed', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                    )
+                    """,
+                    [
+                        supplier_profile_id,
+                        c_farm_profile_id,
+                        product_id,
+                        batch_no,
+                        product_name[:255],
+                        receivable_description,
+                        product_image,
+                        contracted_qty_dec,
+                        expected_arrival,
+                        agreed_price_dec,
+                        traceable_terms,
+                    ],
+                )
+                inbound_order_id = cursor.lastrowid
+                receivable_info = {
+                    "inbound_order_id": inbound_order_id,
+                    "batch_no": batch_no,
+                    "status": "farmer_confirmed",
+                }
+
+                # 5. Notify Miller Procurement for the receiving branch
+                try:
+                    qty_display = (
+                        f"{int(contracted_qty_dec):,} kg"
+                        if contracted_qty_dec % 1 == 0
+                        else f"{contracted_qty_dec:,.2f} kg"
+                    )
+                    cursor.execute(
+                        """
+                        INSERT INTO miller_employee_notifications (
+                            supplier_profile_id,
+                            employee_type,
+                            notification_title,
+                            notification_content,
+                            action_url,
+                            status,
+                            seen_by_employee_id,
+                            seen_at
+                        ) VALUES (
+                            %s, 'procurement', %s, %s, %s, 'unseen', NULL, NULL
+                        )
+                        """,
+                        [
+                            supplier_profile_id,
+                            "New Contract Receivable Ready",
+                            (
+                                f"Completed contract {contract_code} ({qty_display} of {product_name}) "
+                                f"from {farm_lot_name or farmer_name or 'Farmer'} has been transferred to "
+                                f"Procurement Receivables under Batch {batch_no}."
+                            ),
+                            "/miller-procurement/receiving-orders",
+                        ],
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Could not insert procurement notification for completed contract %s: %s",
+                        contract_code,
+                        exc,
+                    )
+
+    logger.info(
+        "Successfully completed contract %s for farm_profile %s -> Receivable %s",
+        cid_int,
+        farm_profile_id,
+        receivable_info,
+    )
+    details = get_farmer_contract_details(farm_profile_id, cid_int)
+    if details is not None:
+        details["inventory_deducted_kg"] = float(contracted_qty_dec)
+        details["updated_stock_quantity_kg"] = float(updated_stock_dec)
+        if receivable_info is not None:
+            details["receivable"] = receivable_info
+            details["receivable_batch_no"] = receivable_info.get("batch_no")
+            details["receivable_inbound_order_id"] = receivable_info.get("inbound_order_id")
+    return details

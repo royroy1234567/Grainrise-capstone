@@ -254,14 +254,31 @@ export default function useRealtimeMessages({
         const idx = prev.findIndex((t) => t.thread_id === threadId);
         if (idx === -1) return prev;
         const current = prev[idx];
+        const isMutedForMe =
+          !isMine &&
+          Boolean(
+            evt.is_muted !== undefined
+              ? evt.is_muted || evt.suppress_notification
+              : current.is_muted
+          );
+        // Preserve accurate unread_count even when muted (never mark read or drop unread count).
+        // Suppress notification alert count only when muted for the setter.
+        const nextUnread =
+          isMine || isActive ? 0 : Number(current.unread_count || 0) + 1;
         const updated = {
           ...current,
           latest_message: message.message_content || "",
           latest_message_at: message.created_at,
           is_sender_me: !!isMine,
+          is_muted: isMine
+            ? Boolean(current.is_muted)
+            : isMutedForMe,
+          notifications_suppressed: isMine
+            ? Boolean(current.is_muted)
+            : isMutedForMe,
           messages_count: (current.messages_count || 0) + 1,
-          unread_count:
-            isMine || isActive ? 0 : Number(current.unread_count || 0) + 1,
+          unread_count: nextUnread,
+          notification_unread_count: isMutedForMe ? 0 : nextUnread,
         };
         return [updated, ...prev.filter((_, i) => i !== idx)];
       });
@@ -312,6 +329,50 @@ export default function useRealtimeMessages({
           evt.thread_ids && evt.thread_ids.length ? evt.thread_ids : [evt.thread_id],
           !!evt.is_typing
         );
+        break;
+      case "conversation.status_changed":
+        if (evt.thread_id && evt.status) {
+          if (evt.status.is_blocked) {
+            setTyping([evt.thread_id], false);
+            stopTyping();
+          }
+          setThreads((prev) =>
+            prev.map((t) => {
+              if (t.thread_id !== evt.thread_id) return t;
+              const nextMuted = Boolean(evt.status.is_muted);
+              const existingUnread = Number(t.unread_count || 0);
+              return {
+                ...t,
+                is_muted: nextMuted,
+                notifications_suppressed: nextMuted,
+                mute_expires_at: evt.status.mute_expires_at || null,
+                is_blocked: Boolean(evt.status.is_blocked),
+                is_blocked_by_me: Boolean(evt.status.is_blocked_by_me),
+                is_blocked_by_other: Boolean(evt.status.is_blocked_by_other),
+                // Keep actual unread_count intact; only suppress notification count when muted
+                unread_count: existingUnread,
+                notification_unread_count: nextMuted ? 0 : existingUnread,
+              };
+            })
+          );
+        }
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("grainrise:conversation-status-changed", {
+              detail: evt,
+            })
+          );
+        }
+        break;
+      case "conversation.blocked":
+        stopTyping();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("grainrise:conversation-status-changed", {
+              detail: evt,
+            })
+          );
+        }
         break;
       default:
         break;

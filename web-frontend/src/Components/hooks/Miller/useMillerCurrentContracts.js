@@ -48,6 +48,7 @@ function normalizeList(
 
 
 function buildContractsQuery({
+  branchId = "",
   search = "",
   status = "",
   productType = "",
@@ -58,6 +59,14 @@ function buildContractsQuery({
 } = {}) {
   const params =
     new URLSearchParams();
+
+
+  if (branchId) {
+    params.set(
+      "branch_id",
+      String(branchId)
+    );
+  }
 
 
   const normalizedSearch =

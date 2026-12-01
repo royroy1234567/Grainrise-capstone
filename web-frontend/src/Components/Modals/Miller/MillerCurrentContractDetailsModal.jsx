@@ -12,18 +12,21 @@ import {
   CheckCircle2,
   Download,
   FileSignature,
+  Info,
   Loader2,
   MapPin,
   MessageCircle,
+  PackageCheck,
   X,
   XCircle,
 } from "lucide-react";
 
-import {
-  jsPDF,
-} from "jspdf";
-
 import SignaturePad from "../../Minor-Components/SignaturePad";
+import ContractSignatureCard from "../../Minor-Components/ContractSignatureCard";
+import {
+  deriveSignatureStatus,
+  downloadContractPdf,
+} from "../../../utils/contractPdfGenerator";
 
 
 // ============================================================
@@ -420,6 +423,12 @@ export default function MillerCurrentContractDetailsModal({
   ] = useState("");
 
 
+  const [
+    isDownloadingPdf,
+    setIsDownloadingPdf,
+  ] = useState(false);
+
+
   // ==========================================================
   // RESET
   // ==========================================================
@@ -559,36 +568,58 @@ export default function MillerCurrentContractDetailsModal({
     );
 
 
+  const farmerSignatureUrl =
+    contract?.farmer_signature_path
+    || contract?.farmer_signature
+    || "";
+
+
+  const millerSignatureUrl =
+    contract?.miller_signature_path
+    || contract?.miller_signature
+    || "";
+
+
+  const farmerSignatureStatus =
+    deriveSignatureStatus(
+      contract?.farmer_signature_status,
+      farmerSignatureUrl
+    );
+
+
+  const millerSignatureStatus =
+    deriveSignatureStatus(
+      contract?.miller_signature_status,
+      millerSignatureUrl
+    );
+
+
+  const isPostingApplication =
+    String(
+      contract?.contract_source || ""
+    )
+      .trim()
+      .toLowerCase() === "posting_application"
+    || String(
+      contract?.contract_source || ""
+    )
+      .trim()
+      .toLowerCase() === "application";
+
+
+  // Posting Application approval does not require a Miller handwritten signature.
+  // Only allow post-creation Miller signing if a Bidding Offer contract has no Miller signature yet.
   const canSign =
     Boolean(
       contract
-      && !contract.miller_signature_path
-      && contractStatus ===
-        "active"
+      && !isPostingApplication
+      && millerSignatureStatus === "not_signed"
+      && contractStatus === "active"
+      && onSign
     );
 
 
   const canRequestVoid =
-    Boolean(
-      contract
-      && contractStatus ===
-        "active"
-    );
-
-
-  /*
-   * IMPORTANT:
-   *
-   * Previously the button was disabled unless the frontend already
-   * saw fulfillment_status === fulfilled.
-   *
-   * That made the button unusable from this module.
-   *
-   * Now an ACTIVE contract may call the backend completion endpoint.
-   * The backend remains the source of truth and can still reject
-   * invalid completion based on server-side rules.
-   */
-  const canComplete =
     Boolean(
       contract
       && contractStatus ===
@@ -613,9 +644,14 @@ export default function MillerCurrentContractDetailsModal({
         );
 
 
+      if (!signature) {
+        setSavedSignature("");
+        setSignatureError("");
+        return;
+      }
+
       if (
-        !signature
-        || !signature.startsWith(
+        !signature.startsWith(
           "data:image/"
         )
       ) {
@@ -624,7 +660,7 @@ export default function MillerCurrentContractDetailsModal({
         );
 
         setSignatureError(
-          "Please draw and save a valid signature."
+          "Please draw a valid signature."
         );
 
         return;
@@ -641,23 +677,11 @@ export default function MillerCurrentContractDetailsModal({
     };
 
 
-  const handleSignatureClear =
-    () => {
-      setSavedSignature(
-        ""
-      );
-
-      setSignatureError(
-        ""
-      );
-    };
-
-
   const handleSign =
     async () => {
       if (!savedSignature) {
         setSignatureError(
-          "Please draw and save your signature first."
+          "Please draw your signature first."
         );
 
         return;
@@ -685,24 +709,6 @@ export default function MillerCurrentContractDetailsModal({
           ""
         );
       }
-    };
-
-
-  // ==========================================================
-  // COMPLETE
-  // ==========================================================
-
-  const handleComplete =
-    async () => {
-      if (!canComplete) {
-        return;
-      }
-
-
-      onClearActionError?.();
-
-
-      await onComplete?.();
     };
 
 
@@ -801,496 +807,26 @@ export default function MillerCurrentContractDetailsModal({
   // ==========================================================
 
   const handleDownloadPdf =
-    () => {
-      if (!contract) {
+    async () => {
+      if (
+        !contract
+        || isDownloadingPdf
+      ) {
         return;
       }
 
-
-      const pdf =
-        new jsPDF({
-          orientation:
-            "portrait",
-
-          unit:
-            "mm",
-
-          format:
-            "a4",
-        });
-
-
-      const pageWidth =
-        pdf.internal.pageSize.getWidth();
-
-
-      const margin =
-        18;
-
-
-      const usableWidth =
-        pageWidth
-        - margin * 2;
-
-
-      let y =
-        20;
-
-
-      const checkPage =
-        (
-          requiredHeight = 10
-        ) => {
-          if (
-            y + requiredHeight >
-            278
-          ) {
-            pdf.addPage();
-
-            y =
-              20;
-          }
-        };
-
-
-      const addTitle =
-        (
-          text
-        ) => {
-          checkPage(
-            16
-          );
-
-          pdf.setFont(
-            "helvetica",
-            "bold"
-          );
-
-          pdf.setFontSize(
-            13
-          );
-
-          pdf.text(
-            String(text),
-            margin,
-            y
-          );
-
-          y +=
-            8;
-        };
-
-
-      const addRow =
-        (
-          label,
-          value
-        ) => {
-          checkPage(
-            12
-          );
-
-
-          pdf.setFontSize(
-            9
-          );
-
-          pdf.setFont(
-            "helvetica",
-            "bold"
-          );
-
-          pdf.text(
-            `${label}:`,
-            margin,
-            y
-          );
-
-
-          pdf.setFont(
-            "helvetica",
-            "normal"
-          );
-
-
-          const wrapped =
-            pdf.splitTextToSize(
-              String(
-                value
-                ?? "—"
-              ),
-              usableWidth
-              - 45
-            );
-
-
-          pdf.text(
-            wrapped,
-            margin + 45,
-            y
-          );
-
-
-          y +=
-            Math.max(
-              6,
-              wrapped.length
-              * 4.5
-            );
-        };
-
-
-      // ======================================================
-      // HEADER
-      // ======================================================
-
-      pdf.setFont(
-        "helvetica",
-        "bold"
+      setIsDownloadingPdf(
+        true
       );
-
-      pdf.setFontSize(
-        18
-      );
-
-      pdf.text(
-        "GrainRise Contract",
-        margin,
-        y
-      );
-
-
-      y +=
-        8;
-
-
-      pdf.setFontSize(
-        10
-      );
-
-      pdf.setFont(
-        "helvetica",
-        "normal"
-      );
-
-      pdf.text(
-        contract.contract_code
-        || `Contract ${contract.contract_id}`,
-        margin,
-        y
-      );
-
-
-      y +=
-        12;
-
-
-      pdf.setDrawColor(
-        210
-      );
-
-      pdf.line(
-        margin,
-        y,
-        pageWidth - margin,
-        y
-      );
-
-
-      y +=
-        10;
-
-
-      // ======================================================
-      // CONTRACT
-      // ======================================================
-
-      addTitle(
-        "Contract Information"
-      );
-
-
-      addRow(
-        "Contract ID",
-        contract.contract_code
-      );
-
-      addRow(
-        "Status",
-        titleCase(
-          contract.contract_status
-        )
-      );
-
-      addRow(
-        "Source",
-        contractSourceLabel(
-          contract.contract_source
-        )
-      );
-
-      addRow(
-        "Created Date",
-        formatDate(
-          contract.created_at,
-          true
-        )
-      );
-
-      addRow(
-        "Contract Start Date",
-        formatDate(
-          contract.contract_start_date
-        )
-      );
-
-      addRow(
-        "Fulfillment Date",
-        formatDate(
-          contract.fulfillment_date
-        )
-      );
-
-
-      y +=
-        5;
-
-
-      // ======================================================
-      // FARMER
-      // ======================================================
-
-      addTitle(
-        "Farmer Information"
-      );
-
-
-      addRow(
-        "Farmer",
-        contract.farmer_name
-      );
-
-      addRow(
-        "Farm",
-        contract.farm_name
-        || "Registered Farm"
-      );
-
-      addRow(
-        "Email",
-        contract.farmer_email
-      );
-
-      addRow(
-        "Contact Number",
-        contract.farmer_contact_number
-      );
-
-      addRow(
-        "Farm Location",
-        farmAddress
-      );
-
-
-      y +=
-        5;
-
-
-      // ======================================================
-      // PRODUCT
-      // ======================================================
-
-      addTitle(
-        "Product Information"
-      );
-
-
-      addRow(
-        "Product Code",
-        contract.product_code
-      );
-
-      addRow(
-        "Product Type",
-        productTypeLabel(
-          contract.product_type
-        )
-      );
-
-      addRow(
-        "Rice Variety",
-        contract.rice_variety
-      );
-
-      addRow(
-        "Grade",
-        contract.product_grade
-      );
-
-      addRow(
-        "Contracted Quantity",
-        formatQuantity(
-          contract.contracted_quantity_kg
-        )
-      );
-
-      addRow(
-        "Agreed Price / kg",
-        formatPeso(
-          contract.agreed_price_per_kg
-        )
-      );
-
-      addRow(
-        "Total Contract Value",
-        formatPeso(
-          contract.total_contract_value
-        )
-      );
-
-
-      y +=
-        5;
-
-
-      // ======================================================
-      // FULFILLMENT
-      // ======================================================
-
-      addTitle(
-        "Fulfillment Information"
-      );
-
-
-      addRow(
-        "Method",
-        fulfillmentMethodLabel(
-          contract.fulfillment_method
-        )
-      );
-
-      addRow(
-        "Fulfillment Status",
-        titleCase(
-          contract.fulfillment_status
-        )
-      );
-
-      addRow(
-        "Quantity Fulfilled",
-        formatQuantity(
-          fulfilledQuantity
-        )
-      );
-
-      addRow(
-        "Remaining Quantity",
-        formatQuantity(
-          remainingQuantity
-        )
-      );
-
-      addRow(
-        "Location",
-        contract.fulfillment_location
-      );
-
-
-      y +=
-        5;
-
-
-      // ======================================================
-      // TERMS
-      // ======================================================
-
-      addTitle(
-        "Contract Terms"
-      );
-
-
-      addRow(
-        "Agreed Terms",
-        contract.agreed_terms
-        || "No additional terms recorded."
-      );
-
-
-      y +=
-        5;
-
-
-      // ======================================================
-      // SIGNATURE INFO
-      // ======================================================
-
-      addTitle(
-        "Electronic Signatures"
-      );
-
-
-      addRow(
-        "Farmer",
-        contract.farmer_signature_path
-          ? `Signed - ${formatDate(
-              contract.farmer_signed_at,
-              true
-            )}`
-          : "Not signed"
-      );
-
-
-      addRow(
-        "Miller",
-        contract.miller_signature_path
-          ? `Signed - ${formatDate(
-              contract.miller_signed_at,
-              true
-            )}`
-          : "Not signed"
-      );
-
-
-      // ======================================================
-      // FOOTER
-      // ======================================================
-
-      const pageCount =
-        pdf.internal.getNumberOfPages();
-
-
-      for (
-        let page = 1;
-        page <= pageCount;
-        page += 1
-      ) {
-        pdf.setPage(
-          page
+      try {
+        await downloadContractPdf(
+          contract
         );
-
-
-        pdf.setFontSize(
-          8
-        );
-
-        pdf.setTextColor(
-          120
-        );
-
-        pdf.text(
-          `GrainRise • ${contract.contract_code || "Contract"} • Page ${page} of ${pageCount}`,
-          margin,
-          290
+      } finally {
+        setIsDownloadingPdf(
+          false
         );
       }
-
-
-      pdf.save(
-        `${
-          contract.contract_code
-          || `grainrise-contract-${contract.contract_id}`
-        }.pdf`
-      );
     };
 
 
@@ -1536,7 +1072,47 @@ export default function MillerCurrentContractDetailsModal({
                       )
                     }
                   />
+
+                  <InfoItem
+                    label="Receiving Miller Branch"
+                    value={
+                      contract.business_name || "—"
+                    }
+                  />
                 </div>
+
+                {contractStatus === "completed" && contract.receivable_batch_no && (
+                  <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800">
+                    <PackageCheck size={16} className="mt-0.5 shrink-0 text-blue-600" />
+                    <div>
+                      <p className="font-semibold">
+                        Automatically Transferred to Miller Procurement &gt; Receivables
+                      </p>
+                      <p className="mt-0.5 text-blue-700">
+                        Receivable Batch No.:{" "}
+                        <span className="font-mono font-bold">{contract.receivable_batch_no}</span>
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {contractStatus === "active" && (
+                  <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900">
+                    <Info size={15} className="mt-0.5 shrink-0 text-[#0B5D1E]" />
+                    <p>
+                      When the Farmer confirms <span className="font-semibold">Mark as Completed</span>, this contract will automatically transfer to <span className="font-semibold">Miller Procurement &gt; Receivables</span> as Ready to Receive without requiring additional Miller Manager confirmation.
+                    </p>
+                  </div>
+                )}
+
+                {contract.void_reason && (
+                  <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <p className="font-semibold">
+                      {contractStatus === "voided" ? "Voided Contract Details" : "Pending Void Request"}
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap">{contract.void_reason}</p>
+                  </div>
+                )}
               </Section>
 
 
@@ -1868,6 +1444,7 @@ export default function MillerCurrentContractDetailsModal({
 
               <Section
                 title="Electronic Signatures"
+                description="Authentic electronic signatures are obscured by default for privacy. Use the eye button on each signature to reveal or hide it."
               >
                 <div
                   className="
@@ -1877,66 +1454,28 @@ export default function MillerCurrentContractDetailsModal({
                     sm:grid-cols-2
                   "
                 >
-                  <div
-                    className="
-                      rounded-xl
-                      bg-slate-50
-                      p-3
-                    "
-                  >
-                    <InfoItem
-                      label="Farmer Signature"
-                      value={
-                        contract.farmer_signature_path
-                          ? "Signed"
-                          : "Not Signed"
-                      }
-                    />
+                  <ContractSignatureCard
+                    label="Farmer Signature"
+                    partyName={contract.farmer_name || contract.farm_name || "Farmer"}
+                    signatureUrl={farmerSignatureUrl}
+                    signatureStatus={farmerSignatureStatus}
+                    signedAt={contract.farmer_signed_at}
+                    resetKey={`${open}-${contract.contract_id}`}
+                  />
 
-                    <p
-                      className="
-                        mt-2
-                        text-xs
-                        text-slate-500
-                      "
-                    >
-                      {formatDate(
-                        contract.farmer_signed_at,
-                        true
-                      )}
-                    </p>
-                  </div>
-
-
-                  <div
-                    className="
-                      rounded-xl
-                      bg-slate-50
-                      p-3
-                    "
-                  >
-                    <InfoItem
-                      label="Miller Signature"
-                      value={
-                        contract.miller_signature_path
-                          ? "Signed"
-                          : "Signature Required"
-                      }
-                    />
-
-                    <p
-                      className="
-                        mt-2
-                        text-xs
-                        text-slate-500
-                      "
-                    >
-                      {formatDate(
-                        contract.miller_signed_at,
-                        true
-                      )}
-                    </p>
-                  </div>
+                  <ContractSignatureCard
+                    label="Miller Signature"
+                    partyName={contract.business_name || contract.organization_name || "Miller"}
+                    signatureUrl={millerSignatureUrl}
+                    signatureStatus={millerSignatureStatus}
+                    signedAt={contract.miller_signed_at}
+                    resetKey={`${open}-${contract.contract_id}`}
+                    notSignedHint={
+                      isPostingApplication
+                        ? "Not required for posting approval."
+                        : "No handwritten signature recorded."
+                    }
+                  />
                 </div>
               </Section>
 
@@ -1957,14 +1496,10 @@ export default function MillerCurrentContractDetailsModal({
                     "
                   >
                     <SignaturePad
-                      onSave={
-                        handleSignatureSave
-                      }
-                      onClear={
-                        handleSignatureClear
-                      }
-                      width={600}
-                      height={180}
+                      value={savedSignature}
+                      onChange={handleSignatureSave}
+                      disabled={isActionLoading}
+                      error={signatureError}
                     />
                   </div>
 
@@ -2359,6 +1894,9 @@ export default function MillerCurrentContractDetailsModal({
               onClick={
                 handleDownloadPdf
               }
+              disabled={
+                isDownloadingPdf
+              }
               className="
                 inline-flex
                 items-center
@@ -2373,13 +1911,27 @@ export default function MillerCurrentContractDetailsModal({
                 font-normal
                 text-slate-700
                 hover:bg-slate-50
+                disabled:cursor-not-allowed
+                disabled:opacity-50
+                cursor-pointer
               "
             >
-              <Download
-                size={15}
-              />
-
-              Download PDF
+              {isDownloadingPdf ? (
+                <>
+                  <Loader2
+                    size={15}
+                    className="animate-spin"
+                  />
+                  Generating PDF...
+                </>
+              ) : (
+                <>
+                  <Download
+                    size={15}
+                  />
+                  Download PDF
+                </>
+              )}
             </button>
 
 
@@ -2453,73 +2005,36 @@ export default function MillerCurrentContractDetailsModal({
             )}
 
 
-            {contractStatus ===
-              "completed" ? (
-              <button
-                type="button"
-                disabled
+            {contractStatus === "completed" && (
+              <span
                 className="
                   inline-flex
                   items-center
                   gap-2
                   rounded-xl
-                  bg-emerald-100
+                  bg-blue-100
                   px-3.5
                   py-2.5
                   text-sm
-                  font-normal
-                  text-emerald-700
+                  font-medium
+                  text-blue-700
                 "
               >
-                <CheckCircle2
-                  size={15}
-                />
-
+                <CheckCircle2 size={15} />
                 Completed
-              </button>
+              </span>
+            )}
 
-            ) : (
-              <button
-                type="button"
-                onClick={
-                  handleComplete
-                }
-                disabled={
-                  !canComplete
-                  || isActionLoading
-                }
-                className="
-                  inline-flex
-                  items-center
-                  gap-2
-                  rounded-xl
-                  bg-[#0B5D1E]
-                  px-3.5
-                  py-2.5
-                  text-sm
-                  font-normal
-                  text-white
-                  hover:bg-[#094d19]
-                  disabled:cursor-not-allowed
-                  disabled:opacity-40
-                "
-              >
-                {isActionLoading ? (
-                  <Loader2
-                    size={15}
-                    className="
-                      animate-spin
-                    "
-                  />
+            {contractStatus === "void_requested" && (
+              <span className="inline-flex items-center gap-2 rounded-xl bg-amber-100 px-3.5 py-2.5 text-sm font-medium text-amber-800">
+                Void Requested
+              </span>
+            )}
 
-                ) : (
-                  <CheckCircle2
-                    size={15}
-                  />
-                )}
-
-                Mark as Completed
-              </button>
+            {contractStatus === "voided" && (
+              <span className="inline-flex items-center gap-2 rounded-xl bg-red-100 px-3.5 py-2.5 text-sm font-medium text-red-700">
+                Voided
+              </span>
             )}
           </div>
         )}

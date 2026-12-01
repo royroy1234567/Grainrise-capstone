@@ -15,6 +15,7 @@ import {
 import SignaturePad from "../../Minor-Components/SignaturePad";
 
 const EMPTY_FORM = {
+  supplierProfileId: "",
   offeredBuyingPrice: "",
   offeredQuantity: "",
   proposedFulfillmentDate: "",
@@ -178,13 +179,23 @@ function InfoItem({
 
 function getDefaultForm(
   bidding,
-  mode
+  mode,
+  branches = []
 ) {
+  const defaultBranchId =
+    bidding?.own_offer_supplier_profile_id
+      ? String(bidding.own_offer_supplier_profile_id)
+      : branches?.[0]?.supplier_profile_id
+        ? String(branches[0].supplier_profile_id)
+        : "";
+
   if (
     mode === "edit"
     && bidding
   ) {
     return {
+      supplierProfileId: defaultBranchId,
+
       offeredBuyingPrice:
         bidding.offered_buying_price_per_kg
         ?? "",
@@ -222,6 +233,8 @@ function getDefaultForm(
   return {
     ...EMPTY_FORM,
 
+    supplierProfileId: defaultBranchId,
+
     fulfillmentMethod:
       bidding?.fulfillment_method
       || "buyer_pickup",
@@ -232,6 +245,7 @@ export default function MillerContractOfferApplicationModal({
   open,
   mode = "create",
   bidding = null,
+  branches = [],
   isSaving = false,
   error = "",
   onClose,
@@ -273,7 +287,8 @@ export default function MillerContractOfferApplicationModal({
       setForm(
         getDefaultForm(
           bidding,
-          mode
+          mode,
+          branches
         )
       );
 
@@ -284,6 +299,7 @@ export default function MillerContractOfferApplicationModal({
       open,
       bidding,
       mode,
+      branches,
     ]
   );
 
@@ -404,7 +420,8 @@ export default function MillerContractOfferApplicationModal({
 
       const openQuantity =
         Number(
-          bidding?.quantity_open_for_bidding_kg
+          bidding?.remaining_quantity_kg
+          ?? bidding?.quantity_open_for_bidding_kg
         );
 
       const minimumPrice =
@@ -545,10 +562,11 @@ export default function MillerContractOfferApplicationModal({
 
       if (
         !form.signature
-        || !String(
-          form.signature
-        ).startsWith(
-          "data:image/"
+        || !(
+          String(form.signature).startsWith("data:image/")
+          || String(form.signature).startsWith("/media/")
+          || String(form.signature).startsWith("http://")
+          || String(form.signature).startsWith("https://")
         )
       ) {
         errors.signature =
@@ -583,6 +601,7 @@ export default function MillerContractOfferApplicationModal({
       }
 
       await onSubmit?.({
+        ...(form.supplierProfileId ? { supplier_profile_id: Number(form.supplierProfileId) } : {}),
         offered_buying_price_per_kg:
           Number(
             form.offeredBuyingPrice
@@ -830,6 +849,31 @@ export default function MillerContractOfferApplicationModal({
             </p>
 
             <div className="mt-4 grid gap-4 md:grid-cols-2">
+              {!isEdit && Array.isArray(branches) && branches.length > 1 ? (
+                <label className="md:col-span-2">
+                  <span className="text-xs font-semibold text-slate-700">
+                    Receiving Miller Branch *
+                  </span>
+                  <select
+                    value={form.supplierProfileId}
+                    onChange={(event) => updateField("supplierProfileId", event.target.value)}
+                    className={inputClass("supplierProfileId")}
+                  >
+                    {branches.map((branch) => (
+                      <option
+                        key={branch.supplier_profile_id}
+                        value={String(branch.supplier_profile_id)}
+                      >
+                        {branch.business_name}
+                        {branch.municipality || branch.province
+                          ? ` — ${[branch.municipality, branch.province].filter(Boolean).join(", ")}`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+
               <label>
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                   <PhilippinePeso
@@ -1170,12 +1214,25 @@ export default function MillerContractOfferApplicationModal({
           <button
             type="button"
             onClick={
+              handleClose
+            }
+            disabled={
+              isSaving
+            }
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-normal text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          >
+            Cancel
+          </button>
+
+          <button
+            type="button"
+            onClick={
               handleClear
             }
             disabled={
               isSaving
             }
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-normal text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-normal text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
             Clear
           </button>

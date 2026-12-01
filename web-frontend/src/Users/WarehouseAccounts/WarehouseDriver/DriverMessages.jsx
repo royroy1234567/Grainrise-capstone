@@ -21,6 +21,12 @@ import {
   ConversationSearchEmptyState,
   HighlightedMessageText,
 } from "../../../Components/Minor-Components/ConversationSearchBar";
+import ConversationSettingsMenu, {
+  BlockedConversationBanner,
+  ConversationMutedBadge,
+  ThreadUnreadIndicator,
+} from "../../../Components/Minor-Components/ConversationSettingsMenu";
+import useConversationStatus from "../../../Components/hooks/useConversationStatus";
 import ProfanityWarningModal from "../../../Components/Modals/ProfanityWarningModal";
 import { filterConversationMessages } from "../../../utils/chatMessageSearch";
 
@@ -515,10 +521,29 @@ export default function DriverMessages() {
     }, 2500);
   };
 
+  // ── Conversation Status (Mute / Block) ───────────────────────────────────
+  const {
+    status: convStatus,
+    actionLoading: convStatusLoading,
+    error: convStatusError,
+    mute: muteConversation,
+    unmute: unmuteConversation,
+    block: blockConversation,
+    unblock: unblockConversation,
+    refresh: refreshConversationStatus,
+  } = useConversationStatus({
+    participantType: selectedConversation?.recipient_id ? "user" : null,
+    participantId: selectedConversation?.recipient_id || null,
+    enabled: Boolean(selectedConversation?.recipient_id),
+    onStatusChange: () => {
+      fetchConversations?.();
+    },
+  });
+
   // ── 5. Send Message ──────────────────────────────────────────────────────
   const handleSend = async () => {
     const text = input.trim();
-    if (!text || !selectedConversation || isSending) return;
+    if (!text || !selectedConversation || isSending || convStatus.is_blocked) return;
 
     if (!hasActiveAssignment) {
       alert("Cannot send message: You do not have an active delivery assignment for this retailer.");
@@ -564,6 +589,11 @@ export default function DriverMessages() {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
+        if (data.code === "CONVERSATION_BLOCKED") {
+          setThreadMessages((prev) => prev.filter((m) => m.id !== tempId));
+          refreshConversationStatus();
+          return;
+        }
         if (data.code === "PROFANITY_DETECTED" || data.blocked) {
           setThreadMessages((prev) => prev.filter((m) => m.id !== tempId));
           setInput(text);
@@ -710,7 +740,7 @@ export default function DriverMessages() {
                           title="On Delivery Trip"
                         />
                       )}
-                      {c.unread > 0 && (
+                      {c.unread > 0 && !c.is_muted && (
                         <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-600 text-white text-[9px] font-bold flex items-center justify-center shadow-xs">
                           {c.unread}
                         </span>
@@ -718,7 +748,12 @@ export default function DriverMessages() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex justify-between items-baseline gap-1">
-                        <p className="font-bold text-gray-900 text-xs truncate">{c.name}</p>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="font-bold text-gray-900 text-xs truncate">{c.name}</p>
+                          {c.is_muted && (
+                            <ThreadUnreadIndicator unread={c.unread} isMuted={true} selected={isActive} />
+                          )}
+                        </div>
                         {c.lastMsgTime && (
                           <span className="text-[9px] text-gray-400 shrink-0">
                             {new Date(c.lastMsgTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
@@ -872,6 +907,7 @@ export default function DriverMessages() {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
+                  <ConversationMutedBadge status={convStatus} />
                   <button
                     type="button"
                     onClick={() => {
@@ -901,6 +937,17 @@ export default function DriverMessages() {
                       <span className="hidden sm:inline">Live Tracking</span>
                     </button>
                   )}
+                  <ConversationSettingsMenu
+                    status={convStatus}
+                    actionLoading={convStatusLoading}
+                    error={convStatusError}
+                    onMute={muteConversation}
+                    onUnmute={unmuteConversation}
+                    onBlock={blockConversation}
+                    onUnblock={unblockConversation}
+                    participantName={selectedConversation.name || "this retailer"}
+                    buttonClassName="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-50 cursor-pointer"
+                  />
                 </div>
               </div>
 
@@ -990,7 +1037,7 @@ export default function DriverMessages() {
               </div>
 
               {/* Typing Indicator */}
-              {isPartnerTyping && (
+              {!convStatus.is_blocked && isPartnerTyping && (
                 <div className="flex items-center gap-2 border-t border-slate-100 bg-white px-5 py-2 text-xs text-slate-500 animate-in fade-in duration-200">
                   <span className="inline-flex items-center gap-1" aria-hidden="true">
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-600 [animation-delay:-0.3s]" />
@@ -1005,7 +1052,14 @@ export default function DriverMessages() {
 
               {/* Input Bar */}
               <div className="p-3.5 bg-white border-t border-slate-200">
-                {hasActiveAssignment ? (
+                {convStatus.is_blocked ? (
+                  <BlockedConversationBanner
+                    status={convStatus}
+                    onUnblock={unblockConversation}
+                    loading={convStatusLoading}
+                    participantName={selectedConversation.name || "this retailer"}
+                  />
+                ) : hasActiveAssignment ? (
                   <div className="flex gap-2">
                     <input
                       type="text"

@@ -11,10 +11,11 @@ import {
   CheckCircle2,
   Loader2,
   MessageCircle,
-  Send,
   X,
   XCircle,
 } from "lucide-react";
+
+import ContractSignatureCard from "../../Minor-Components/ContractSignatureCard";
 
 
 const DECLINE_REASONS = [
@@ -241,27 +242,15 @@ export default function MillerApplicationDetailsModal({
   open,
   application,
 
-  messages = [],
-
   isSaving = false,
-  isLoadingMessages = false,
-
   error = "",
-
-  profanityBlock = {
-    open: false,
-    message: "",
-  },
-
-  onClearProfanity,
 
   onClose,
 
   onApprove,
   onDecline,
 
-  onLoadMessages,
-  onSendMessage,
+  onMessageFarmer,
 }) {
   const [
     declineMode,
@@ -283,16 +272,6 @@ export default function MillerApplicationDetailsModal({
     setDeclineError,
   ] = useState("");
 
-  const [
-    chatOpen,
-    setChatOpen,
-  ] = useState(false);
-
-  const [
-    messageText,
-    setMessageText,
-  ] = useState("");
-
 
   // ==========================================================
   // RESET WHEN MODAL CLOSES / CHANGES
@@ -305,8 +284,6 @@ export default function MillerApplicationDetailsModal({
         setDeclineReason("");
         setDeclineRemarks("");
         setDeclineError("");
-        setChatOpen(false);
-        setMessageText("");
       }
     },
     [open]
@@ -403,8 +380,6 @@ export default function MillerApplicationDetailsModal({
     setDeclineReason("");
     setDeclineRemarks("");
     setDeclineError("");
-    setChatOpen(false);
-    setMessageText("");
 
     onClose?.();
   };
@@ -470,57 +445,13 @@ export default function MillerApplicationDetailsModal({
 
 
   // ==========================================================
-  // MESSAGE FARMER
+  // MESSAGE FARMER (Dedicated Messages Module)
   // ==========================================================
 
-  const handleToggleChat =
-    async () => {
-      const next =
-        !chatOpen;
-
-      setChatOpen(next);
-
-      if (next) {
-        await onLoadMessages?.(
-          application
-        );
-      }
-    };
-
-
-  const handleSendMessage =
-    async (event) => {
-      event.preventDefault();
-
-      const cleanMessage =
-        messageText.trim();
-
-      if (
-        !cleanMessage
-        || isSaving
-      ) {
-        return;
-      }
-
-      if (
-        cleanMessage.length > 5000
-      ) {
-        return;
-      }
-
-      const result =
-        await onSendMessage?.(
-          application,
-          cleanMessage
-        );
-
-      if (
-        result
-        && !result.blocked
-      ) {
-        setMessageText("");
-      }
-    };
+  const handleMessageFarmer = () => {
+    if (!application) return;
+    onMessageFarmer?.(application);
+  };
 
 
   // ==========================================================
@@ -1054,7 +985,6 @@ export default function MillerApplicationDetailsModal({
                 grid
                 gap-4
                 sm:grid-cols-2
-                lg:grid-cols-4
               "
             >
               <InfoItem
@@ -1072,65 +1002,18 @@ export default function MillerApplicationDetailsModal({
                   displayedPrice
                 }
               />
-
-              <InfoItem
-                label="Farmer Signature"
-                value={
-                  application.farmer_signature_path
-                    ? "Signed"
-                    : "Not Signed"
-                }
-              />
-
-              <InfoItem
-                label="Signed At"
-                value={
-                  formatDate(
-                    application.farmer_signed_at,
-                    true
-                  )
-                }
-              />
             </div>
 
-
-            {application.farmer_signature_path?.startsWith(
-              "data:image/"
-            ) && (
-              <div
-                className="
-                  mt-5
-                  rounded-xl
-                  border
-                  border-slate-200
-                  bg-white
-                  p-4
-                "
-              >
-                <p
-                  className="
-                    mb-3
-                    text-xs
-                    font-medium
-                    text-slate-400
-                  "
-                >
-                  Farmer Electronic Signature
-                </p>
-
-                <img
-                  src={
-                    application.farmer_signature_path
-                  }
-                  alt="Farmer electronic signature"
-                  className="
-                    max-h-32
-                    max-w-full
-                    object-contain
-                  "
-                />
-              </div>
-            )}
+            <div className="mt-4">
+              <ContractSignatureCard
+                label="Farmer Electronic Signature"
+                partyName={application.farmer_name || application.farm_name}
+                signatureUrl={application.farmer_signature_path || application.farmer_signature}
+                signatureStatus={application.farmer_signature_status}
+                signedAt={application.farmer_signed_at}
+                resetKey={`${open}-${application.application_id}`}
+              />
+            </div>
 
 
             <div
@@ -1404,277 +1287,6 @@ export default function MillerApplicationDetailsModal({
 
 
           {/* ================================================
-              MESSAGES
-          ================================================ */}
-
-          {chatOpen && (
-            <section
-              className="
-                overflow-hidden
-                rounded-2xl
-                border
-                border-slate-200
-                bg-white
-              "
-            >
-              <div
-                className="
-                  border-b
-                  border-slate-200
-                  px-4
-                  py-3
-                "
-              >
-                <h3
-                  className="
-                    text-sm
-                    font-bold
-                    text-slate-900
-                  "
-                >
-                  Conversation with {application.farmer_name || "Farmer"}
-                </h3>
-
-                <p
-                  className="
-                    mt-0.5
-                    text-xs
-                    text-slate-500
-                  "
-                >
-                  Application Reference: {application.application_code}
-                </p>
-              </div>
-
-
-              <div
-                className="
-                  max-h-72
-                  space-y-3
-                  overflow-y-auto
-                  bg-slate-50/60
-                  p-4
-                "
-              >
-                {isLoadingMessages ? (
-                  <div
-                    className="
-                      flex
-                      justify-center
-                      py-8
-                    "
-                  >
-                    <Loader2
-                      size={22}
-                      className="
-                        animate-spin
-                        text-[#0B5D1E]
-                      "
-                    />
-                  </div>
-                ) : messages.length ? (
-                  messages.map(
-                    (message) => {
-                      const mine =
-                        message.sender_type ===
-                        "miller";
-
-                      return (
-                        <div
-                          key={message.message_id}
-                          className={`
-                            flex
-
-                            ${
-                              mine
-                                ? "justify-end"
-                                : "justify-start"
-                            }
-                          `}
-                        >
-                          <div
-                            className={`
-                              max-w-[78%]
-                              rounded-2xl
-                              px-4
-                              py-3
-                              text-sm
-
-                              ${
-                                mine
-                                  ? "bg-[#0B5D1E] text-white"
-                                  : "border border-slate-200 bg-white text-slate-700"
-                              }
-                            `}
-                          >
-                            <p
-                              className="
-                                whitespace-pre-wrap
-                                break-words
-                              "
-                            >
-                              {message.message_text}
-                            </p>
-
-                            <p
-                              className={`
-                                mt-1
-                                text-[10px]
-
-                                ${
-                                  mine
-                                    ? "text-emerald-100"
-                                    : "text-slate-400"
-                                }
-                              `}
-                            >
-                              {formatDate(
-                                message.created_at,
-                                true
-                              )}
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    }
-                  )
-                ) : (
-                  <p
-                    className="
-                      py-8
-                      text-center
-                      text-sm
-                      text-slate-500
-                    "
-                  >
-                    No messages yet. Start a conversation about this application.
-                  </p>
-                )}
-              </div>
-
-
-              <form
-                onSubmit={
-                  handleSendMessage
-                }
-                className="
-                  flex
-                  gap-2
-                  border-t
-                  border-slate-200
-                  p-3
-                "
-              >
-                <input
-                  type="text"
-                  maxLength={5000}
-                  value={
-                    messageText
-                  }
-                  onChange={
-                    (event) =>
-                      setMessageText(
-                        event.target.value
-                      )
-                  }
-                  placeholder="Write a message to the Farmer..."
-                  className="
-                    min-w-0
-                    flex-1
-                    rounded-xl
-                    border
-                    border-slate-200
-                    px-4
-                    py-2.5
-                    text-sm
-                    outline-none
-                    focus:border-[#0B5D1E]
-                    focus:ring-1
-                    focus:ring-[#0B5D1E]
-                  "
-                />
-
-                <button
-                  type="submit"
-                  disabled={
-                    !messageText.trim()
-                    || isSaving
-                  }
-                  className="
-                    inline-flex
-                    items-center
-                    justify-center
-                    gap-2
-                    rounded-xl
-                    bg-[#0B5D1E]
-                    px-4
-                    py-2.5
-                    text-sm
-                    font-bold
-                    text-white
-                    transition
-                    hover:bg-[#094d19]
-                    disabled:cursor-not-allowed
-                    disabled:opacity-50
-                  "
-                >
-                  <Send size={15} />
-
-                  <span
-                    className="
-                      hidden
-                      sm:inline
-                    "
-                  >
-                    Send
-                  </span>
-                </button>
-              </form>
-            </section>
-          )}
-
-
-          {/* ================================================
-              PROFANITY
-          ================================================ */}
-
-          {profanityBlock?.open && (
-            <div
-              className="
-                flex
-                items-start
-                justify-between
-                gap-3
-                rounded-xl
-                border
-                border-amber-200
-                bg-amber-50
-                px-4
-                py-3
-                text-sm
-                text-amber-700
-              "
-            >
-              <span>
-                {profanityBlock.message}
-              </span>
-
-              <button
-                type="button"
-                onClick={
-                  onClearProfanity
-                }
-                className="
-                  font-bold
-                "
-              >
-                ×
-              </button>
-            </div>
-          )}
-
-
-          {/* ================================================
               API ERROR
           ================================================ */}
 
@@ -1719,7 +1331,7 @@ export default function MillerApplicationDetailsModal({
           <button
             type="button"
             onClick={
-              handleToggleChat
+              handleMessageFarmer
             }
             disabled={isSaving}
             className="
@@ -1737,13 +1349,11 @@ export default function MillerApplicationDetailsModal({
               transition
               hover:bg-slate-50
               disabled:opacity-50
+              cursor-pointer
             "
           >
             <MessageCircle size={16} />
-
-            {chatOpen
-              ? "Hide Messages"
-              : "Message Farmer"}
+            Message Farmer
           </button>
 
 
@@ -1753,7 +1363,6 @@ export default function MillerApplicationDetailsModal({
                 type="button"
                 onClick={() => {
                   setDeclineMode(true);
-                  setChatOpen(false);
                 }}
                 disabled={isSaving}
                 className="
@@ -1771,6 +1380,7 @@ export default function MillerApplicationDetailsModal({
                   transition
                   hover:bg-red-50
                   disabled:opacity-50
+                  cursor-pointer
                 "
               >
                 <XCircle size={16} />

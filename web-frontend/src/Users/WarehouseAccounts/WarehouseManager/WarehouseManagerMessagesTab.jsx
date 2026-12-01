@@ -18,6 +18,12 @@ import {
   ConversationSearchBar,
   ConversationSearchEmptyState,
 } from "../../../Components/Minor-Components/ConversationSearchBar";
+import ConversationSettingsMenu, {
+  BlockedConversationBanner,
+  ConversationMutedBadge,
+  ThreadUnreadIndicator,
+} from "../../../Components/Minor-Components/ConversationSettingsMenu";
+import useConversationStatus from "../../../Components/hooks/useConversationStatus";
 import ProfanityWarningModal from "../../../Components/Modals/ProfanityWarningModal";
 import { filterConversationMessages } from "../../../utils/chatMessageSearch";
 
@@ -131,18 +137,18 @@ function ThreadItem({ thread, selected, onSelect }) {
         <div className="mt-2 flex items-center justify-between gap-2">
           <p
             className={`min-w-0 flex-1 truncate text-xs ${
-              unread > 0 ? "font-semibold text-slate-800" : "font-normal text-slate-500"
+              unread > 0 && !thread.is_muted ? "font-semibold text-slate-800" : "font-normal text-slate-500"
             }`}
           >
             {thread.is_sender_me ? "You: " : ""}
             {thread.latest_message || "No messages yet. Click to chat."}
           </p>
 
-          {unread > 0 && !selected && (
-            <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#0B5D1E] px-1.5 text-[9px] font-bold text-white">
-              {unread > 99 ? "99+" : unread}
-            </span>
-          )}
+          <ThreadUnreadIndicator
+            unread={unread}
+            isMuted={Boolean(thread.is_muted)}
+            selected={selected}
+          />
         </div>
       </div>
     </button>
@@ -189,6 +195,26 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
   const [mobileView, setMobileView] = useState("list");
   const [showMessageSearch, setShowMessageSearch] = useState(false);
   const [messageSearchQuery, setMessageSearchQuery] = useState("");
+
+  const {
+    status: convStatus,
+    actionLoading: convStatusLoading,
+    error: convStatusError,
+    mute: muteConversation,
+    unmute: unmuteConversation,
+    block: blockConversation,
+    unblock: unblockConversation,
+    refresh: refreshConversationStatus,
+  } = useConversationStatus({
+    threadId: activeThread?.thread_id,
+    participantType: activeThread?.participant_type,
+    participantId: activeThread?.participant_id,
+    branchId: activeBranchId,
+    enabled: Boolean(activeThread),
+    onStatusChange: () => {
+      loadThreads(search).catch(() => {});
+    },
+  });
   const [profanityModal, setProfanityModal] = useState({
     isOpen: false,
     message: "",
@@ -289,6 +315,7 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
   // ── Send Message ──────────────────────────────────────────
   const handleSend = async (e) => {
     if (e) e.preventDefault();
+    if (convStatus.is_blocked) return;
 
     const trimmed = inputMessage.trim();
     if (!trimmed || isSending) return;
@@ -300,6 +327,13 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
       textareaRef.current?.focus();
     } catch (err) {
       const errData = err?.data || {};
+      if (
+        errData.code === "CONVERSATION_BLOCKED" ||
+        err?.code === "CONVERSATION_BLOCKED"
+      ) {
+        refreshConversationStatus();
+        return;
+      }
       if (
         errData.code === "PROFANITY_DETECTED" ||
         errData.blocked ||
@@ -510,6 +544,7 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
                           {activeThread.role}
                         </span>
                       )}
+                      <ConversationMutedBadge status={convStatus} />
                     </div>
 
                     <p className="mt-0.5 truncate text-xs text-slate-500">
@@ -550,6 +585,17 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
                     />
                     <span className="hidden sm:inline">Refresh</span>
                   </button>
+                  <ConversationSettingsMenu
+                    status={convStatus}
+                    actionLoading={convStatusLoading}
+                    error={convStatusError}
+                    onMute={muteConversation}
+                    onUnmute={unmuteConversation}
+                    onBlock={blockConversation}
+                    onUnblock={unblockConversation}
+                    participantName={activeThread.name || "this contact"}
+                    buttonClassName="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 cursor-pointer"
+                  />
                 </div>
               </div>
 
@@ -664,17 +710,19 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
                                 </span>
 
                                 {/* Quick Reply Button */}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setReplyingTo(message);
-                                    textareaRef.current?.focus();
-                                  }}
-                                  className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
-                                  title="Reply to this message"
-                                >
-                                  <CornerUpLeft size={12} />
-                                </button>
+                                {!convStatus.is_blocked && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setReplyingTo(message);
+                                      textareaRef.current?.focus();
+                                    }}
+                                    className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
+                                    title="Reply to this message"
+                                  >
+                                    <CornerUpLeft size={12} />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -688,7 +736,7 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
               </div>
 
               {/* TYPING INDICATOR */}
-              {isPartnerTyping && (
+              {!convStatus.is_blocked && isPartnerTyping && (
                 <div className="flex items-center gap-2 border-t border-slate-100 bg-white px-5 py-1.5 text-xs text-slate-500">
                   <span className="inline-flex items-center gap-0.5" aria-hidden="true">
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.3s]" />
@@ -702,14 +750,14 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
               )}
 
               {/* SEND ERROR */}
-              {sendError && (
+              {!convStatus.is_blocked && sendError && (
                 <div className="border-t border-red-100 bg-red-50 px-5 py-2.5 text-xs text-red-700">
                   {sendError}
                 </div>
               )}
 
               {/* REPLYING BANNER */}
-              {replyingTo && (
+              {!convStatus.is_blocked && replyingTo && (
                 <div className="flex items-center justify-between border-t border-emerald-100 bg-emerald-50 px-4 py-2 text-xs text-emerald-800">
                   <div className="flex items-center gap-2 truncate min-w-0">
                     <CornerUpLeft size={14} className="text-emerald-600 shrink-0" />
@@ -735,6 +783,16 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
               )}
 
               {/* MESSAGE COMPOSER */}
+              {convStatus.is_blocked ? (
+                <div className="border-t border-slate-200 bg-white p-4">
+                  <BlockedConversationBanner
+                    status={convStatus}
+                    onUnblock={unblockConversation}
+                    loading={convStatusLoading}
+                    participantName={activeThread.name || "this contact"}
+                  />
+                </div>
+              ) : (
               <form onSubmit={handleSend} className="border-t border-slate-200 bg-white p-4">
                 <div className="flex items-end gap-2">
                   <div className="min-w-0 flex-1">
@@ -784,6 +842,7 @@ export default function WarehouseManagerMessagesTab({ initialConversation = null
                   </button>
                 </div>
               </form>
+              )}
             </>
           )}
         </main>

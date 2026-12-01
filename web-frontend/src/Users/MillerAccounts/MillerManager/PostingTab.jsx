@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -15,6 +16,8 @@ import {
 } from "lucide-react";
 
 import useMillerContracts from "../../../Components/hooks/Miller/useMillerContracts";
+import Toast from "../../../Components/Modals/Toast";
+import useToast from "../../../Components/hooks/useToast";
 import MillerCreatePostingModal from "../../../Components/Modals/Miller/MillerCreatePostingModal";
 import MillerApplicationDetailsModal from "../../../Components/Modals/Miller/MillerApplicationDetailsModal";
 
@@ -532,20 +535,23 @@ function ApplicationCard({
 }
 
 
-export default function PostingsTab() {
+export default function PostingsTab({
+  branches = [],
+  onMessageFarmer,
+  onContractCreated,
+}) {
+  const { toasts, showToast, removeToast } = useToast();
+
   const {
     postings,
-    messages,
 
     isLoading,
     isSaving,
-    isLoadingMessages,
 
     error,
-    profanityBlock,
 
     clearError,
-    clearProfanityBlock,
+    getLastError,
 
     loadPostings,
     createPosting,
@@ -557,15 +563,13 @@ export default function PostingsTab() {
     startApplicationReview,
     approveApplication,
     declineApplication,
-
-    loadMessages,
-    sendMessage,
   } = useMillerContracts();
 
 
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
 
+  const [branchFilter, setBranchFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [productType, setProductType] = useState("");
   const [variety, setVariety] = useState("");
@@ -592,32 +596,52 @@ export default function PostingsTab() {
   });
 
   const [closeConfirm, setCloseConfirm] = useState(false);
-  const [notice, setNotice] = useState("");
+
+  const postingsDirtyRef = useRef(true);
+  const lastPostingsFilterKeyRef = useRef("");
+  const lastAppFilterKeyRef = useRef("");
+
+  const branchOptions = useMemo(() => {
+    if (!Array.isArray(branches) || branches.length <= 1) return [];
+    return [
+      { value: "", label: "All Branches" },
+      ...branches.map((b) => ({
+        value: String(b.supplier_profile_id),
+        label: b.business_name || `Branch #${b.supplier_profile_id}`,
+      })),
+    ];
+  }, [branches]);
 
 
   useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === debouncedSearch) {
+      return undefined;
+    }
     const timer = window.setTimeout(
-      () => setDebouncedSearch(search.trim()),
-      350
+      () => setDebouncedSearch(trimmed),
+      280
     );
 
     return () =>
       window.clearTimeout(timer);
-  }, [search]);
+  }, [search, debouncedSearch]);
 
 
   useEffect(() => {
+    const trimmed = applicationSearch.trim();
+    if (trimmed === debouncedApplicationSearch) {
+      return undefined;
+    }
     const timer = window.setTimeout(
       () =>
-        setDebouncedApplicationSearch(
-          applicationSearch.trim()
-        ),
-      350
+        setDebouncedApplicationSearch(trimmed),
+      280
     );
 
     return () =>
       window.clearTimeout(timer);
-  }, [applicationSearch]);
+  }, [applicationSearch, debouncedApplicationSearch]);
 
 
   useEffect(() => {
@@ -625,7 +649,26 @@ export default function PostingsTab() {
       return;
     }
 
+    const filterKey = JSON.stringify([
+      branchFilter,
+      debouncedSearch,
+      statusFilter,
+      productType,
+      variety,
+      year,
+      month,
+      sortBy,
+    ]);
+
+    if (!postingsDirtyRef.current && lastPostingsFilterKeyRef.current === filterKey) {
+      return;
+    }
+
+    postingsDirtyRef.current = false;
+    lastPostingsFilterKeyRef.current = filterKey;
+
     loadPostings({
+      branch_id: branchFilter,
       search: debouncedSearch,
       status: statusFilter,
       product_type: productType,
@@ -636,6 +679,7 @@ export default function PostingsTab() {
     });
   }, [
     postingDetails,
+    branchFilter,
     debouncedSearch,
     statusFilter,
     productType,
@@ -647,29 +691,48 @@ export default function PostingsTab() {
   ]);
 
 
+  const activePostingId = postingDetails?.posting?.posting_id || null;
+
   useEffect(() => {
-    if (!postingDetails?.posting?.posting_id) {
+    if (!activePostingId) {
       return;
     }
 
+    const appFilterKey = JSON.stringify([
+      activePostingId,
+      debouncedApplicationSearch,
+      applicationStatus,
+      farmerLocation,
+      applicationSort,
+    ]);
+
+    if (lastAppFilterKeyRef.current === appFilterKey) {
+      return;
+    }
+
+    lastAppFilterKeyRef.current = appFilterKey;
+
     loadPostingDetails(
-      postingDetails.posting.posting_id,
+      activePostingId,
       {
         search: debouncedApplicationSearch,
         application_status: applicationStatus,
         farmer_location: farmerLocation,
         sort_by: applicationSort,
-      }
+      },
+      { silent: true }
     ).then((data) => {
-      if (data) {
+      if (data?.posting) {
         setPostingDetails(data);
       }
     });
   }, [
+    activePostingId,
     debouncedApplicationSearch,
     applicationStatus,
     farmerLocation,
     applicationSort,
+    loadPostingDetails,
   ]);
 
 
@@ -773,26 +836,30 @@ export default function PostingsTab() {
 
 
   const refreshPostingDetails =
-    async (postingId) => {
-      const data =
-        await loadPostingDetails(
-          postingId,
-          {
-            search:
-              debouncedApplicationSearch,
+    async (postingId, { silent = true } = {}) => {
+      const targetId = postingId || postingDetails?.posting?.posting_id;
+      if (!targetId) {
+        return null;
+      }
 
-            application_status:
-              applicationStatus,
+      const filters = {
+        search: debouncedApplicationSearch,
+        application_status: applicationStatus,
+        farmer_location: farmerLocation,
+        sort_by: applicationSort,
+      };
 
-            farmer_location:
-              farmerLocation,
+      lastAppFilterKeyRef.current = JSON.stringify([
+        targetId,
+        filters.search,
+        filters.application_status,
+        filters.farmer_location,
+        filters.sort_by,
+      ]);
 
-            sort_by:
-              applicationSort,
-          }
-        );
+      const data = await loadPostingDetails(targetId, filters, { silent });
 
-      if (data) {
+      if (data?.posting) {
         setPostingDetails(data);
       }
 
@@ -803,15 +870,26 @@ export default function PostingsTab() {
   const handleViewPosting =
     async (posting) => {
       clearError();
-      setNotice("");
       setCloseConfirm(false);
+      setApplicationSearch("");
+      setDebouncedApplicationSearch("");
+      setApplicationStatus("");
+      setFarmerLocation("");
+      setApplicationSort("newest");
 
-      const data =
-        await loadPostingDetails(
-          posting.posting_id
-        );
+      lastAppFilterKeyRef.current = JSON.stringify([
+        posting.posting_id,
+        "",
+        "",
+        "",
+        "newest",
+      ]);
 
-      if (data) {
+      const data = await loadPostingDetails(posting.posting_id, {
+        sort_by: "newest",
+      });
+
+      if (data?.posting) {
         setPostingDetails(data);
       }
     };
@@ -819,8 +897,7 @@ export default function PostingsTab() {
 
   const handleCreatePosting =
     async (payload) => {
-      const result =
-        await createPosting(payload);
+      const result = await createPosting(payload, { skipRefresh: true });
 
       if (result) {
         setPostingModal({
@@ -828,9 +905,29 @@ export default function PostingsTab() {
           mode: "create",
         });
 
-        setNotice(
-          "Posting published successfully."
-        );
+        postingsDirtyRef.current = true;
+        await loadPostings({
+          branch_id: branchFilter,
+          search: debouncedSearch,
+          status: statusFilter,
+          product_type: productType,
+          rice_variety: variety,
+          year,
+          month,
+          sort_by: sortBy,
+        });
+
+        showToast({
+          type: "success",
+          title: "Posting Published",
+          message: "Your procurement posting is now live in Farmer Opportunities.",
+        });
+      } else {
+        showToast({
+          type: "error",
+          title: "Create Failed",
+          message: getLastError() || "Unable to create procurement posting.",
+        });
       }
 
       return result;
@@ -846,11 +943,7 @@ export default function PostingsTab() {
         return null;
       }
 
-      const result =
-        await editPosting(
-          postingId,
-          payload
-        );
+      const result = await editPosting(postingId, payload, { skipRefresh: true });
 
       if (result) {
         setPostingModal({
@@ -858,13 +951,20 @@ export default function PostingsTab() {
           mode: "create",
         });
 
-        await refreshPostingDetails(
-          postingId
-        );
+        postingsDirtyRef.current = true;
+        await refreshPostingDetails(postingId, { silent: true });
 
-        setNotice(
-          "Posting updated successfully."
-        );
+        showToast({
+          type: "success",
+          title: "Posting Updated",
+          message: "Procurement posting updated successfully.",
+        });
+      } else {
+        showToast({
+          type: "error",
+          title: "Update Failed",
+          message: getLastError() || "Unable to update procurement posting.",
+        });
       }
 
       return result;
@@ -880,61 +980,70 @@ export default function PostingsTab() {
         return;
       }
 
-      const result =
-        await closePosting(
-          postingId
-        );
+      const result = await closePosting(postingId, { skipRefresh: true });
 
       if (result) {
-        await refreshPostingDetails(
-          postingId
-        );
+        postingsDirtyRef.current = true;
+        await refreshPostingDetails(postingId, { silent: true });
 
         setCloseConfirm(false);
 
-        setNotice(
-          "Posting closed successfully."
-        );
+        showToast({
+          type: "success",
+          title: "Posting Closed",
+          message: "Posting has been closed and is no longer accepting applications.",
+        });
+      } else {
+        showToast({
+          type: "error",
+          title: "Close Failed",
+          message: getLastError() || "Unable to close posting.",
+        });
       }
     };
 
 
   const handleViewApplication =
     async (application) => {
-      let data =
-        await loadApplicationDetails(
-          application.application_id
-        );
+      clearError();
 
-      let details =
-        data?.application || data;
+      const data = await loadApplicationDetails(application.application_id);
+      let details = data?.application || data;
 
       if (!details) {
+        showToast({
+          type: "error",
+          title: "Load Failed",
+          message: getLastError() || "Unable to load application details.",
+        });
         return;
       }
 
-      if (
-        details.application_status ===
-        "pending"
-      ) {
-        const reviewed =
-          await startApplicationReview(
-            details.application_id,
-            details.posting_id
-          );
+      if (details.application_status === "pending") {
+        const reviewed = await startApplicationReview(
+          details.application_id,
+          details.posting_id,
+          { skipRefresh: true }
+        );
 
         if (reviewed) {
-          data =
-            await loadApplicationDetails(
-              details.application_id
-            );
-
-          details =
-            data?.application || data;
-
-          await refreshPostingDetails(
-            details.posting_id
-          );
+          details = {
+            ...details,
+            application_status: reviewed.application_status || "under_review",
+          };
+          // Update local Posting Details card status immediately without 4 extra network round-trips
+          setPostingDetails((prev) => {
+            if (!prev?.posting) return prev;
+            return {
+              ...prev,
+              applications: (prev.applications || []).map((app) =>
+                app.application_id === details.application_id
+                  ? { ...app, application_status: details.application_status }
+                  : app
+              ),
+            };
+          });
+          postingsDirtyRef.current = true;
         }
       }
 
@@ -947,26 +1056,40 @@ export default function PostingsTab() {
 
   const handleApprove =
     async (application) => {
-      const result =
-        await approveApplication(
-          application.application_id,
-          {},
-          application.posting_id
-        );
+      const targetPostingId =
+        application?.posting_id || postingDetails?.posting?.posting_id;
+
+      const result = await approveApplication(
+        application.application_id,
+        {},
+        targetPostingId,
+        { skipRefresh: true }
+      );
 
       if (result) {
+        // Close ONLY the Application Details modal; remain inside the same Posting Details page
         setApplicationModal({
           open: false,
           application: null,
         });
 
-        await refreshPostingDetails(
-          application.posting_id
-        );
+        postingsDirtyRef.current = true;
+        onContractCreated?.();
 
-        setNotice(
-          "Farmer application approved. A Current Contract has been created."
-        );
+        showToast({
+          type: "success",
+          title: "Application Approved",
+          message: "Farmer application approved successfully.",
+        });
+
+        // Refresh the active Posting Details in place (preserving search, filters, and sort)
+        await refreshPostingDetails(targetPostingId, { silent: true });
+      } else {
+        showToast({
+          type: "error",
+          title: "Approval Failed",
+          message: getLastError() || "Unable to approve Farmer application.",
+        });
       }
 
       return result;
@@ -978,114 +1101,68 @@ export default function PostingsTab() {
       application,
       declineData
     ) => {
-      const result =
-        await declineApplication(
-          application.application_id,
-          declineData,
-          application.posting_id
-        );
+      const targetPostingId =
+        application?.posting_id || postingDetails?.posting?.posting_id;
+
+      const result = await declineApplication(
+        application.application_id,
+        declineData,
+        targetPostingId,
+        { skipRefresh: true }
+      );
 
       if (result) {
-        const data =
-          await loadApplicationDetails(
-            application.application_id
-          );
-
-        const updated =
-          data?.application || data;
-
+        // Close ONLY the Application Details modal; remain inside the same Posting Details page
         setApplicationModal({
-          open: true,
-          application: updated,
+          open: false,
+          application: null,
         });
 
-        await refreshPostingDetails(
-          application.posting_id
-        );
+        postingsDirtyRef.current = true;
 
-        setNotice(
-          "Farmer application declined."
-        );
+        showToast({
+          type: "success",
+          title: "Application Declined",
+          message: "Farmer application declined successfully.",
+        });
+
+        await refreshPostingDetails(targetPostingId, { silent: true });
+      } else {
+        showToast({
+          type: "error",
+          title: "Decline Failed",
+          message: getLastError() || "Unable to decline Farmer application.",
+        });
       }
 
       return result;
     };
 
 
-  const handleLoadApplicationMessages =
-    async (application) => {
-      return loadMessages({
-        farmerUserId:
-          application.farmer_user_id,
+  const posting = postingDetails?.posting || null;
+  const applications = postingDetails?.applications || [];
+  const hasAppFilters = Boolean(
+    debouncedApplicationSearch || applicationStatus || farmerLocation
+  );
 
-        referenceType:
-          "application",
+  return (
+    <div className="space-y-5">
+      <Toast toasts={toasts} removeToast={removeToast} zIndex={100050} />
 
-        referenceId:
-          application.application_id,
-      });
-    };
-
-
-  const handleSendApplicationMessage =
-    async (
-      application,
-      text
-    ) => {
-      return sendMessage(
-        text,
-        {
-          farmer_user_id:
-            application.farmer_user_id,
-
-          reference_type:
-            "application",
-
-          reference_id:
-            application.application_id,
-        }
-      );
-    };
-
-
-  if (postingDetails?.posting) {
-    const posting =
-      postingDetails.posting;
-
-    const applications =
-      postingDetails.applications || [];
-
-    const canEdit =
-      posting.posting_status === "open"
-      && Number(
-        posting.applications_received || 0
-      ) === 0;
-
-    const canClose =
-      posting.posting_status === "open";
-
-    return (
-      <div className="space-y-5">
-        <button
-          type="button"
-          onClick={() => {
-            setPostingDetails(null);
-            setCloseConfirm(false);
-            setNotice("");
-            clearError();
-          }}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-[#0B5D1E] hover:text-[#094d19]"
-        >
-          <ArrowLeft size={17} />
-          Back to Postings
-        </button>
-
-
-        {notice && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
-            {notice}
-          </div>
-        )}
+      {posting ? (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setPostingDetails(null);
+              setCloseConfirm(false);
+              clearError();
+            }}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-[#0B5D1E] hover:text-[#094d19] cursor-pointer"
+          >
+            <ArrowLeft size={17} />
+            Back to Postings
+          </button>
 
 
         {error && (
@@ -1164,7 +1241,8 @@ export default function PostingsTab() {
 
 
             <div className="flex flex-wrap gap-2">
-              {canEdit && (
+              {posting.posting_status === "open" &&
+                Number(posting.applications_received || 0) === 0 && (
                 <button
                   type="button"
                   onClick={() =>
@@ -1179,7 +1257,7 @@ export default function PostingsTab() {
                 </button>
               )}
 
-              {canClose && (
+              {posting.posting_status === "open" && (
                 <button
                   type="button"
                   onClick={() =>
@@ -1479,6 +1557,10 @@ export default function PostingsTab() {
                     value: "quantity_low",
                     label: "Lowest Quantity",
                   },
+                  {
+                    value: "availability",
+                    label: "Earliest Availability",
+                  },
                 ]}
               />
             </div>
@@ -1515,42 +1597,33 @@ export default function PostingsTab() {
           ) : (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-14 text-center">
               <p className="text-sm font-semibold text-slate-500">
-                No farmer applications found.
+                {hasAppFilters
+                  ? "No farmer applications match the current filters."
+                  : "No farmer applications found."}
               </p>
+              {hasAppFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setApplicationSearch("");
+                    setDebouncedApplicationSearch("");
+                    setApplicationStatus("");
+                    setFarmerLocation("");
+                  }}
+                  className="mt-3 rounded-xl border border-[#0B5D1E] px-3.5 py-1.5 text-xs font-semibold text-[#0B5D1E] hover:bg-emerald-50 cursor-pointer"
+                >
+                  Clear Filters
+                </button>
+              )}
             </div>
           )}
         </section>
 
-
-        <MillerCreatePostingModal
-          open={postingModal.open}
-          mode={postingModal.mode}
-          posting={posting}
-          isSaving={isSaving}
-          error={error}
-          onClose={() => {
-            if (!isSaving) {
-              setPostingModal({
-                open: false,
-                mode: "create",
-              });
-
-              clearError();
-            }
-          }}
-          onSubmit={handleEditPosting}
-        />
-
-
         <MillerApplicationDetailsModal
           open={applicationModal.open}
           application={applicationModal.application}
-          messages={messages}
           isSaving={isSaving}
-          isLoadingMessages={isLoadingMessages}
           error={error}
-          profanityBlock={profanityBlock}
-          onClearProfanity={clearProfanityBlock}
           onClose={() => {
             if (!isSaving) {
               setApplicationModal({
@@ -1563,23 +1636,11 @@ export default function PostingsTab() {
           }}
           onApprove={handleApprove}
           onDecline={handleDecline}
-          onLoadMessages={handleLoadApplicationMessages}
-          onSendMessage={handleSendApplicationMessage}
+          onMessageFarmer={onMessageFarmer}
         />
-      </div>
-    );
-  }
-
-
-  return (
-    <div className="space-y-5">
-      {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
-          {notice}
-        </div>
-      )}
-
-
+        </>
+      ) : (
+        <>
       {error && (
         <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           <span>{error}</span>
@@ -1707,6 +1768,14 @@ export default function PostingsTab() {
       gap-2
     "
   >
+    {branchOptions.length > 0 && (
+      <FilterSelect
+        value={branchFilter}
+        onChange={setBranchFilter}
+        options={branchOptions}
+      />
+    )}
+
     <FilterSelect
       value={statusFilter}
       onChange={setStatusFilter}
@@ -1778,24 +1847,30 @@ export default function PostingsTab() {
       )}
 
 
-      <MillerCreatePostingModal
-        open={postingModal.open}
-        mode="create"
-        posting={null}
-        isSaving={isSaving}
-        error={error}
-        onClose={() => {
-          if (!isSaving) {
-            setPostingModal({
-              open: false,
-              mode: "create",
-            });
+        </>
+      )}
 
-            clearError();
-          }
-        }}
-        onSubmit={handleCreatePosting}
-      />
+      {postingModal.open && (
+        <MillerCreatePostingModal
+          open={postingModal.open}
+          mode={postingModal.mode}
+          posting={postingModal.mode === "edit" ? posting : null}
+          branches={branches}
+          isSaving={isSaving}
+          error={error}
+          onClose={() => {
+            if (!isSaving) {
+              setPostingModal({
+                open: false,
+                mode: "create",
+              });
+
+              clearError();
+            }
+          }}
+          onSubmit={postingModal.mode === "edit" ? handleEditPosting : handleCreatePosting}
+        />
+      )}
     </div>
   );
 }

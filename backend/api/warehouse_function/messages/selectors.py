@@ -287,6 +287,13 @@ def list_warehouse_message_threads(warehouse_user_id, search=""):
     # 5. Sort: conversations by their latest actual message timestamp, newest first
     final_threads.sort(key=lambda item: item["latest_message_at"] or "", reverse=True)
 
+    try:
+        from api.messages_status.services import annotate_threads_with_status
+        actor_keys = [f"warehouse:{int(bid)}" for bid in owned_branch_ids] + [f"user:{int(warehouse_user_id)}"]
+        final_threads = annotate_threads_with_status(actor_keys, final_threads)
+    except Exception:
+        pass
+
     owned_branches = _get_warehouse_branches(warehouse_user_id)
     return {
         "threads": final_threads,

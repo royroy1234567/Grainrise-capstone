@@ -11,11 +11,15 @@ import {
   AlertCircle,
   Building2,
   CheckCircle2,
+  FileSignature,
   FileText,
   Loader2,
   Package,
   X,
 } from "lucide-react";
+
+import SignaturePad from "../Minor-Components/SignaturePad";
+import ContractSignatureCard from "../Minor-Components/ContractSignatureCard";
 
 
 // ============================================================
@@ -419,18 +423,32 @@ export default function FarmerContractOfferDetailsModal({
     setRejectError,
   ] = useState("");
 
+  const [
+    farmerSignature,
+    setFarmerSignature,
+  ] = useState("");
+
+  const [
+    signatureError,
+    setSignatureError,
+  ] = useState("");
+
   useEffect(
     () => {
       if (!open) {
         setModalStep("details");
         setRejectReason("");
         setRejectError("");
+        setFarmerSignature("");
+        setSignatureError("");
         return;
       }
 
       setModalStep("details");
       setRejectReason("");
       setRejectError("");
+      setFarmerSignature("");
+      setSignatureError("");
     },
     [
       open,
@@ -536,8 +554,17 @@ export default function FarmerContractOfferDetailsModal({
   };
 
   const handleFinalConfirm = async () => {
+    const trimmedSig = String(farmerSignature || "").trim();
+    if (!trimmedSig || !trimmedSig.startsWith("data:image/")) {
+      setSignatureError(
+        "Your drawn electronic signature is required to accept this offer."
+      );
+      return;
+    }
+
+    setSignatureError("");
     try {
-      await (onConfirm || onAccept)?.();
+      await (onConfirm || onAccept)?.(trimmedSig);
     } catch {
       // Handled by parent
     }
@@ -1022,6 +1049,36 @@ export default function FarmerContractOfferDetailsModal({
                 </p>
               </div>
             )}
+
+            {/* Farmer Electronic Signature (Required to Accept Offer) */}
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="flex items-start gap-2.5 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+                <FileSignature size={17} className="mt-0.5 shrink-0 text-green-700" />
+                <div>
+                  <h4 className="text-sm font-bold text-slate-800">
+                    Farmer Electronic Signature
+                    <span className="ml-1 text-red-500">*</span>
+                  </h4>
+                  <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                    Draw your handwritten signature below to confirm acceptance and finalize this contract.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4">
+                <SignaturePad
+                  value={farmerSignature}
+                  onChange={(value) => {
+                    setFarmerSignature(value || "");
+                    if (value && signatureError) {
+                      setSignatureError("");
+                    }
+                  }}
+                  disabled={isSaving}
+                  error={signatureError}
+                />
+              </div>
+            </div>
           </div>
 
           {/* Footer */}
@@ -1714,30 +1771,14 @@ export default function FarmerContractOfferDetailsModal({
                   </div>
 
 
-                  <div
-                    className="
-                      grid
-                      gap-4
-                      p-4
-                      sm:grid-cols-2
-                    "
-                  >
-                    <DetailItem
-                      label="Signature Status"
-                      value={
-                        offer.miller_signature_path
-                          ? "Signed"
-                          : "Not Signed"
-                      }
-                    />
-
-                    <DetailItem
-                      label="Signed At"
-                      value={
-                        formatDateTime(
-                          offer.miller_signed_at
-                        )
-                      }
+                  <div className="p-4">
+                    <ContractSignatureCard
+                      label="Miller Signature"
+                      partyName={millerBusinessName !== "—" ? millerBusinessName : offer.miller_name}
+                      signatureUrl={offer.miller_signature_path || offer.miller_signature}
+                      signatureStatus={offer.miller_signature_status}
+                      signedAt={offer.miller_signed_at}
+                      resetKey={`${open}-${offer.offer_id}-${modalStep}`}
                     />
                   </div>
                 </section>

@@ -607,7 +607,7 @@ export default function FarmerContractsOffers() {
   // ==========================================================
 
   const handleConfirmOffer =
-    async () => {
+    async (farmerSignature) => {
       if (
         !selectedOffer
           ?.offer_id
@@ -619,7 +619,8 @@ export default function FarmerContractsOffers() {
       try {
         await acceptOffer(
           selectedOffer
-            .offer_id
+            .offer_id,
+          farmerSignature
         );
 
 

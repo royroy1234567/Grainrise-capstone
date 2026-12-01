@@ -687,16 +687,40 @@ export default function FarmerContractsCurrent() {
     }
 
     try {
-      await markContractCompleted(selectedContract.contract_id);
+      const result = await markContractCompleted(selectedContract.contract_id);
+      const completedData = result?.data || {};
 
       setIsConfirmCompleteOpen(false);
       setIsDetailsOpen(false);
 
+      // Notify any mounted Farmer Inventory / Dashboard views to refresh immediately
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("grainrise:farmer-inventory-updated", {
+            detail: {
+              contract_id: selectedContract.contract_id,
+              farm_product_id: selectedContract.farm_product_id,
+              inventory_deducted_kg:
+                completedData.inventory_deducted_kg ?? selectedContract.contracted_quantity_kg,
+              updated_stock_quantity_kg: completedData.updated_stock_quantity_kg ?? null,
+              receivable_batch_no: completedData.receivable_batch_no || null,
+            },
+          })
+        );
+      }
+
+      const deductedLabel = formatQuantity(
+        completedData.inventory_deducted_kg ?? selectedContract.contracted_quantity_kg
+      );
+      const batchSuffix = completedData.receivable_batch_no
+        ? ` Transferred to Miller Procurement (Batch ${completedData.receivable_batch_no}).`
+        : " Transferred to Miller Procurement Receivables.";
+
       showToast({
         type: "success",
         title: "Contract Completed",
-        message: "Contract marked as completed successfully.",
-        duration: 4000,
+        message: `Contract marked as completed. ${deductedLabel} deducted from inventory.${batchSuffix}`,
+        duration: 5000,
       });
     } catch {
       // Hook handles the error.
