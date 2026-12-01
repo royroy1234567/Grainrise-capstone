@@ -19,10 +19,7 @@ export function useInView(threshold = 0.1, rootMargin = '0px 0px -40px 0px') {
 
     const obs = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) {
-          setInView(true);
-          obs.unobserve(el);
-        }
+        setInView(entry.isIntersecting);
       },
       { threshold, rootMargin }
     );
