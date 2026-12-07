@@ -464,10 +464,10 @@ export default function WarehouseManagerDashboard() {
 
           <div className="border-t border-slate-100 py-3.5 text-center">
             <button
-              onClick={() => navigate("/warehouse-manager/contacts")}
+              onClick={() => navigate("/warehouse-manager/messages")}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 hover:text-emerald-900 hover:underline cursor-pointer transition-colors"
             >
-              <span>View Contacts</span>
+              <span>View Messages</span>
               <ChevronRight size={14} />
             </button>
           </div>

@@ -90,21 +90,28 @@ export default function SignaturePad({
         canvas.height
       );
 
-      if (
-        !value
-        || !String(value).startsWith(
-          "data:image/"
-        )
-      ) {
+      const rawVal = String(value || "").trim();
+      const isLoadableSignature =
+        rawVal.startsWith("data:image/")
+        || rawVal.startsWith("/media/")
+        || rawVal.startsWith("http://")
+        || rawVal.startsWith("https://");
+
+      if (!isLoadableSignature) {
         setHasInk(false);
         return;
       }
 
+      let cancelled = false;
       const image =
         new Image();
+      image.crossOrigin = "anonymous";
 
       image.onload =
         () => {
+          if (cancelled) {
+            return;
+          }
           context.clearRect(
             0,
             0,
@@ -123,8 +130,19 @@ export default function SignaturePad({
           setHasInk(true);
         };
 
+      image.onerror =
+        () => {
+          if (!cancelled) {
+            setHasInk(false);
+          }
+        };
+
       image.src =
-        value;
+        rawVal;
+
+      return () => {
+        cancelled = true;
+      };
     },
     [
       value,

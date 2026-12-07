@@ -204,6 +204,20 @@ export const isEmployeeAccount = (user, payload = null) => {
     user?.organization_type || payload?.organization_type || ""
   ).trim().toLowerCase();
 
+  // Main accounts are never employee accounts
+  if (
+    accountType === "main_user" ||
+    accountType === "admin" ||
+    role === "admin" ||
+    role === "farmer" ||
+    role === "retailer" ||
+    role === "warehouse_manager" ||
+    role === "miller_manager" ||
+    role === "supplier"
+  ) {
+    return false;
+  }
+
   if (
     accountType === "warehouse_employee" ||
     accountType === "supplier_employee" ||
@@ -246,6 +260,7 @@ export const isEmployeeAccount = (user, payload = null) => {
     "supplier_logistics",
     "miller_driver",
     "supplier_driver",
+    "miller_branch_manager",
     "warehouse_encoder",
     "warehouse_sales",
     "warehouse_logistics",
@@ -253,12 +268,206 @@ export const isEmployeeAccount = (user, payload = null) => {
     "warehouse_procurement",
     "warehouse_finance",
     "warehouse_driver",
+    "branch_manager",
   ];
   if (employeeRoles.includes(role)) {
     return true;
   }
 
   return false;
+};
+
+// ============================================================
+// CANONICAL 19-ROLE RESOLUTION & PATH MAPPERS
+// Single source of truth matching App.jsx, UserSidebar.jsx,
+// UserLogin.jsx, and backend JWT claims.
+// ============================================================
+
+export const ROLE_DASHBOARD_PATHS = {
+  admin: "/admin/dashboard",
+  farmer: "/farmer/dashboard",
+  retailer: "/retailer/dashboard",
+  warehouse_manager: "/warehouse-manager/dashboard",
+  branch_manager: "/branch-manager/dashboard",
+  warehouse_encoder: "/warehouse-encoder/dashboard",
+  warehouse_procurement: "/warehouse-procurement/dashboard",
+  warehouse_logistics: "/warehouse-logistics/dashboard",
+  warehouse_finance: "/warehouse-finance/dashboard",
+  warehouse_sales: "/warehouse-sales/dashboard",
+  warehouse_driver: "/warehouse-driver/dashboard",
+  miller_manager: "/miller-manager/dashboard",
+  miller_branch_manager: "/miller-branch-manager/dashboard",
+  supplier_encoder: "/supplier-encoder/dashboard",
+  miller_procurement: "/miller-procurement/dashboard",
+  miller_logistics: "/miller-logistics/dashboard",
+  miller_finance: "/miller-finance/dashboard",
+  miller_sales: "/miller-sales/dashboard",
+  miller_driver: "/miller-driver/dashboard",
+};
+
+export const ROLE_PROFILE_PATHS = {
+  admin: "/admin/profile",
+  farmer: "/farmer/profile",
+  retailer: "/retailer/profile",
+  warehouse_manager: "/warehouse-manager/profile",
+  branch_manager: "/branch-manager/profile",
+  warehouse_encoder: "/warehouse-encoder/profile",
+  warehouse_procurement: "/warehouse-procurement/profile",
+  warehouse_logistics: "/warehouse-logistics/profile",
+  warehouse_finance: "/warehouse-finance/profile",
+  warehouse_sales: "/warehouse-sales/profile",
+  warehouse_driver: "/warehouse-driver/profile",
+  miller_manager: "/miller-manager/profile",
+  miller_branch_manager: "/miller-branch-manager/profile",
+  supplier_encoder: "/supplier-encoder/profile",
+  miller_procurement: "/miller-procurement/profile",
+  miller_logistics: "/miller-logistics/profile",
+  miller_finance: "/miller-finance/profile",
+  miller_sales: "/miller-sales/profile",
+  miller_driver: "/miller-driver/profile",
+};
+
+export const resolveEffectiveRole = (user, payload = null) => {
+  if (!user && !payload) return null;
+
+  const combined = { ...(payload || {}), ...(user || {}) };
+  const authSource = String(combined.auth_source || payload?.auth_source || "")
+    .trim()
+    .toLowerCase();
+  const role = String(combined.role || "").trim().toLowerCase();
+  const accountType = String(combined.account_type || "").trim().toLowerCase();
+  const orgType = String(combined.organization_type || "").trim().toLowerCase();
+  const position = String(combined.position || "").trim().toLowerCase();
+
+  // 1. System / Account Admin
+  if (
+    authSource === "django_admin" ||
+    role === "admin" ||
+    role === "account_admin" ||
+    role === "system_admin"
+  ) {
+    return "admin";
+  }
+
+  // 2. Main Business Accounts
+  if (role === "farmer") return "farmer";
+  if (role === "retailer") return "retailer";
+  if (role === "warehouse_manager") return "warehouse_manager";
+  if (role === "miller_manager" || role === "supplier") return "miller_manager";
+
+  // 3. Supplier / Miller Employees
+  const isSupplierEmp =
+    accountType === "supplier_employee" ||
+    role === "supplier_employee" ||
+    orgType === "supplier" ||
+    role.startsWith("miller_") ||
+    role.startsWith("supplier_");
+
+  if (isSupplierEmp) {
+    if (position === "encoder" || role === "supplier_encoder" || role === "miller_encoder") {
+      return "supplier_encoder";
+    }
+    if (position === "procurement" || role === "miller_procurement") {
+      return "miller_procurement";
+    }
+    if (position === "finance" || role === "miller_finance") {
+      return "miller_finance";
+    }
+    if (position === "seller" || position === "sales" || role === "miller_sales") {
+      return "miller_sales";
+    }
+    if (
+      position === "fulfillment_logistics_coordinator" ||
+      position === "fulfillment & logistics" ||
+      position === "fulfillment and logistics" ||
+      position === "logistics" ||
+      position === "flc" ||
+      role === "miller_logistics" ||
+      role === "miller_flc" ||
+      role === "supplier_logistics"
+    ) {
+      return "miller_logistics";
+    }
+    if (
+      position === "driver" ||
+      position === "delivery_driver" ||
+      role === "miller_driver" ||
+      role === "supplier_driver"
+    ) {
+      return "miller_driver";
+    }
+    if (
+      position === "branch_manager" ||
+      position === "branch manager" ||
+      role === "miller_branch_manager"
+    ) {
+      return "miller_branch_manager";
+    }
+  }
+
+  // 4. Warehouse Employees
+  const isWarehouseEmp =
+    accountType === "warehouse_employee" ||
+    role === "warehouse_employee" ||
+    orgType === "warehouse" ||
+    role.startsWith("warehouse_") ||
+    role === "branch_manager";
+
+  if (isWarehouseEmp) {
+    if (position === "encoder" || role === "warehouse_encoder") {
+      return "warehouse_encoder";
+    }
+    if (position === "procurement" || role === "warehouse_procurement") {
+      return "warehouse_procurement";
+    }
+    if (position === "finance" || role === "warehouse_finance") {
+      return "warehouse_finance";
+    }
+    if (position === "seller" || position === "sales" || role === "warehouse_sales") {
+      return "warehouse_sales";
+    }
+    if (
+      position === "fulfillment_logistics_coordinator" ||
+      position === "fulfillment & logistics" ||
+      position === "fulfillment and logistics" ||
+      position === "logistics" ||
+      position === "flc" ||
+      role === "warehouse_logistics" ||
+      role === "warehouse_flc"
+    ) {
+      return "warehouse_logistics";
+    }
+    if (
+      position === "driver" ||
+      position === "delivery_driver" ||
+      role === "warehouse_driver"
+    ) {
+      return "warehouse_driver";
+    }
+    if (
+      position === "branch_manager" ||
+      position === "branch manager" ||
+      role === "branch_manager"
+    ) {
+      return "branch_manager";
+    }
+  }
+
+  if (ROLE_DASHBOARD_PATHS[role]) {
+    return role;
+  }
+
+  return null;
+};
+
+export const getRoleDashboardPath = (effectiveRole) => {
+  if (!effectiveRole) return null;
+  return ROLE_DASHBOARD_PATHS[String(effectiveRole).trim().toLowerCase()] || null;
+};
+
+export const getRoleProfilePath = (effectiveRole) => {
+  if (!effectiveRole) return "/account-profile";
+  return ROLE_PROFILE_PATHS[String(effectiveRole).trim().toLowerCase()] || "/account-profile";
 };
 
 export const hasRequiredEmployeeFields = (user) => {
@@ -483,16 +692,20 @@ const useAuth = () => {
     user?.organization_type || null;
 
   const isWarehouseEmployee =
-    accountType === "warehouse_employee" ||
-    role === "warehouse_employee" ||
-    orgType === "warehouse" ||
-    (typeof role === "string" && role.startsWith("warehouse_"));
+    role !== "warehouse_manager" &&
+    (accountType === "warehouse_employee" ||
+      role === "warehouse_employee" ||
+      orgType === "warehouse" ||
+      (typeof role === "string" && role.startsWith("warehouse_")) ||
+      role === "branch_manager");
 
   const isSupplierEmployee =
-    accountType === "supplier_employee" ||
-    role === "supplier_employee" ||
-    orgType === "supplier" ||
-    (typeof role === "string" && (role.startsWith("miller_") || role.startsWith("supplier_")));
+    role !== "miller_manager" &&
+    role !== "supplier" &&
+    (accountType === "supplier_employee" ||
+      role === "supplier_employee" ||
+      orgType === "supplier" ||
+      (typeof role === "string" && (role.startsWith("miller_") || role.startsWith("supplier_"))));
 
   const isMillerDriver =
     Boolean(isSupplierEmployee) &&

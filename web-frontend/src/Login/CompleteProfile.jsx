@@ -354,7 +354,7 @@ const CompleteProfile = () => {
         : "Partner";
 
   const roleRoutes = {
-    retailer: "/retailer/point-of-sale",
+    retailer: "/retailer/dashboard",
     warehouse_manager: "/warehouse-manager/dashboard",
     miller_manager: "/miller-manager/dashboard",
     farmer: "/farmer/dashboard",

@@ -38,7 +38,7 @@ const AdminLogin = () => {
     // Check if an authenticated admin session already exists
     const { token: currentToken, user: currentUser } = getStoredSession();
     if (currentToken && currentUser && currentUser.role === "admin") {
-      navigate("/admin/retailers", { replace: true });
+      navigate("/admin/dashboard", { replace: true });
       return;
     }
 
@@ -71,14 +71,14 @@ const AdminLogin = () => {
         const currentUserId = String(concurrentUser.id || concurrentUser.user_id || "");
         const newUserId = String(response.user?.id || response.user?.user_id || "");
         if (currentUserId && newUserId && currentUserId !== newUserId) {
-          navigate("/admin/retailers", { replace: true });
+          navigate("/admin/dashboard", { replace: true });
           return;
         }
       }
 
       login(response.access_token, response.user);
 
-      navigate("/admin/retailers", { replace: true });
+      navigate("/admin/dashboard", { replace: true });
     } catch (error) {
       setLoginError(
         error?.message ||

@@ -104,36 +104,6 @@ export const getUserSidebarConfig = (role = "admin") => {
       ],
     },
 
-    supplier: {
-      sections: [
-        {
-          title: "MAIN",
-          items: [
-            {
-              label: "Dashboard",
-              icon: LayoutDashboard,
-              path: "/supplier/dashboard",
-            },
-          ],
-        },
-        {
-          title: "MANAGEMENT",
-          items: [
-            {
-              label: "Products",
-              icon: Package,
-              path: "/supplier/products",
-            },
-            {
-              label: "Orders",
-              icon: ShoppingCart,
-              path: "/supplier/orders",
-            },
-          ],
-        },
-      ],
-    },
-
     retailer: {
       sections: [
         {
@@ -1304,6 +1274,10 @@ export const getUserSidebarConfig = (role = "admin") => {
       ],
     },
   };
+
+  if (role === "supplier") {
+    return menuConfigs.miller_manager;
+  }
 
   return menuConfigs[role] || menuConfigs.admin;
 };

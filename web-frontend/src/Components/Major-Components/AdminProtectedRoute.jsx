@@ -47,7 +47,7 @@ export const getAuthenticatedDashboardDestination = (user, payload = null) => {
   }
 
   const combined = { ...(payload || {}), ...(user || {}) };
-  return resolvePostLoginDashboard(combined) || "/farmer/dashboard";
+  return resolvePostLoginDashboard(combined) || "/login";
 };
 
 // ============================================================
@@ -220,6 +220,9 @@ export const ProtectedRoute = () => {
   }, [navigate, location.pathname, isValidUser, token, user, payload]);
 
   if (!isValidUser || !sessionActive) {
+    if (token && user && isTokenValid(token) && payload?.role === "admin" && payload?.auth_source === "django_admin") {
+      return <Navigate to="/admin/dashboard" replace />;
+    }
     clearAuthSession();
     return (
       <Navigate
@@ -343,6 +346,16 @@ export const AdminProtectedRoute = () => {
   }, [navigate, request, isValidAdmin]);
 
   if (!isValidAdmin || !sessionActive) {
+    if (token && user && isTokenValid(token) && payload?.role !== "admin") {
+      let parsedUser = null;
+      try {
+        parsedUser = JSON.parse(user);
+      } catch {
+        parsedUser = null;
+      }
+      const ownDest = getAuthenticatedDashboardDestination(parsedUser, payload);
+      return <Navigate to={ownDest || "/login"} replace />;
+    }
     clearAuthSession();
     return (
       <Navigate

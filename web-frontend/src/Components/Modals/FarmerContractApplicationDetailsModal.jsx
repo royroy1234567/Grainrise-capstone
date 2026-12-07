@@ -13,6 +13,8 @@ import {
   X,
 } from "lucide-react";
 
+import ContractSignatureCard from "../Minor-Components/ContractSignatureCard";
+
 
 // ============================================================
 // HELPERS
@@ -762,23 +764,16 @@ export default function FarmerContractApplicationDetailsModal({
                     />
                   </DetailItem>
 
-                  <DetailItem
-                    label="Farmer Signature"
-                    value={
-                      application.farmer_signature_path
-                        ? "Signed"
-                        : "Not Signed"
-                    }
-                  />
-
-                  <DetailItem
-                    label="Signed At"
-                    value={
-                      formatDateTime(
-                        application.farmer_signed_at
-                      )
-                    }
-                  />
+                  <div className="sm:col-span-2">
+                    <ContractSignatureCard
+                      label="Farmer Electronic Signature"
+                      partyName={application.farm_lot_name || "Farmer"}
+                      signatureUrl={application.farmer_signature_path || application.farmer_signature}
+                      signatureStatus={application.farmer_signature_status}
+                      signedAt={application.farmer_signed_at}
+                      resetKey={`${open}-${application.application_id}`}
+                    />
+                  </div>
 
                 </DetailSection>
 

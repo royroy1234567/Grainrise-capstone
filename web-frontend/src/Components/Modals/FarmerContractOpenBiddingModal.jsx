@@ -966,27 +966,6 @@ export default function FarmerContractOpenBiddingModal({
                 )}
               </div>
             )}
-
-            {/* Signature Preview */}
-            {form.farmer_signature_path && (
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Farmer Signature
-                </h4>
-                <div className="flex items-center gap-3">
-                  <div className="max-w-[160px] rounded-lg border border-slate-200 bg-slate-50 p-1.5">
-                    <img
-                      src={form.farmer_signature_path}
-                      alt="Farmer Electronic Signature"
-                      className="h-10 object-contain"
-                    />
-                  </div>
-                  <span className="text-xs font-medium text-green-700">
-                    ✓ Signature attached
-                  </span>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Footer */}

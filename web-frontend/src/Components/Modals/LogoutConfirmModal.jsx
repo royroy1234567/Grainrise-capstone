@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, LogOut } from "lucide-react";
+import { clearAuthSession } from "../hooks/useAuth";
 
 /**
  * GRAINRISE Global Logout Confirmation Modal
@@ -147,13 +148,8 @@ export const GlobalLogoutModal = () => {
       }
     } catch {}
 
-    // Clear credentials and account-specific state
-    try {
-      localStorage.removeItem("grainrise_token");
-      localStorage.removeItem("grainrise_user");
-      localStorage.removeItem("access_token");
-      sessionStorage.clear();
-    } catch {}
+    // Clear credentials, in-memory verification cache, and account-specific state
+    clearAuthSession();
 
     // Synchronize across tabs via BroadcastChannel
     try {

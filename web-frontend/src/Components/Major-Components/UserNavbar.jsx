@@ -23,7 +23,10 @@ import {
 } from "lucide-react";
 
 import { translations, useLanguagePreference } from "../../lib/translations";
-import useAuth from "../hooks/useAuth";
+import useAuth, {
+  getRoleProfilePath,
+  resolveEffectiveRole,
+} from "../hooks/useAuth";
 import useToast from "../hooks/useToast";
 import Toast from "../Modals/Toast";
 import { openLogoutModal } from "../Modals/LogoutConfirmModal";
@@ -45,13 +48,14 @@ import NotificationsPage from "./NotificationsPage";
 
 export const getUserNavbarMenuItems = (
   navigate,
-  onLogout
+  onLogout,
+  role = ""
 ) => [
     {
       label: "Help Center",
 
       onClick: () => {
-        navigate("/admin/help-center");
+        navigate(role === "admin" ? "/admin/help-center" : "/contact-support");
       },
     },
 
@@ -2048,17 +2052,13 @@ const UserNavbar = ({
       }
 
 
-      if (isFarmer) {
-        navigate(
-          "/farmer/profile"
-        );
-
-        return;
-      }
-
+      const effectiveRole =
+        propRole && propRole !== "auto"
+          ? propRole
+          : resolveEffectiveRole(authenticatedUser);
 
       navigate(
-        "/account-profile"
+        getRoleProfilePath(effectiveRole)
       );
     };
 

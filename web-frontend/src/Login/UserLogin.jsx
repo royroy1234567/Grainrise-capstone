@@ -209,8 +209,10 @@ const UserLogin = () => {
     const { token: currentToken, user: currentUser } = getStoredSession();
     if (currentToken && currentUser) {
       const destination = resolvePostLoginDashboard(currentUser);
-      navigate(destination || "/farmer/dashboard", { replace: true });
-      return;
+      if (destination) {
+        navigate(destination, { replace: true });
+        return;
+      }
     }
 
     if (!email.trim()) {
@@ -245,8 +247,10 @@ const UserLogin = () => {
         const newUserId = String(response.user?.id || response.user?.user_id || "");
         if (currentUserId && newUserId && currentUserId !== newUserId) {
           const destination = resolvePostLoginDashboard(concurrentUser);
-          navigate(destination || "/farmer/dashboard", { replace: true });
-          return;
+          if (destination) {
+            navigate(destination, { replace: true });
+            return;
+          }
         }
       }
 

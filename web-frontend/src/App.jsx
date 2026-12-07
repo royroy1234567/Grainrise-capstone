@@ -463,7 +463,7 @@ function App() {
                 DIRECT PROFILE FALLBACK
             ================================================== */}
 
-          <Route element={<WarehouseEncoderLayout role="retailer" />}>
+          <Route element={<WarehouseEncoderLayout role="auto" />}>
             <Route
               path="/account-profile"
               element={<UserAccountProfile />}
@@ -1513,12 +1513,6 @@ function App() {
             />
           </Route>
 
-
-          {/* Standalone fullscreen — Figma mobile app view */}
-          <Route
-            path="/retailer/mobile-preview"
-            element={<RetailerMobilePreviewPage />}
-          />
 
           {/* Standalone fullscreen — Web responsive mobile view (for phone browsers) */}
           <Route

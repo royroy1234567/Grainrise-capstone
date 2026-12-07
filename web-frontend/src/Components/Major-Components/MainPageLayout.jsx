@@ -1,9 +1,23 @@
 import { useState, useEffect, useLayoutEffect } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import UserNavbar, { getUserNavbarMenuItems } from "./UserNavbar";
 import UserSidebar from "./UserSidebar";
 import useApi from "../hooks/useApi";
-import useAuth from "../hooks/useAuth";
+import useAuth, {
+  clearAuthSession,
+  getOrRunProfileVerification,
+  getStoredSession,
+  getVerifiedProfileStatus,
+  isTokenValid,
+  parseJwt,
+  resolveEffectiveRole,
+  setVerifiedProfileStatus,
+} from "../hooks/useAuth";
+import {
+  acquireGlobalLoader,
+  releaseGlobalLoader,
+} from "../Minor-Components/GlobalLoadingScreen";
+import { getAuthenticatedDashboardDestination } from "./AdminProtectedRoute";
 
 const GUARDED_ROLES = ["miller_manager", "warehouse_manager", "retailer", "farmer"];
 const GUARD_LOADER_ID = "main-layout-auth-guard";
@@ -11,21 +25,33 @@ const GUARD_LOADER_ID = "main-layout-auth-guard";
 const MainPageLayout = ({ role = "warehouse_encoder" }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarMinimized, setSidebarMinimized] = useState(false);
-  const [userRole] = useState(role);
   const location = useLocation();
   const navigate = useNavigate();
   const { request } = useApi();
   const { user: authUser, token: authToken } = useAuth();
 
-  const isGuardedRole = GUARDED_ROLES.includes(role);
-  const activeToken = authToken || getStoredSession().token;
+  const storedSession = getStoredSession();
+  const activeToken = authToken || storedSession.token;
+  const activeUser = authUser || storedSession.user;
+  const activePayload = parseJwt(activeToken);
+  const effectiveUserRole = resolveEffectiveRole(activeUser, activePayload);
+
+  // Support dynamic "auto" role (e.g., /account-profile) while strictly enforcing
+  // explicit layout roles for all 19 role-scoped sections in App.jsx.
+  const requiredRole = role === "auto" ? effectiveUserRole || "retailer" : role;
+  const isRoleAuthorized =
+    role === "auto" ||
+    (Boolean(effectiveUserRole) && effectiveUserRole === requiredRole);
+
+  const isGuardedRole = isRoleAuthorized && GUARDED_ROLES.includes(requiredRole);
 
   const [isCheckingGuard, setIsCheckingGuard] = useState(() => {
+    if (!isRoleAuthorized) return false;
     if (!isGuardedRole) return false;
     if (!activeToken || !isTokenValid(activeToken)) return true;
     const cached = getVerifiedProfileStatus(activeToken);
     if (!cached) return true;
-    if (role === "farmer" && cached.role !== "farmer") return true;
+    if (cached.role && cached.role !== requiredRole) return true;
     if (cached.mustChangePassword || cached.profileIncomplete) return true;
     return false;
   });
@@ -43,12 +69,14 @@ const MainPageLayout = ({ role = "warehouse_encoder" }) => {
   }, [isCheckingGuard]);
 
   useEffect(() => {
-    if (!isGuardedRole) {
+    if (!isRoleAuthorized || !isGuardedRole) {
       setIsCheckingGuard(false);
       return undefined;
     }
 
     const token = authToken || getStoredSession().token;
+    const latestUser = authUser || getStoredSession().user;
+    const latestPayload = parseJwt(token);
     if (!token || !isTokenValid(token)) {
       clearAuthSession();
       setIsCheckingGuard(false);
@@ -60,9 +88,13 @@ const MainPageLayout = ({ role = "warehouse_encoder" }) => {
     // during ordinary navigation without repeating full-screen verification.
     const cached = getVerifiedProfileStatus(token);
     if (cached) {
-      if (role === "farmer" && cached.role !== "farmer") {
+      if (cached.role && cached.role !== requiredRole) {
         setIsCheckingGuard(false);
-        navigate("/login", { replace: true });
+        const fallback = getAuthenticatedDashboardDestination(
+          { ...(latestUser || {}), role: cached.role },
+          latestPayload
+        );
+        navigate(fallback || "/login", { replace: true });
         return undefined;
       }
       if (cached.mustChangePassword || cached.profileIncomplete) {
@@ -88,14 +120,17 @@ const MainPageLayout = ({ role = "warehouse_encoder" }) => {
 
         if (!isMounted) return;
 
-        const activeRole = String(res?.user?.role || "")
-          .trim()
-          .toLowerCase();
+        const backendUser = res?.user || {};
+        const activeRole =
+          resolveEffectiveRole(backendUser, latestPayload) ||
+          String(backendUser.role || "")
+            .trim()
+            .toLowerCase();
         const mustChange = Boolean(
-          res?.must_change_password ?? res?.user?.must_change_password
+          res?.must_change_password ?? backendUser?.must_change_password
         );
         const incomplete = Boolean(
-          res?.profile_incomplete ?? res?.user?.profile_incomplete
+          res?.profile_incomplete ?? backendUser?.profile_incomplete
         );
 
         setVerifiedProfileStatus(token, {
@@ -104,8 +139,12 @@ const MainPageLayout = ({ role = "warehouse_encoder" }) => {
           profileIncomplete: incomplete,
         });
 
-        if (role === "farmer" && activeRole !== "farmer") {
-          navigate("/login", { replace: true });
+        if (activeRole && activeRole !== requiredRole) {
+          const fallback = getAuthenticatedDashboardDestination(
+            { ...(latestUser || {}), ...backendUser },
+            latestPayload
+          );
+          navigate(fallback || "/login", { replace: true });
           return;
         }
 
@@ -132,7 +171,17 @@ const MainPageLayout = ({ role = "warehouse_encoder" }) => {
     return () => {
       isMounted = false;
     };
-  }, [isGuardedRole, navigate, request, role, authToken]);
+  }, [isRoleAuthorized, isGuardedRole, navigate, request, requiredRole, authToken]);
+
+  // Strictly block cross-role URL access (e.g., Farmer or Warehouse Encoder visiting /warehouse-manager/dashboard)
+  if (!isRoleAuthorized) {
+    if (!activeToken || !isTokenValid(activeToken)) {
+      clearAuthSession();
+      return <Navigate to={requiredRole === "admin" ? "/admin-login" : "/login"} replace />;
+    }
+    const ownDestination = getAuthenticatedDashboardDestination(activeUser, activePayload);
+    return <Navigate to={ownDestination || "/login"} replace />;
+  }
 
   const handleToggleSidebar = () => {
     const isMobile = window.innerWidth < 768;
@@ -144,33 +193,26 @@ const MainPageLayout = ({ role = "warehouse_encoder" }) => {
   };
 
   const user = {
-    name: authUser
-      ? `${authUser.first_name || ""} ${authUser.last_name || ""}`.trim() ||
-        authUser.username ||
+    name: activeUser
+      ? `${activeUser.first_name || ""} ${activeUser.last_name || ""}`.trim() ||
+        activeUser.username ||
         "User"
       : "User",
-    email: authUser?.email || "",
+    email: activeUser?.email || "",
     avatarUrl: "",
   };
 
   // While initial session verification is running, do not mount protected Outlet content;
-  // the single shared GlobalLoadingScreen handles the branded loading overlay.
+  // the single shared GlobalLoadingScreen handles Kerbie's branded loading overlay.
   if (isCheckingGuard) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-[3px] border-gray-200 border-t-[#08511f]" />
-          <p className="text-sm font-semibold text-gray-600">Verifying account access...</p>
-        </div>
-      </div>
-    );
+    return <div className="min-h-screen bg-gray-50" aria-busy="true" />;
   }
 
   return (
     <div className="flex h-screen bg-gray-50">
       {/* Sidebar */}
       <UserSidebar
-        role={userRole}
+        role={requiredRole}
         isMinimized={sidebarMinimized}
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -191,9 +233,9 @@ const MainPageLayout = ({ role = "warehouse_encoder" }) => {
         {/* Navbar */}
         <UserNavbar
           user={user}
-          role={userRole}
+          role={requiredRole}
           onToggleSidebar={handleToggleSidebar}
-          menuItems={getUserNavbarMenuItems(navigate)}
+          menuItems={getUserNavbarMenuItems(navigate, undefined, requiredRole)}
         />
 
         {/* Scrollable Content Area - each page renders inside here */}
