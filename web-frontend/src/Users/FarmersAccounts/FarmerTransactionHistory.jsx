@@ -225,9 +225,27 @@ export default function FarmerTransactionHistory() {
 
   const grouped = useMemo(() => groupTransactions(posTransactions), [posTransactions]);
   const contracts = useMemo(
-    () => contractHistory.filter((item) => `${item.contract_code} ${item.buyer_name} ${item.transaction_code}`.toLowerCase().includes(search.toLowerCase())),
+    () =>
+      contractHistory.filter((item) =>
+        [
+          item.contract_code,
+          item.buyer_name,
+          item.business_name,
+          item.rice_variety,
+          item.product_type,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(search.trim().toLowerCase())
+      ),
     [contractHistory, search]
   );
+
+  const paginatedContracts = useMemo(() => {
+    const start = (contractPage - 1) * PAGE_SIZE;
+    return contracts.slice(start, start + PAGE_SIZE);
+  }, [contracts, contractPage]);
 
   const setTab = (tab) => {
     setActiveTab(tab);
@@ -459,38 +477,66 @@ export default function FarmerTransactionHistory() {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-[13px]">
+                <table className="w-full min-w-[980px] border-collapse text-[13px]">
                   <thead className="bg-[#EDEDED] text-left text-[11px] font-bold tracking-[0.03em] text-slate-600">
                     <tr>
                       <th className="whitespace-nowrap px-4 py-3">{t.transactionHistory.contract}</th>
-                      <th className="whitespace-nowrap px-4 py-3">{t.transactionHistory.transactionDate}</th>
-                      <th className="whitespace-nowrap px-4 py-3">{t.transactionHistory.buyer}</th>
+                      <th className="whitespace-nowrap px-4 py-3">Completed Date</th>
+                      <th className="whitespace-nowrap px-4 py-3">Miller / Buyer</th>
+                      <th className="px-4 py-3">Product &amp; Variety</th>
                       <th className="whitespace-nowrap px-4 py-3 text-center">{t.transactionHistory.quantity}</th>
-                      <th className="whitespace-nowrap px-4 py-3 text-right">{t.transactionHistory.totalPayment}</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right">Agreed Price</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right">Total Value</th>
                       <th className="whitespace-nowrap px-4 py-3">{t.transactionHistory.status}</th>
                       <th className="whitespace-nowrap px-4 py-3 text-center">{t.transactionHistory.action}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {groupRowsByDate(contracts, (r) => r.transaction_date).map((section) => (
+                    {groupRowsByDate(paginatedContracts, (r) => r.completion_date || r.transaction_date).map((section) => (
                       <Fragment key={section.label}>
                         <tr className="bg-[#F0FDF4] border-y border-emerald-100/70">
-                          <td colSpan={7} className="px-4 py-1.5 text-center text-[12px] font-semibold text-emerald-700">
+                          <td colSpan={9} className="px-4 py-1.5 text-center text-[12px] font-semibold text-emerald-700">
                             {section.label}
                           </td>
                         </tr>
                         {section.rows.map((item) => (
-                          <tr key={item.transaction_id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
-                            <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{item.contract_code}</td>
-                            <td className="whitespace-nowrap px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{dateText(item.transaction_date)}</td>
-                            <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{item.buyer_name}</td>
-                            <td className="whitespace-nowrap px-4 py-3 text-center align-middle text-[13px] font-medium text-slate-700">
-                              {Number(item.quantity_sold_kg || 0).toLocaleString()} {t.transactionHistory.kg}
+                          <tr key={item.contract_id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
+                            <td className="whitespace-nowrap px-4 py-3 align-middle text-[13px] font-semibold text-[#0B5D1E]">
+                              {item.contract_code}
                             </td>
-                            <td className="whitespace-nowrap px-4 py-3 text-right align-middle text-[13px] font-medium text-slate-700">{money(item.amount)}</td>
-                            <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">{label(item.transaction_status)}</td>
+                            <td className="whitespace-nowrap px-4 py-3 align-middle text-[13px] font-medium text-slate-700">
+                              {dateText(item.completion_date || item.transaction_date)}
+                            </td>
+                            <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-800">
+                              {item.buyer_name}
+                            </td>
+                            <td className="px-4 py-3 align-middle text-[13px] text-slate-700">
+                              <div className="font-semibold text-slate-800">{item.rice_variety || "—"}</div>
+                              <div className="text-[11px] text-slate-500">{label(item.product_type)}</div>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-center align-middle text-[13px] font-medium text-slate-700">
+                              {Number(item.contracted_quantity_kg || 0).toLocaleString("en-PH")} {t.transactionHistory.kg}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-right align-middle text-[13px] font-medium text-slate-700">
+                              {money(item.agreed_price_per_kg)}/kg
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-right align-middle text-[13px] font-semibold text-slate-800">
+                              {money(item.total_contract_value ?? item.amount)}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 align-middle">
+                              <span className="inline-flex rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700">
+                                {label(item.transaction_status || "completed")}
+                              </span>
+                            </td>
                             <td className="whitespace-nowrap px-4 py-3 text-center align-middle">
-                              <button type="button" className="cursor-pointer rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700" onClick={async () => { setContractOpen(true); await loadContractDetails(item.contract_id); }}>
+                              <button
+                                type="button"
+                                className="cursor-pointer rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700"
+                                onClick={async () => {
+                                  setContractOpen(true);
+                                  await loadContractDetails(item.contract_id);
+                                }}
+                              >
                                 {t.transactionHistory.viewDetails}
                               </button>
                             </td>

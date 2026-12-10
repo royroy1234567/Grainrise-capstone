@@ -1,6 +1,8 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -14,6 +16,371 @@ import {
   Loader2,
   X,
 } from "lucide-react";
+
+
+// ============================================================
+// CONSTANTS & TIMEZONE HELPERS (ASIA/MANILA)
+// ============================================================
+
+const MANILA_TIMEZONE = "Asia/Manila";
+const MANILA_OFFSET = "+08:00";
+const MIN_BIDDING_DEADLINE_HOURS = 168; // 7 complete days
+const MIN_BIDDING_DEADLINE_MS =
+  MIN_BIDDING_DEADLINE_HOURS * 60 * 60 * 1000;
+const MIN_BIDDING_DURATION_DAYS = 7;
+const MIN_BIDDING_DEADLINE_ERROR =
+  "Bidding deadline must be at least 7 days from the current date and time.";
+
+const FIELD_ORDER = [
+  "farm_product_id",
+  "quantity_open_for_bidding_kg",
+  "expected_availability_date",
+  "bidding_deadline",
+  "minimum_acceptable_price_per_kg",
+  "fulfillment_method",
+  "preferred_fulfillment_date",
+];
+
+
+const getManilaTodayDateStr = (
+  referenceMs = Date.now()
+) => {
+  const parts = new Intl.DateTimeFormat(
+    "en-CA",
+    {
+      timeZone: MANILA_TIMEZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }
+  ).formatToParts(new Date(referenceMs));
+
+  const map = Object.fromEntries(
+    parts.map((part) => [part.type, part.value])
+  );
+
+  return `${map.year}-${map.month}-${map.day}`;
+};
+
+
+const isValidDateString = (
+  dateStr
+) => {
+  if (!dateStr || typeof dateStr !== "string") {
+    return false;
+  }
+
+  const trimmed = dateStr.trim();
+  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    return false;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utc = new Date(Date.UTC(year, month - 1, day));
+
+  return (
+    utc.getUTCFullYear() === year &&
+    utc.getUTCMonth() === month - 1 &&
+    utc.getUTCDate() === day
+  );
+};
+
+
+const addCalendarDays = (
+  dateStr,
+  days
+) => {
+  if (!isValidDateString(dateStr)) {
+    return "";
+  }
+
+  const [year, month, day] = dateStr
+    .trim()
+    .split("-")
+    .map(Number);
+
+  const utc = new Date(
+    Date.UTC(year, month - 1, day + days)
+  );
+
+  const y = String(utc.getUTCFullYear()).padStart(4, "0");
+  const m = String(utc.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(utc.getUTCDate()).padStart(2, "0");
+
+  return `${y}-${m}-${d}`;
+};
+
+
+const formatManilaDateDisplay = (
+  dateStr
+) => {
+  if (!isValidDateString(dateStr)) {
+    return "—";
+  }
+
+  const parsed = new Date(
+    `${dateStr.trim()}T12:00:00${MANILA_OFFSET}`
+  );
+
+  return new Intl.DateTimeFormat("en-PH", {
+    timeZone: MANILA_TIMEZONE,
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(parsed);
+};
+
+
+/**
+ * Compute the earliest Philippine calendar date (YYYY-MM-DD) whose
+ * 11:59:59 PM Asia/Manila timestamp is >= referenceMs + 168 full hours.
+ */
+const getEarliestDateFor168Hours = (
+  referenceMs = Date.now()
+) => {
+  const nowSecondsMs =
+    Math.floor(referenceMs / 1000) * 1000;
+  const minAllowedMs =
+    nowSecondsMs + MIN_BIDDING_DEADLINE_MS;
+  const candidateDate =
+    getManilaTodayDateStr(minAllowedMs);
+  const candidateEndMs = new Date(
+    `${candidateDate}T23:59:59${MANILA_OFFSET}`
+  ).getTime();
+
+  return candidateEndMs >= minAllowedMs
+    ? candidateDate
+    : addCalendarDays(candidateDate, 1);
+};
+
+
+/**
+ * Compute the earliest allowed Bidding Deadline calendar date (YYYY-MM-DD)
+ * satisfying BOTH:
+ *  1. Expected Harvest / Availability Date + minimum 7 calendar days
+ *  2. At least 168 full hours from current Philippine time (Asia/Manila)
+ */
+const getMinBiddingDeadlineDateStr = (
+  availabilityDateStr,
+  referenceMs = Date.now()
+) => {
+  const earliest168Date =
+    getEarliestDateFor168Hours(referenceMs);
+
+  if (!isValidDateString(availabilityDateStr)) {
+    return earliest168Date;
+  }
+
+  const minFromAvailability = addCalendarDays(
+    availabilityDateStr,
+    MIN_BIDDING_DURATION_DAYS
+  );
+
+  if (!minFromAvailability) {
+    return earliest168Date;
+  }
+
+  return minFromAvailability > earliest168Date
+    ? minFromAvailability
+    : earliest168Date;
+};
+
+
+/**
+ * Established GRAINRISE convention:
+ * Convert a selected Bidding Deadline calendar date (YYYY-MM-DD) to
+ * end-of-day Philippine Time (11:59:59 PM Asia/Manila / +08:00).
+ */
+const buildDeadlineFromDate = (
+  deadlineDateStr
+) => {
+  if (!isValidDateString(deadlineDateStr)) {
+    return null;
+  }
+
+  const trimmed = deadlineDateStr.trim();
+  const isoManila = `${trimmed}T23:59:59${MANILA_OFFSET}`;
+  const parsed = new Date(isoManila);
+
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  const formattedDisplay = new Intl.DateTimeFormat(
+    "en-PH",
+    {
+      timeZone: MANILA_TIMEZONE,
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }
+  ).format(parsed);
+
+  return {
+    dateStr: trimmed,
+    isoManila,
+    timestampMs: parsed.getTime(),
+    formattedDisplay: `${formattedDisplay} (PHT)`,
+  };
+};
+
+
+const sanitizeDecimalInput = (
+  rawValue
+) => {
+  if (rawValue === null || rawValue === undefined) {
+    return "";
+  }
+
+  const str = String(rawValue).trim();
+  const hasLeadingMinus = str.startsWith("-");
+  const cleaned = str.replace(/[^\d.]/g, "");
+  const dotIndex = cleaned.indexOf(".");
+
+  let normalized;
+  if (dotIndex === -1) {
+    normalized = cleaned;
+  } else {
+    const integerPart = cleaned.slice(0, dotIndex);
+    const fractionalPart = cleaned
+      .slice(dotIndex + 1)
+      .replace(/\./g, "")
+      .slice(0, 2);
+    normalized = `${integerPart}.${fractionalPart}`;
+  }
+
+  return hasLeadingMinus ? `-${normalized}` : normalized;
+};
+
+
+const parseDecimalNumber = (
+  value
+) => {
+  if (value === null || value === undefined) {
+    return NaN;
+  }
+
+  const cleaned = String(value)
+    .replace(/,/g, "")
+    .trim();
+
+  if (!cleaned) {
+    return NaN;
+  }
+
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : NaN;
+};
+
+
+const parseManilaDateTime = (
+  value
+) => {
+  if (!value || typeof value !== "string") {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  if (/(?:Z|[+-]\d{2}:\d{2})$/i.test(trimmed)) {
+    const parsed = new Date(trimmed);
+    return Number.isNaN(parsed.getTime())
+      ? null
+      : parsed;
+  }
+
+  const normalized = trimmed.replace(" ", "T");
+  const match = normalized.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/
+  );
+
+  if (!match) {
+    return null;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] || "0");
+  const secPart = match[6] ? `:${match[6]}` : ":00";
+
+  const isoManila = `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}${secPart}${MANILA_OFFSET}`;
+  const parsed = new Date(isoManila);
+
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  const checkParts = new Intl.DateTimeFormat(
+    "en-CA",
+    {
+      timeZone: MANILA_TIMEZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }
+  ).formatToParts(parsed);
+
+  const cmap = Object.fromEntries(
+    checkParts.map((part) => [part.type, Number(part.value)])
+  );
+
+  if (
+    cmap.year !== year ||
+    cmap.month !== month ||
+    cmap.day !== day ||
+    cmap.hour !== hour ||
+    cmap.minute !== minute ||
+    cmap.second !== second
+  ) {
+    return null;
+  }
+
+  return parsed;
+};
+
+
+const validateBiddingDeadlineValue = (
+  value,
+  referenceMs = Date.now()
+) => {
+  if (!value || !String(value).trim()) {
+    return "Bidding Deadline is required.";
+  }
+
+  const parsedDeadline = parseManilaDateTime(
+    String(value)
+  );
+
+  if (!parsedDeadline) {
+    return "Please enter a valid Bidding Deadline.";
+  }
+
+  const nowSecondsMs =
+    Math.floor(referenceMs / 1000) * 1000;
+  const minAllowedMs =
+    nowSecondsMs + MIN_BIDDING_DEADLINE_MS;
+
+  if (parsedDeadline.getTime() < minAllowedMs) {
+    return MIN_BIDDING_DEADLINE_ERROR;
+  }
+
+  return "";
+};
 
 
 // ============================================================
@@ -120,11 +487,14 @@ const FormField = ({
   label,
   required = false,
   hint = "",
+  error = "",
   fullWidth = false,
+  fieldRef = null,
   children,
 }) => {
   return (
     <div
+      ref={fieldRef}
       className={
         fullWidth
           ? "md:col-span-2"
@@ -150,6 +520,20 @@ const FormField = ({
       </label>
 
       {children}
+
+      {error && (
+        <p
+          role="alert"
+          className="
+            mt-1.5
+            text-xs
+            font-medium
+            text-red-600
+          "
+        >
+          {error}
+        </p>
+      )}
 
       {hint && (
         <p
@@ -230,33 +614,62 @@ export default function FarmerContractOpenBiddingModal({
   });
 
   const [
-    localError,
-    setLocalError,
-  ] = useState("");
+    fieldErrors,
+    setFieldErrors,
+  ] = useState({});
+
+  const [
+    todayManila,
+    setTodayManila,
+  ] = useState(() => getManilaTodayDateStr());
 
   const [
     showConfirmation,
     setShowConfirmation,
   ] = useState(false);
 
+  const scrollContainerRef = useRef(null);
+  const fieldRefs = useRef({});
+  const inputRefs = useRef({});
+  const pendingScrollFieldRef = useRef(null);
+
+  const setFieldRef = (key) => (node) => {
+    fieldRefs.current[key] = node;
+  };
+
+  const setInputRef = (key) => (node) => {
+    inputRefs.current[key] = node;
+  };
+
 
   // ==========================================================
-  // RESET
+  // RESET & DYNAMIC MANILA DATE CLOCK
   // ==========================================================
 
   useEffect(
     () => {
       if (!open) {
         setShowConfirmation(false);
-        return;
+        pendingScrollFieldRef.current = null;
+        return undefined;
       }
 
       setForm({
         ...EMPTY_FORM,
       });
 
-      setLocalError("");
+      setFieldErrors({});
+      setTodayManila(getManilaTodayDateStr());
       setShowConfirmation(false);
+      pendingScrollFieldRef.current = null;
+
+      const intervalId = setInterval(() => {
+        setTodayManila(getManilaTodayDateStr());
+      }, 30000);
+
+      return () => {
+        clearInterval(intervalId);
+      };
     },
     [
       open,
@@ -305,9 +718,16 @@ export default function FarmerContractOpenBiddingModal({
                 product.available_quantity_kg
               );
 
+            const normalizedStatus =
+              String(
+                product.status || ""
+              )
+                .trim()
+                .toLowerCase();
+
             const isActive =
-              !product.status ||
-              product.status ===
+              !normalizedStatus ||
+              normalizedStatus ===
                 "active";
 
             const hasFarm =
@@ -315,9 +735,19 @@ export default function FarmerContractOpenBiddingModal({
                 product.source_farm_id
               );
 
+            const normalizedSourceType =
+              String(
+                product.acquisition_source_type ??
+                  product.source_type ??
+                  ""
+              )
+                .trim()
+                .toLowerCase()
+                .replace(/[\s-]+/g, "_");
+
             const isOwnFarm =
-              !product.acquisition_source_type ||
-              product.acquisition_source_type ===
+              !normalizedSourceType ||
+              normalizedSourceType ===
                 "own_farm";
 
             return (
@@ -384,23 +814,399 @@ export default function FarmerContractOpenBiddingModal({
 
 
   // ==========================================================
+  // DYNAMIC MIN DATES & SELECTED DEADLINE (ASIA/MANILA)
+  // ==========================================================
+
+  const minAvailabilityDate = useMemo(() => {
+    const productHarvest =
+      selectedProduct?.harvest_acquisition_date;
+    if (
+      productHarvest &&
+      isValidDateString(productHarvest) &&
+      productHarvest > todayManila
+    ) {
+      return productHarvest;
+    }
+    return todayManila;
+  }, [selectedProduct?.harvest_acquisition_date, todayManila]);
+
+  const minBiddingDeadlineDate = useMemo(
+    () =>
+      getMinBiddingDeadlineDateStr(
+        form.expected_availability_date
+      ),
+    [form.expected_availability_date, todayManila]
+  );
+
+  const selectedDeadline = useMemo(
+    () => buildDeadlineFromDate(form.bidding_deadline),
+    [form.bidding_deadline]
+  );
+
+  const minFulfillmentDate = useMemo(() => {
+    if (selectedDeadline?.dateStr) {
+      return selectedDeadline.dateStr > todayManila
+        ? selectedDeadline.dateStr
+        : todayManila;
+    }
+    return minBiddingDeadlineDate > todayManila
+      ? minBiddingDeadlineDate
+      : todayManila;
+  }, [selectedDeadline?.dateStr, minBiddingDeadlineDate, todayManila]);
+
+
+  // ==========================================================
+  // SMOOTH AUTO-SCROLL & FOCUS TO FIRST INVALID FIELD
+  // ==========================================================
+
+  const scrollToField = useCallback((fieldKey) => {
+    if (!fieldKey) {
+      return;
+    }
+
+    const fieldEl = fieldRefs.current[fieldKey];
+    const containerEl = scrollContainerRef.current;
+
+    if (fieldEl && containerEl) {
+      const containerRect =
+        containerEl.getBoundingClientRect();
+      const fieldRect =
+        fieldEl.getBoundingClientRect();
+      const relativeTop =
+        fieldRect.top -
+        containerRect.top +
+        containerEl.scrollTop;
+
+      containerEl.scrollTo({
+        top: Math.max(0, relativeTop - 20),
+        behavior: "smooth",
+      });
+    } else if (fieldEl?.scrollIntoView) {
+      fieldEl.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }
+
+    const inputEl = inputRefs.current[fieldKey];
+    if (inputEl && !inputEl.disabled && typeof inputEl.focus === "function") {
+      try {
+        inputEl.focus({ preventScroll: true });
+      } catch {
+        inputEl.focus();
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!showConfirmation && pendingScrollFieldRef.current) {
+      const targetField = pendingScrollFieldRef.current;
+      pendingScrollFieldRef.current = null;
+      const frameId = requestAnimationFrame(() => {
+        scrollToField(targetField);
+      });
+      return () => cancelAnimationFrame(frameId);
+    }
+    return undefined;
+  }, [showConfirmation, scrollToField]);
+
+
+  // ==========================================================
+  // FIELD VALIDATION HELPERS
+  // ==========================================================
+
+  const validateAllFields = useCallback(
+    (currentForm, productForCheck, referenceMs = Date.now()) => {
+      const errors = {};
+      const currentTodayManila =
+        getManilaTodayDateStr(referenceMs);
+
+      if (!productForCheck) {
+        errors.farm_product_id =
+          "Please select an Inventory product.";
+      } else if (!currentForm.farm_id) {
+        errors.farm_product_id =
+          "The selected product must have a source farm.";
+      }
+
+      const quantity = parseDecimalNumber(
+        currentForm.quantity_open_for_bidding_kg
+      );
+
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        errors.quantity_open_for_bidding_kg =
+          "Quantity Open for Bidding must be greater than zero.";
+      } else if (productForCheck) {
+        const availableQuantity = Number(
+          productForCheck.available_quantity_kg
+        );
+        if (
+          Number.isFinite(availableQuantity) &&
+          quantity > availableQuantity
+        ) {
+          errors.quantity_open_for_bidding_kg =
+            `Quantity Open for Bidding cannot exceed the product's available quantity (${formatQuantity(availableQuantity)}).`;
+        }
+      }
+
+      if (
+        String(
+          currentForm.minimum_acceptable_price_per_kg || ""
+        ).trim() !== ""
+      ) {
+        const minimumPrice = parseDecimalNumber(
+          currentForm.minimum_acceptable_price_per_kg
+        );
+        if (
+          !Number.isFinite(minimumPrice) ||
+          minimumPrice <= 0
+        ) {
+          errors.minimum_acceptable_price_per_kg =
+            "Minimum Acceptable Price must be greater than zero.";
+        }
+      }
+
+      const availDateStr = String(
+        currentForm.expected_availability_date || ""
+      ).trim();
+
+      const productHarvest =
+        productForCheck?.harvest_acquisition_date;
+      const effectiveMinAvail =
+        productHarvest &&
+        isValidDateString(productHarvest) &&
+        productHarvest > currentTodayManila
+          ? productHarvest
+          : currentTodayManila;
+
+      const hasValidAvail =
+        Boolean(availDateStr) &&
+        isValidDateString(availDateStr) &&
+        availDateStr >= currentTodayManila &&
+        availDateStr >= effectiveMinAvail;
+
+      if (!availDateStr) {
+        errors.expected_availability_date =
+          "Expected Harvest / Availability Date is required.";
+      } else if (!isValidDateString(availDateStr)) {
+        errors.expected_availability_date =
+          "Please select a valid Expected Harvest / Availability Date.";
+      } else if (availDateStr < currentTodayManila) {
+        errors.expected_availability_date =
+          "Expected Harvest / Availability Date cannot be in the past.";
+      } else if (availDateStr < effectiveMinAvail) {
+        errors.expected_availability_date =
+          `Expected Harvest / Availability Date cannot be earlier than the product's scheduled harvest date (${formatManilaDateDisplay(effectiveMinAvail)}).`;
+      }
+
+      const deadlineDateStr = String(
+        currentForm.bidding_deadline || ""
+      ).trim();
+
+      const minDeadlineDate = getMinBiddingDeadlineDateStr(
+        hasValidAvail ? availDateStr : "",
+        referenceMs
+      );
+
+      let resolvedDeadline = null;
+
+      if (!deadlineDateStr) {
+        errors.bidding_deadline =
+          "Bidding Deadline is required.";
+      } else if (!isValidDateString(deadlineDateStr)) {
+        errors.bidding_deadline =
+          "Please select a valid Bidding Deadline date.";
+      } else {
+        const builtDeadline =
+          buildDeadlineFromDate(deadlineDateStr);
+
+        if (!builtDeadline) {
+          errors.bidding_deadline =
+            "Please select a valid Bidding Deadline date.";
+        } else {
+          const min168Err = validateBiddingDeadlineValue(
+            builtDeadline.isoManila,
+            referenceMs
+          );
+          if (min168Err) {
+            errors.bidding_deadline = min168Err;
+          } else if (
+            hasValidAvail &&
+            deadlineDateStr < minDeadlineDate
+          ) {
+            errors.bidding_deadline =
+              `Bidding Deadline must be on or after ${formatManilaDateDisplay(minDeadlineDate)} (at least 7 calendar days after Expected Harvest / Availability Date).`;
+          } else {
+            resolvedDeadline = builtDeadline;
+          }
+        }
+      }
+
+      if (!currentForm.fulfillment_method) {
+        errors.fulfillment_method =
+          "Fulfillment Method is required.";
+      }
+
+      const fulfillmentDateStr = String(
+        currentForm.preferred_fulfillment_date || ""
+      ).trim();
+
+      if (!fulfillmentDateStr) {
+        errors.preferred_fulfillment_date =
+          "Preferred Fulfillment Date is required.";
+      } else if (!isValidDateString(fulfillmentDateStr)) {
+        errors.preferred_fulfillment_date =
+          "Please select a valid Preferred Fulfillment Date.";
+      } else if (fulfillmentDateStr < currentTodayManila) {
+        errors.preferred_fulfillment_date =
+          "Preferred Fulfillment Date cannot be in the past.";
+      } else if (
+        resolvedDeadline &&
+        fulfillmentDateStr < resolvedDeadline.dateStr
+      ) {
+        errors.preferred_fulfillment_date =
+          `Preferred Fulfillment Date must be on or after the Bidding Deadline (${formatManilaDateDisplay(resolvedDeadline.dateStr)}).`;
+      } else if (
+        hasValidAvail &&
+        fulfillmentDateStr < availDateStr
+      ) {
+        errors.preferred_fulfillment_date =
+          "Preferred Fulfillment Date cannot be earlier than Expected Harvest / Availability Date.";
+      }
+
+      const firstErrorField =
+        FIELD_ORDER.find((key) => Boolean(errors[key])) ||
+        null;
+
+      return {
+        errors,
+        firstErrorField,
+        resolvedDeadline,
+      };
+    },
+    []
+  );
+
+
+  // ==========================================================
   // UPDATE FIELD
   // ==========================================================
 
   const updateField = (
     field,
-    value
+    rawValue
   ) => {
-    setForm(
-      (current) => ({
-        ...current,
-        [field]: value,
-      })
+    const value =
+      field === "quantity_open_for_bidding_kg" ||
+      field === "minimum_acceptable_price_per_kg"
+        ? sanitizeDecimalInput(rawValue)
+        : rawValue;
+
+    const nowMs = Date.now();
+    const currentTodayManila =
+      getManilaTodayDateStr(nowMs);
+    setTodayManila(currentTodayManila);
+
+    const nextForm = {
+      ...form,
+      [field]: value,
+    };
+
+    // If Expected Harvest / Availability Date changes, immediately check
+    // whether the previously selected Bidding Deadline became invalid and clear it.
+    let deadlineWasCleared = false;
+    if (
+      field === "expected_availability_date" &&
+      nextForm.bidding_deadline
+    ) {
+      const nextMinDeadline = getMinBiddingDeadlineDateStr(
+        value,
+        nowMs
+      );
+      if (
+        !isValidDateString(nextForm.bidding_deadline) ||
+        nextForm.bidding_deadline < nextMinDeadline
+      ) {
+        nextForm.bidding_deadline = "";
+        deadlineWasCleared = true;
+      }
+    }
+
+    setForm(nextForm);
+
+    const { errors: freshErrors } = validateAllFields(
+      nextForm,
+      selectedProduct,
+      nowMs
     );
 
-    if (localError) {
-      setLocalError("");
-    }
+    setFieldErrors((prev) => {
+      const updated = { ...prev };
+
+      if (field === "expected_availability_date") {
+        if (value) {
+          if (freshErrors.expected_availability_date) {
+            updated.expected_availability_date =
+              freshErrors.expected_availability_date;
+          } else {
+            delete updated.expected_availability_date;
+          }
+        } else {
+          delete updated.expected_availability_date;
+        }
+
+        if (deadlineWasCleared) {
+          delete updated.bidding_deadline;
+        } else if (nextForm.bidding_deadline) {
+          if (freshErrors.bidding_deadline) {
+            updated.bidding_deadline =
+              freshErrors.bidding_deadline;
+          } else {
+            delete updated.bidding_deadline;
+          }
+        }
+
+        if (nextForm.preferred_fulfillment_date) {
+          if (freshErrors.preferred_fulfillment_date) {
+            updated.preferred_fulfillment_date =
+              freshErrors.preferred_fulfillment_date;
+          } else {
+            delete updated.preferred_fulfillment_date;
+          }
+        }
+      } else if (field === "bidding_deadline") {
+        if (value) {
+          if (freshErrors.bidding_deadline) {
+            updated.bidding_deadline =
+              freshErrors.bidding_deadline;
+          } else {
+            delete updated.bidding_deadline;
+          }
+        } else {
+          delete updated.bidding_deadline;
+        }
+
+        if (nextForm.preferred_fulfillment_date) {
+          if (freshErrors.preferred_fulfillment_date) {
+            updated.preferred_fulfillment_date =
+              freshErrors.preferred_fulfillment_date;
+          } else {
+            delete updated.preferred_fulfillment_date;
+          }
+        }
+      } else {
+        if (!freshErrors[field]) {
+          delete updated[field];
+        } else if (
+          prev[field] ||
+          (field === "preferred_fulfillment_date" && value)
+        ) {
+          updated[field] = freshErrors[field];
+        }
+      }
+
+      return updated;
+    });
   };
 
 
@@ -419,179 +1225,89 @@ export default function FarmerContractOpenBiddingModal({
           ) === String(value)
       );
 
+    const nowMs = Date.now();
+    const currentTodayManila =
+      getManilaTodayDateStr(nowMs);
+    setTodayManila(currentTodayManila);
 
     if (!product) {
       setForm({
         ...EMPTY_FORM,
       });
-
+      setFieldErrors({});
       return;
     }
 
+    // Only pre-fill expected_availability_date if the product's harvest date is
+    // today or in the future (already-harvested products should not prefill a past date).
+    const prefillAvailability =
+      product.harvest_acquisition_date &&
+      isValidDateString(product.harvest_acquisition_date) &&
+      product.harvest_acquisition_date >= currentTodayManila
+        ? product.harvest_acquisition_date
+        : "";
 
-    setForm(
-      (current) => ({
-        ...current,
-
-        farm_product_id:
-          String(
-            product.farm_product_id
-          ),
-
-        farm_id:
-          String(
-            product.source_farm_id ||
-              ""
-          ),
-
-        expected_availability_date:
-          product.harvest_acquisition_date ||
-          current.expected_availability_date,
-      })
+    const nextMinDeadline = getMinBiddingDeadlineDateStr(
+      prefillAvailability,
+      nowMs
     );
 
-    setLocalError("");
-  };
+    const keptDeadline =
+      form.bidding_deadline &&
+      isValidDateString(form.bidding_deadline) &&
+      form.bidding_deadline >= nextMinDeadline
+        ? form.bidding_deadline
+        : "";
 
+    const nextForm = {
+      ...form,
+      farm_product_id: String(product.farm_product_id),
+      farm_id: String(product.source_farm_id || ""),
+      expected_availability_date: prefillAvailability,
+      bidding_deadline: keptDeadline,
+    };
 
-  // ==========================================================
-  // VALIDATE
-  // ==========================================================
+    setForm(nextForm);
 
-  const validateForm = () => {
-    if (!selectedProduct) {
-      return "Please select an Inventory product.";
-    }
+    const { errors: freshErrors } = validateAllFields(
+      nextForm,
+      product,
+      nowMs
+    );
 
+    setFieldErrors((prev) => {
+      const updated = { ...prev };
+      delete updated.farm_product_id;
 
-    if (!form.farm_id) {
-      return "The selected product must have a source farm.";
-    }
-
-
-    const quantity =
-      Number(
-        form.quantity_open_for_bidding_kg
-      );
-
-    if (
-      !Number.isFinite(quantity) ||
-      quantity <= 0
-    ) {
-      return "Quantity Open for Bidding must be greater than zero.";
-    }
-
-
-    const availableQuantity =
-      Number(
-        selectedProduct.available_quantity_kg
-      );
-
-    if (
-      quantity >
-      availableQuantity
-    ) {
-      return "Quantity Open for Bidding cannot exceed the product's available quantity.";
-    }
-
-
-    if (
-      form.minimum_acceptable_price_per_kg
-    ) {
-      const minimumPrice =
-        Number(
-          form.minimum_acceptable_price_per_kg
-        );
-
-      if (
-        !Number.isFinite(
-          minimumPrice
-        ) ||
-        minimumPrice <= 0
-      ) {
-        return "Minimum Acceptable Price must be greater than zero.";
+      if (nextForm.quantity_open_for_bidding_kg) {
+        if (freshErrors.quantity_open_for_bidding_kg) {
+          updated.quantity_open_for_bidding_kg =
+            freshErrors.quantity_open_for_bidding_kg;
+        } else {
+          delete updated.quantity_open_for_bidding_kg;
+        }
       }
-    }
 
+      delete updated.expected_availability_date;
+      if (!keptDeadline) {
+        delete updated.bidding_deadline;
+      } else if (freshErrors.bidding_deadline) {
+        updated.bidding_deadline = freshErrors.bidding_deadline;
+      } else {
+        delete updated.bidding_deadline;
+      }
 
-    if (
-      !form.expected_availability_date
-    ) {
-      return "Expected Harvest / Availability Date is required.";
-    }
+      if (nextForm.preferred_fulfillment_date) {
+        if (freshErrors.preferred_fulfillment_date) {
+          updated.preferred_fulfillment_date =
+            freshErrors.preferred_fulfillment_date;
+        } else {
+          delete updated.preferred_fulfillment_date;
+        }
+      }
 
-
-    if (
-      !form.bidding_deadline
-    ) {
-      return "Bidding Deadline is required.";
-    }
-
-
-    const biddingDeadline =
-      new Date(
-        form.bidding_deadline
-      );
-
-    if (
-      Number.isNaN(
-        biddingDeadline.getTime()
-      )
-    ) {
-      return "Please enter a valid Bidding Deadline.";
-    }
-
-
-    if (
-      biddingDeadline <=
-      new Date()
-    ) {
-      return "Bidding Deadline must be in the future.";
-    }
-
-
-    if (
-      !form.fulfillment_method
-    ) {
-      return "Fulfillment Method is required.";
-    }
-
-
-    if (
-      !form.preferred_fulfillment_date
-    ) {
-      return "Preferred Fulfillment Date is required.";
-    }
-
-
-    const availabilityDate =
-      new Date(
-        `${form.expected_availability_date}T00:00:00`
-      );
-
-    const fulfillmentDate =
-      new Date(
-        `${form.preferred_fulfillment_date}T23:59:59`
-      );
-
-
-    if (
-      availabilityDate >
-      fulfillmentDate
-    ) {
-      return "Expected Availability Date cannot be later than the Preferred Fulfillment Date.";
-    }
-
-
-    if (
-      biddingDeadline >
-      fulfillmentDate
-    ) {
-      return "Bidding Deadline cannot be later than the Preferred Fulfillment Date.";
-    }
-
-
-    return "";
+      return updated;
+    });
   };
 
 
@@ -604,18 +1320,25 @@ export default function FarmerContractOpenBiddingModal({
   ) => {
     event.preventDefault();
 
-    const validationError =
-      validateForm();
+    const nowMs = Date.now();
+    setTodayManila(getManilaTodayDateStr(nowMs));
 
-    if (validationError) {
-      setLocalError(
-        validationError
-      );
+    const {
+      errors,
+      firstErrorField,
+    } = validateAllFields(
+      form,
+      selectedProduct,
+      nowMs
+    );
 
+    if (firstErrorField) {
+      setFieldErrors(errors);
+      scrollToField(firstErrorField);
       return;
     }
 
-    setLocalError("");
+    setFieldErrors({});
     setShowConfirmation(true);
   };
 
@@ -629,50 +1352,58 @@ export default function FarmerContractOpenBiddingModal({
       return;
     }
 
+    const nowMs = Date.now();
+    setTodayManila(getManilaTodayDateStr(nowMs));
+
+    // Re-validate freshly at final submission time so an outdated
+    // selection cannot bypass the minimum 7-day / 168-hour deadline rule.
+    const {
+      errors,
+      firstErrorField,
+      resolvedDeadline,
+    } = validateAllFields(
+      form,
+      selectedProduct,
+      nowMs
+    );
+
+    if (firstErrorField || !resolvedDeadline) {
+      setFieldErrors(errors);
+      pendingScrollFieldRef.current =
+        firstErrorField || "bidding_deadline";
+      setShowConfirmation(false);
+      return;
+    }
+
+    const parsedQuantity = parseDecimalNumber(
+      form.quantity_open_for_bidding_kg
+    );
+    const parsedMinPrice =
+      String(
+        form.minimum_acceptable_price_per_kg || ""
+      ).trim() !== ""
+        ? parseDecimalNumber(
+            form.minimum_acceptable_price_per_kg
+          )
+        : null;
+
     try {
       await onSubmit?.({
-        farm_id:
-          Number(
-            form.farm_id
-          ),
-
-        farm_product_id:
-          Number(
-            form.farm_product_id
-          ),
-
-        quantity_open_for_bidding_kg:
-          Number(
-            form.quantity_open_for_bidding_kg
-          ),
-
-        minimum_acceptable_price_per_kg:
-          form.minimum_acceptable_price_per_kg
-            ? Number(
-                form.minimum_acceptable_price_per_kg
-              )
-            : null,
-
+        farm_id: Number(form.farm_id),
+        farm_product_id: Number(form.farm_product_id),
+        quantity_open_for_bidding_kg: parsedQuantity,
+        minimum_acceptable_price_per_kg: parsedMinPrice,
         expected_availability_date:
           form.expected_availability_date,
-
-        bidding_deadline:
-          form.bidding_deadline,
-
-        fulfillment_method:
-          form.fulfillment_method,
-
+        bidding_deadline: resolvedDeadline.isoManila,
+        fulfillment_method: form.fulfillment_method,
         preferred_fulfillment_date:
           form.preferred_fulfillment_date,
-
-        additional_terms:
-          form.additional_terms.trim(),
-
-        notes_to_millers:
-          form.notes_to_millers.trim(),
+        additional_terms: form.additional_terms.trim(),
+        notes_to_millers: form.notes_to_millers.trim(),
       });
     } catch {
-      // Error handled by parent / hook
+      // Error is displayed via the `error` prop while keeping confirmation open.
     }
   };
 
@@ -690,7 +1421,8 @@ export default function FarmerContractOpenBiddingModal({
       ...EMPTY_FORM,
     });
 
-    setLocalError("");
+    setFieldErrors({});
+    setTodayManila(getManilaTodayDateStr());
   };
 
 
@@ -846,8 +1578,9 @@ export default function FarmerContractOpenBiddingModal({
               sm:px-6
             "
           >
-            {(localError || error) && (
+            {error && (
               <div
+                role="alert"
                 className="
                   rounded-lg
                   border
@@ -859,7 +1592,7 @@ export default function FarmerContractOpenBiddingModal({
                   text-red-700
                 "
               >
-                {localError || error}
+                {error}
               </div>
             )}
 
@@ -899,26 +1632,21 @@ export default function FarmerContractOpenBiddingModal({
                 <div>
                   <span className="block text-xs text-slate-500">Quantity Open for Bidding</span>
                   <span className="font-semibold text-slate-800">
-                    {formatQuantity(form.quantity_open_for_bidding_kg)}
+                    {formatQuantity(parseDecimalNumber(form.quantity_open_for_bidding_kg))}
                   </span>
                 </div>
                 <div>
                   <span className="block text-xs text-slate-500">Minimum Acceptable Price</span>
                   <span className="font-semibold text-slate-800">
-                    {form.minimum_acceptable_price_per_kg
-                      ? `${formatPeso(form.minimum_acceptable_price_per_kg)} / kg`
+                    {String(form.minimum_acceptable_price_per_kg || "").trim()
+                      ? `${formatPeso(parseDecimalNumber(form.minimum_acceptable_price_per_kg))} / kg`
                       : "None"}
                   </span>
                 </div>
                 <div>
                   <span className="block text-xs text-slate-500">Bidding Deadline</span>
                   <span className="font-semibold text-slate-800">
-                    {form.bidding_deadline
-                      ? new Date(form.bidding_deadline).toLocaleString("en-PH", {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })
-                      : "—"}
+                    {selectedDeadline?.formattedDisplay || "—"}
                   </span>
                 </div>
                 <div>
@@ -1024,6 +1752,7 @@ export default function FarmerContractOpenBiddingModal({
           role="dialog"
           aria-modal="true"
           aria-labelledby="farmer-open-bidding-title"
+          noValidate
           onClick={(e) => e.stopPropagation()}
           onSubmit={handleSubmit}
           className="
@@ -1135,6 +1864,7 @@ export default function FarmerContractOpenBiddingModal({
         ================================================== */}
 
         <div
+          ref={scrollContainerRef}
           className="
             min-h-0
             flex-1
@@ -1147,11 +1877,11 @@ export default function FarmerContractOpenBiddingModal({
           "
         >
 
-          {/* ERRORS */}
+          {/* SERVER / API ERROR */}
 
-          {(localError ||
-            error) && (
+          {error && (
             <div
+              role="alert"
               className="
                 rounded-lg
                 border
@@ -1163,8 +1893,7 @@ export default function FarmerContractOpenBiddingModal({
                 text-red-700
               "
             >
-              {localError ||
-                error}
+              {error}
             </div>
           )}
 
@@ -1226,8 +1955,11 @@ export default function FarmerContractOpenBiddingModal({
                 label="Inventory Product"
                 required
                 fullWidth
+                fieldRef={setFieldRef("farm_product_id")}
+                error={fieldErrors.farm_product_id}
               >
                 <select
+                  ref={setInputRef("farm_product_id")}
                   value={
                     form.farm_product_id
                   }
@@ -1235,6 +1967,7 @@ export default function FarmerContractOpenBiddingModal({
                     isSaving ||
                     isLoadingProducts
                   }
+                  aria-invalid={Boolean(fieldErrors.farm_product_id)}
                   onChange={(
                     event
                   ) =>
@@ -1242,23 +1975,25 @@ export default function FarmerContractOpenBiddingModal({
                       event.target.value
                     )
                   }
-                  className="
+                  className={`
                     w-full
                     rounded-lg
                     border
-                    border-slate-300
                     bg-white
                     px-3
                     py-2.5
                     text-sm
                     text-slate-800
                     outline-none
-                    focus:border-green-600
                     focus:ring-1
-                    focus:ring-green-600
                     disabled:cursor-not-allowed
                     disabled:bg-slate-100
-                  "
+                    ${
+                      fieldErrors.farm_product_id
+                        ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                        : "border-slate-300 focus:border-green-600 focus:ring-green-600"
+                    }
+                  `}
                 >
                   <option value="">
                     {isLoadingProducts
@@ -1472,22 +2207,34 @@ export default function FarmerContractOpenBiddingModal({
               <FormField
                 label="Quantity Open for Bidding (kg)"
                 required
+                fieldRef={setFieldRef("quantity_open_for_bidding_kg")}
+                error={fieldErrors.quantity_open_for_bidding_kg}
                 hint={
                   selectedProduct
-                    ? `Maximum available: ${formatQuantity(
-                        selectedProduct.available_quantity_kg
-                      )}`
+                    ? Number(
+                        selectedProduct.reserved_committed_quantity_kg
+                      ) > 0
+                      ? `Maximum available: ${formatQuantity(
+                          selectedProduct.available_quantity_kg
+                        )} (${formatQuantity(
+                          selectedProduct.reserved_committed_quantity_kg
+                        )} reserved)`
+                      : `Maximum available: ${formatQuantity(
+                          selectedProduct.available_quantity_kg
+                        )}`
                     : ""
                 }
               >
                 <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
+                  ref={setInputRef("quantity_open_for_bidding_kg")}
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
                   disabled={
                     isSaving ||
                     !selectedProduct
                   }
+                  aria-invalid={Boolean(fieldErrors.quantity_open_for_bidding_kg)}
                   value={
                     form.quantity_open_for_bidding_kg
                   }
@@ -1500,20 +2247,22 @@ export default function FarmerContractOpenBiddingModal({
                     )
                   }
                   placeholder="0.00"
-                  className="
+                  className={`
                     w-full
                     rounded-lg
                     border
-                    border-slate-300
                     px-3
                     py-2.5
                     text-sm
                     outline-none
-                    focus:border-green-600
                     focus:ring-1
-                    focus:ring-green-600
                     disabled:bg-slate-100
-                  "
+                    ${
+                      fieldErrors.quantity_open_for_bidding_kg
+                        ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                        : "border-slate-300 focus:border-green-600 focus:ring-green-600"
+                    }
+                  `}
                 />
               </FormField>
 
@@ -1521,13 +2270,19 @@ export default function FarmerContractOpenBiddingModal({
               <FormField
                 label="Expected Harvest / Availability Date"
                 required
+                fieldRef={setFieldRef("expected_availability_date")}
+                error={fieldErrors.expected_availability_date}
+                hint="Philippine Time (Asia/Manila). Bidding Deadline must be at least 7 calendar days after this date."
               >
                 <input
+                  ref={setInputRef("expected_availability_date")}
                   type="date"
+                  min={minAvailabilityDate}
                   disabled={
                     isSaving ||
                     !selectedProduct
                   }
+                  aria-invalid={Boolean(fieldErrors.expected_availability_date)}
                   value={
                     form.expected_availability_date
                   }
@@ -1539,20 +2294,22 @@ export default function FarmerContractOpenBiddingModal({
                       event.target.value
                     )
                   }
-                  className="
+                  className={`
                     w-full
                     rounded-lg
                     border
-                    border-slate-300
                     px-3
                     py-2.5
                     text-sm
                     outline-none
-                    focus:border-green-600
                     focus:ring-1
-                    focus:ring-green-600
                     disabled:bg-slate-100
-                  "
+                    ${
+                      fieldErrors.expected_availability_date
+                        ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                        : "border-slate-300 focus:border-green-600 focus:ring-green-600"
+                    }
+                  `}
                 />
               </FormField>
 
@@ -1618,6 +2375,7 @@ export default function FarmerContractOpenBiddingModal({
                   isLoadingFarmOptions
                     ? "Loading..."
                     : selectedFarm?.farm_name ||
+                      selectedProduct?.source_farm_name ||
                       "Select an Inventory product"
                 }
               />
@@ -1628,6 +2386,7 @@ export default function FarmerContractOpenBiddingModal({
                   isLoadingFarmOptions
                     ? "Loading..."
                     : selectedFarm?.farm_location ||
+                      selectedProduct?.source_farm_location ||
                       "—"
                 }
               />
@@ -1681,48 +2440,61 @@ export default function FarmerContractOpenBiddingModal({
               <FormField
                 label="Bidding Deadline"
                 required
-                hint="Millers can submit offers until this date and time."
+                fieldRef={setFieldRef("bidding_deadline")}
+                error={fieldErrors.bidding_deadline}
+                hint={
+                  form.expected_availability_date &&
+                  isValidDateString(form.expected_availability_date)
+                    ? `Earliest allowed: ${formatManilaDateDisplay(minBiddingDeadlineDate)}. Closes at 11:59 PM Philippine Time.`
+                    : `Earliest allowed: ${formatManilaDateDisplay(minBiddingDeadlineDate)} (minimum 7 days). Closes at 11:59 PM Philippine Time.`
+                }
               >
                 <input
-                  type="datetime-local"
+                  ref={setInputRef("bidding_deadline")}
+                  type="date"
+                  min={minBiddingDeadlineDate}
                   disabled={isSaving}
-                  value={
-                    form.bidding_deadline
-                  }
-                  onChange={(
-                    event
-                  ) =>
+                  aria-invalid={Boolean(fieldErrors.bidding_deadline)}
+                  value={form.bidding_deadline}
+                  onChange={(event) =>
                     updateField(
                       "bidding_deadline",
                       event.target.value
                     )
                   }
-                  className="
+                  className={`
                     w-full
                     rounded-lg
                     border
-                    border-slate-300
                     px-3
                     py-2.5
                     text-sm
                     outline-none
-                    focus:border-green-600
                     focus:ring-1
-                    focus:ring-green-600
-                  "
+                    disabled:bg-slate-100
+                    ${
+                      fieldErrors.bidding_deadline
+                        ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                        : "border-slate-300 focus:border-green-600 focus:ring-green-600"
+                    }
+                  `}
                 />
               </FormField>
 
 
               <FormField
                 label="Minimum Acceptable Price per kg"
+                fieldRef={setFieldRef("minimum_acceptable_price_per_kg")}
+                error={fieldErrors.minimum_acceptable_price_per_kg}
                 hint="Optional. Leave blank if you do not want to set a minimum."
               >
                 <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
+                  ref={setInputRef("minimum_acceptable_price_per_kg")}
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
                   disabled={isSaving}
+                  aria-invalid={Boolean(fieldErrors.minimum_acceptable_price_per_kg)}
                   value={
                     form.minimum_acceptable_price_per_kg
                   }
@@ -1735,19 +2507,21 @@ export default function FarmerContractOpenBiddingModal({
                     )
                   }
                   placeholder="₱ 0.00"
-                  className="
+                  className={`
                     w-full
                     rounded-lg
                     border
-                    border-slate-300
                     px-3
                     py-2.5
                     text-sm
                     outline-none
-                    focus:border-green-600
                     focus:ring-1
-                    focus:ring-green-600
-                  "
+                    ${
+                      fieldErrors.minimum_acceptable_price_per_kg
+                        ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                        : "border-slate-300 focus:border-green-600 focus:ring-green-600"
+                    }
+                  `}
                 />
               </FormField>
 
@@ -1755,9 +2529,13 @@ export default function FarmerContractOpenBiddingModal({
               <FormField
                 label="Fulfillment Method"
                 required
+                fieldRef={setFieldRef("fulfillment_method")}
+                error={fieldErrors.fulfillment_method}
               >
                 <select
+                  ref={setInputRef("fulfillment_method")}
                   disabled={isSaving}
+                  aria-invalid={Boolean(fieldErrors.fulfillment_method)}
                   value={
                     form.fulfillment_method
                   }
@@ -1769,20 +2547,22 @@ export default function FarmerContractOpenBiddingModal({
                       event.target.value
                     )
                   }
-                  className="
+                  className={`
                     w-full
                     rounded-lg
                     border
-                    border-slate-300
                     bg-white
                     px-3
                     py-2.5
                     text-sm
                     outline-none
-                    focus:border-green-600
                     focus:ring-1
-                    focus:ring-green-600
-                  "
+                    ${
+                      fieldErrors.fulfillment_method
+                        ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                        : "border-slate-300 focus:border-green-600 focus:ring-green-600"
+                    }
+                  `}
                 >
                   <option value="">
                     Select Fulfillment Method
@@ -1802,10 +2582,20 @@ export default function FarmerContractOpenBiddingModal({
               <FormField
                 label="Preferred Fulfillment Date"
                 required
+                fieldRef={setFieldRef("preferred_fulfillment_date")}
+                error={fieldErrors.preferred_fulfillment_date}
+                hint={
+                  selectedDeadline
+                    ? `Must be on or after ${formatManilaDateDisplay(selectedDeadline.dateStr)}.`
+                    : "Must be on or after the selected Bidding Deadline date."
+                }
               >
                 <input
+                  ref={setInputRef("preferred_fulfillment_date")}
                   type="date"
+                  min={minFulfillmentDate}
                   disabled={isSaving}
+                  aria-invalid={Boolean(fieldErrors.preferred_fulfillment_date)}
                   value={
                     form.preferred_fulfillment_date
                   }
@@ -1817,19 +2607,21 @@ export default function FarmerContractOpenBiddingModal({
                       event.target.value
                     )
                   }
-                  className="
+                  className={`
                     w-full
                     rounded-lg
                     border
-                    border-slate-300
                     px-3
                     py-2.5
                     text-sm
                     outline-none
-                    focus:border-green-600
                     focus:ring-1
-                    focus:ring-green-600
-                  "
+                    ${
+                      fieldErrors.preferred_fulfillment_date
+                        ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                        : "border-slate-300 focus:border-green-600 focus:ring-green-600"
+                    }
+                  `}
                 />
               </FormField>
 
@@ -1967,8 +2759,7 @@ export default function FarmerContractOpenBiddingModal({
             disabled={
               isSaving ||
               isLoadingProducts ||
-              isLoadingFarmOptions ||
-              !selectedProduct
+              isLoadingFarmOptions
             }
             className="
               inline-flex

@@ -7,7 +7,9 @@ import {
 import {
   ArrowLeft,
   FileText,
+  Gavel,
   Hourglass,
+  Loader2,
   PlusCircle,
   Search,
 } from "lucide-react";
@@ -15,6 +17,7 @@ import {
 import useFarmerContracts from "../../Components/hooks/Farmer/useFarmerContracts";
 import useFarmerInventory from "../../Components/hooks/Farmer/useFarmerInventory";
 import Dropdown from "../../Components/Minor-Components/Dropdown";
+import PaginationControls from "../../Components/Minor-Components/PaginationControls";
 import SortByDropdown from "../../Components/Minor-Components/SortByDropdown";
 
 import FarmerContractOpenBiddingModal from "../../Components/Modals/FarmerContractOpenBiddingModal";
@@ -57,6 +60,8 @@ const OFFER_STATUS_LABELS = {
   declined: "Declined",
   withdrawn: "Withdrawn",
 };
+
+const BIDDINGS_PER_PAGE = 8;
 
 
 // ============================================================
@@ -145,27 +150,58 @@ const formatPeso = (
 };
 
 
+const formatProductType = (value) => {
+  if (!value) return "Unmilled Palay";
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === "unmilled_palay") return "Unmilled Palay";
+  if (normalized === "milled_rice") return "Milled Rice";
+  return value;
+};
+
+
+const getBiddingDisplayStatus = (bidding) => {
+  const status = String(bidding?.bidding_status || "open").toLowerCase();
+  if (status === "open" && bidding?.bidding_deadline) {
+    const deadlineMs = new Date(bidding.bidding_deadline).getTime();
+    const hoursLeft = (deadlineMs - Date.now()) / 36e5;
+    if (hoursLeft > 0 && hoursLeft <= 24) {
+      return {
+        label: "Ending Soon",
+        urgent: true,
+        badgeClass:
+          "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+      };
+    }
+  }
+  return {
+    label: BIDDING_STATUS_LABELS[status] || status,
+    urgent: false,
+    badgeClass: getBiddingBadgeStyle(status),
+  };
+};
+
+
 const getBiddingBadgeStyle = (
   status
 ) => {
   switch (status) {
     case "open":
-      return "border-green-200 bg-green-50 text-green-700";
+      return "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300";
 
     case "awarded":
-      return "border-blue-200 bg-blue-50 text-blue-700";
+      return "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300";
 
     case "closed":
-      return "border-slate-200 bg-slate-100 text-slate-600";
+      return "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
 
     case "cancelled":
-      return "border-red-200 bg-red-50 text-red-700";
+      return "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300";
 
     case "expired":
-      return "border-orange-200 bg-orange-50 text-orange-700";
+      return "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950/60 dark:text-orange-300";
 
     default:
-      return "border-slate-200 bg-slate-100 text-slate-600";
+      return "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
   }
 };
 
@@ -268,6 +304,7 @@ export default function FarmerContractsOffers() {
     isLoading,
     isSaving,
     error,
+    clearError,
 
     loadBiddings,
     createBidding,
@@ -304,11 +341,6 @@ export default function FarmerContractsOffers() {
   ] = useState("");
 
   const [
-    statusFilter,
-    setStatusFilter,
-  ] = useState("");
-
-  const [
     yearFilter,
     setYearFilter,
   ] = useState("");
@@ -322,6 +354,16 @@ export default function FarmerContractsOffers() {
     sortBy,
     setSortBy,
   ] = useState("newest");
+
+  const [
+    currentPage,
+    setCurrentPage,
+  ] = useState(1);
+
+  const [
+    hiddenCreatedNotice,
+    setHiddenCreatedNotice,
+  ] = useState(null);
 
 
   // ==========================================================
@@ -377,14 +419,12 @@ export default function FarmerContractsOffers() {
 
   useEffect(
     () => {
+      setCurrentPage(1);
       const timeout =
         setTimeout(
           () => {
             loadBiddings({
               search,
-
-              status:
-                statusFilter,
 
               year:
                 yearFilter,
@@ -409,13 +449,72 @@ export default function FarmerContractsOffers() {
     },
     [
       search,
-      statusFilter,
       yearFilter,
       monthFilter,
       sortBy,
       loadBiddings,
     ]
   );
+
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+      yearFilter ||
+      monthFilter
+  );
+
+  useEffect(() => {
+    if (!hasActiveFilters && hiddenCreatedNotice) {
+      setHiddenCreatedNotice(null);
+    }
+  }, [hasActiveFilters, hiddenCreatedNotice]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(biddings.length / BIDDINGS_PER_PAGE)
+  );
+
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  const paginatedBiddings = useMemo(() => {
+    const startIndex = (safeCurrentPage - 1) * BIDDINGS_PER_PAGE;
+    return biddings.slice(startIndex, startIndex + BIDDINGS_PER_PAGE);
+  }, [biddings, safeCurrentPage]);
+
+  const handleClearFilters = () => {
+    setSearch("");
+    setYearFilter("");
+    setMonthFilter("");
+    setSortBy("newest");
+    setCurrentPage(1);
+    setHiddenCreatedNotice(null);
+  };
+
+
+  // ==========================================================
+  // REFRESH ELIGIBLE INVENTORY ON EXTERNAL INVENTORY UPDATES
+  // ==========================================================
+
+  useEffect(() => {
+    const handleInventoryUpdated = () => {
+      loadProducts({
+        status: "active",
+        search: "",
+        sortBy: "newest",
+      }).catch(() => {});
+    };
+
+    window.addEventListener(
+      "grainrise:farmer-inventory-updated",
+      handleInventoryUpdated
+    );
+
+    return () => {
+      window.removeEventListener(
+        "grainrise:farmer-inventory-updated",
+        handleInventoryUpdated
+      );
+    };
+  }, [loadProducts]);
 
 
   // ==========================================================
@@ -424,6 +523,7 @@ export default function FarmerContractsOffers() {
 
   const handleOpenCreateBidding =
     async () => {
+      clearError();
       setIsCreateOpen(
         true
       );
@@ -453,24 +553,54 @@ export default function FarmerContractsOffers() {
     async (
       payload
     ) => {
-      try {
-        await createBidding(
-          payload
-        );
+      const activeFilters = {
+        search,
+        year: yearFilter,
+        month: monthFilter,
+        sortBy,
+      };
 
-        setIsCreateOpen(
-          false
-        );
+      const result = await createBidding(
+        payload,
+        activeFilters
+      );
 
-        showToast({
-          type: "success",
-          title: "Bidding Created",
-          message: "Open bidding listing created successfully.",
-          duration: 4000,
+      setIsCreateOpen(
+        false
+      );
+      setCurrentPage(1);
+
+      const createdId = result?.data?.bidding_id;
+      const createdCode = result?.data?.bidding_code || "New bidding";
+      const refreshedList = Array.isArray(result?.biddings)
+        ? result.biddings
+        : [];
+      const isVisibleInFilteredList = refreshedList.some(
+        (item) => Number(item.bidding_id) === Number(createdId)
+      );
+
+      if (!isVisibleInFilteredList && hasActiveFilters) {
+        setHiddenCreatedNotice({
+          biddingCode: createdCode,
         });
-      } catch {
-        // Contracts hook handles the error.
+      } else {
+        setHiddenCreatedNotice(null);
       }
+
+      window.dispatchEvent(
+        new CustomEvent("grainrise:farmer-inventory-updated", {
+          detail: { source: "open_bidding_created" },
+        })
+      );
+
+      showToast({
+        type: "success",
+        title: "Bidding Created",
+        message: !isVisibleInFilteredList && hasActiveFilters
+          ? `Open bidding ${createdCode} was created. Clear your active filters to view it.`
+          : "Open bidding listing created successfully.",
+        duration: 4000,
+      });
     };
 
 
@@ -576,10 +706,18 @@ export default function FarmerContractsOffers() {
 
 
       try {
-        await declineOffer(
+        const activeFilters = {
+          search,
+          year: yearFilter,
+          month: monthFilter,
+          sortBy,
+        };
+
+        const result = await declineOffer(
           selectedOffer
             .offer_id,
-          reason
+          reason,
+          activeFilters
         );
 
 
@@ -587,8 +725,18 @@ export default function FarmerContractsOffers() {
           false
         );
 
+        const biddingId = biddingDetails?.bidding?.bidding_id;
+        const refreshedBidding = Array.isArray(result?.biddings)
+          ? result.biddings.find(
+              (item) => Number(item.bidding_id) === Number(biddingId)
+            )
+          : null;
 
-        await refreshCurrentBidding();
+        if (refreshedBidding) {
+          setBiddingDetails(normalizeBiddingDetails(refreshedBidding));
+        } else {
+          setBiddingDetails(null);
+        }
 
         showToast({
           type: "success",
@@ -617,10 +765,18 @@ export default function FarmerContractsOffers() {
 
 
       try {
+        const activeFilters = {
+          search,
+          year: yearFilter,
+          month: monthFilter,
+          sortBy,
+        };
+
         await acceptOffer(
           selectedOffer
             .offer_id,
-          farmerSignature
+          farmerSignature,
+          activeFilters
         );
 
 
@@ -628,13 +784,21 @@ export default function FarmerContractsOffers() {
           false
         );
 
+        // The awarded bidding is no longer an active open bidding; return to
+        // the refreshed active Offers list (resulting contract is in Current Contracts).
+        setBiddingDetails(null);
+        setCurrentPage(1);
 
-        await refreshCurrentBidding();
+        window.dispatchEvent(
+          new CustomEvent("grainrise:farmer-inventory-updated", {
+            detail: { source: "bidding_offer_accepted" },
+          })
+        );
 
         showToast({
           type: "success",
           title: "Offer Accepted",
-          message: "Miller offer accepted and contract created successfully.",
+          message: "Miller offer accepted and contract created in Current Contracts.",
           duration: 4000,
         });
       } catch {
@@ -1666,6 +1830,56 @@ export default function FarmerContractsOffers() {
             </div>
           )}
 
+        {hiddenCreatedNotice && (
+          <div
+            role="status"
+            className="
+              flex
+              flex-col
+              gap-2
+              rounded-lg
+              border
+              border-amber-200
+              bg-amber-50
+              px-4
+              py-3
+              text-sm
+              text-amber-800
+              sm:flex-row
+              sm:items-center
+              sm:justify-between
+            "
+          >
+            <span>
+              <strong>{hiddenCreatedNotice.biddingCode}</strong> was created
+              successfully, but it is currently hidden by your active filters.
+            </span>
+
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className="
+                shrink-0
+                self-start
+                rounded-md
+                border
+                border-amber-300
+                bg-white
+                px-3
+                py-1.5
+                text-xs
+                font-semibold
+                text-amber-800
+                transition
+                hover:bg-amber-100
+                sm:self-auto
+              "
+            >
+              Clear Filters
+            </button>
+          </div>
+        )}
+
 
         {/* ==================================================
             TOP BAR
@@ -1675,9 +1889,9 @@ export default function FarmerContractsOffers() {
           className="
             flex
             flex-col
-            gap-4
+            gap-3
             lg:flex-row
-            lg:items-start
+            lg:items-center
             lg:justify-between
           "
         >
@@ -1687,9 +1901,10 @@ export default function FarmerContractsOffers() {
               flex
               flex-1
               flex-col
-              gap-3
-              xl:flex-row
-              xl:items-center
+              gap-2.5
+              lg:flex-row
+              lg:flex-wrap
+              lg:items-center
             "
           >
 
@@ -1699,7 +1914,9 @@ export default function FarmerContractsOffers() {
               className="
                 relative
                 w-full
-                xl:max-w-sm
+                min-w-[220px]
+                lg:max-w-sm
+                lg:flex-1
               "
             >
               <Search
@@ -1725,19 +1942,24 @@ export default function FarmerContractsOffers() {
                 }
                 placeholder="Search open biddings"
                 className="
+                  h-10
                   w-full
                   rounded-lg
                   border
-                  border-slate-300
+                  border-slate-200
                   bg-white
-                  py-2.5
                   pl-9
                   pr-3
                   text-sm
+                  text-slate-800
                   outline-none
-                  focus:border-green-600
+                  placeholder:text-slate-400
+                  focus:border-[#0B5D1E]
                   focus:ring-1
-                  focus:ring-green-600
+                  focus:ring-[#0B5D1E]
+                  dark:border-slate-700
+                  dark:bg-slate-900
+                  dark:text-slate-100
                 "
               />
             </div>
@@ -1745,26 +1967,9 @@ export default function FarmerContractsOffers() {
 
             {/* FILTERS */}
 
-            <div className="flex flex-wrap gap-3">
-              {/* STATUS */}
-              <div className="w-36">
-                <Dropdown
-                  options={[
-                    { label: "Bidding Status", value: "" },
-                    { label: "Open", value: "open" },
-                    { label: "Awarded", value: "awarded" },
-                    { label: "Closed", value: "closed" },
-                    { label: "Cancelled", value: "cancelled" },
-                    { label: "Expired", value: "expired" },
-                  ]}
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                  placeholder="Bidding Status"
-                />
-              </div>
-
+            <div className="flex flex-wrap items-center gap-2.5">
               {/* YEAR */}
-              <div className="w-28">
+              <div className="min-w-[112px] flex-1 sm:flex-none sm:w-32">
                 <Dropdown
                   options={[
                     { label: "All Years", value: "" },
@@ -1780,7 +1985,7 @@ export default function FarmerContractsOffers() {
               </div>
 
               {/* MONTH */}
-              <div className="w-32">
+              <div className="min-w-[128px] flex-1 sm:flex-none sm:w-36">
                 <Dropdown
                   options={[
                     { label: "All Months", value: "" },
@@ -1796,7 +2001,7 @@ export default function FarmerContractsOffers() {
               </div>
 
               {/* SORT */}
-              <div className="w-36">
+              <div className="min-w-[130px] flex-1 sm:flex-none sm:w-36">
                 <SortByDropdown
                   options={[
                     { label: "Newest", value: "newest" },
@@ -1819,20 +2024,21 @@ export default function FarmerContractsOffers() {
             }
             className="
               inline-flex
+              h-10
               w-full
               shrink-0
               items-center
               justify-center
               gap-2
               rounded-lg
-              bg-green-700
-              px-5
-              py-2.5
+              bg-[#0B5D1E]
+              px-4
               text-sm
               font-semibold
               text-white
               transition
-              hover:bg-green-800
+              hover:bg-[#094a18]
+              cursor-pointer
               lg:w-auto
             "
           >
@@ -1855,17 +2061,29 @@ export default function FarmerContractsOffers() {
             0 && (
             <div
               className="
-                rounded-xl
+                flex
+                min-h-60
+                items-center
+                justify-center
+                rounded-2xl
                 border
                 border-slate-200
                 bg-white
-                p-10
-                text-center
-                text-sm
-                text-slate-500
+                px-6
+                py-12
+                dark:border-slate-700
+                dark:bg-slate-900
               "
             >
-              Loading biddings...
+              <div className="text-center">
+                <Loader2
+                  size={26}
+                  className="mx-auto animate-spin text-[#0B5D1E]"
+                />
+                <p className="mt-3 text-sm font-medium text-slate-500 dark:text-slate-400">
+                  Loading active open biddings...
+                </p>
+              </div>
             </div>
           )}
 
@@ -1879,38 +2097,78 @@ export default function FarmerContractsOffers() {
             0 && (
             <div
               className="
-                rounded-xl
+                rounded-2xl
                 border
                 border-dashed
                 border-slate-300
                 bg-white
                 px-6
-                py-12
+                py-14
                 text-center
+                dark:border-slate-700
+                dark:bg-slate-900
               "
             >
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-[#0B5D1E] dark:bg-emerald-950/60 dark:text-emerald-300">
+                <Gavel size={20} />
+              </div>
+
               <p
                 className="
                   text-base
                   font-bold
-                  text-slate-700
+                  text-slate-800
+                  dark:text-slate-100
                 "
               >
-                No Biddings Available
+                No active open biddings found.
               </p>
 
               <p
                 className="
                   mx-auto
-                  mt-1
+                  mt-1.5
                   max-w-md
                   text-sm
                   leading-6
                   text-slate-500
+                  dark:text-slate-400
                 "
               >
-                Create an open bidding from one of your available Farm Inventory products to receive offers from Millers.
+                {hasActiveFilters
+                  ? "No active open biddings match your current search or filter criteria."
+                  : "Create an open bidding from one of your available Farm Inventory products to receive offers from Millers."}
               </p>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="
+                    mt-4
+                    inline-flex
+                    items-center
+                    rounded-lg
+                    border
+                    border-slate-300
+                    bg-white
+                    px-4
+                    py-2
+                    text-xs
+                    font-semibold
+                    text-slate-700
+                    transition
+                    hover:bg-slate-50
+                    cursor-pointer
+                    dark:border-slate-600
+                    dark:bg-slate-800
+                    dark:text-slate-200
+                    dark:hover:bg-slate-700
+                  "
+                >
+                  Clear Filters
+                </button>
+              )}
             </div>
           )}
 
@@ -1921,6 +2179,7 @@ export default function FarmerContractsOffers() {
 
         {biddings.length >
           0 && (
+          <>
           <div
             className="
               grid
@@ -1931,10 +2190,12 @@ export default function FarmerContractsOffers() {
               xl:grid-cols-4
             "
           >
-            {biddings.map(
+            {paginatedBiddings.map(
               (
                 bidding
-              ) => (
+              ) => {
+                const statusMeta = getBiddingDisplayStatus(bidding);
+                return (
                 <article
                   key={
                     bidding.bidding_id
@@ -1943,7 +2204,7 @@ export default function FarmerContractsOffers() {
                     flex
                     flex-col
                     overflow-hidden
-                    rounded-xl
+                    rounded-2xl
                     border
                     border-slate-200
                     bg-white
@@ -1951,6 +2212,9 @@ export default function FarmerContractsOffers() {
                     transition
                     hover:border-slate-300
                     hover:shadow-md
+                    dark:border-slate-700
+                    dark:bg-slate-900
+                    dark:hover:border-slate-600
                   "
                 >
 
@@ -1978,13 +2242,18 @@ export default function FarmerContractsOffers() {
                     >
                       <span
                         className="
+                          truncate
                           rounded-md
-                          bg-green-100
+                          bg-emerald-50
                           px-2.5
                           py-1
-                          text-[10px]
+                          text-[11px]
                           font-bold
-                          text-green-700
+                          uppercase
+                          tracking-wide
+                          text-[#0B5D1E]
+                          dark:bg-emerald-950/60
+                          dark:text-emerald-300
                         "
                       >
                         {bidding.bidding_code}
@@ -1993,52 +2262,76 @@ export default function FarmerContractsOffers() {
 
                       <span
                         className={`
+                          shrink-0
                           rounded-full
                           border
                           px-2.5
-                          py-1
+                          py-0.5
                           text-[10px]
                           font-bold
-                          ${getBiddingBadgeStyle(
-                            bidding.bidding_status
-                          )}
+                          uppercase
+                          ${statusMeta.badgeClass}
                         `}
                       >
-                        {BIDDING_STATUS_LABELS[
-                          bidding.bidding_status
-                        ] ||
-                          bidding.bidding_status}
+                        {statusMeta.label}
                       </span>
                     </div>
 
 
-                    {/* VARIETY + QUANTITY */}
+                    {/* PRODUCT */}
 
-                    <div>
-                      <p
-                        className="
-                          mb-1
-                          truncate
-                          text-sm
-                          font-semibold
-                          text-slate-900
-                        "
-                      >
-                        {bidding.rice_variety ||
-                          "—"}
-                      </p>
+                    <div className="flex items-center gap-3">
+                      {bidding.product_image ? (
+                        <img
+                          src={bidding.product_image}
+                          alt={bidding.rice_variety || "Bidding product"}
+                          className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover dark:border-slate-700"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 px-1 text-center text-[9px] font-medium text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500">
+                          No Photo
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                          {formatProductType(bidding.product_type)}
+                        </p>
+                        <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                          {bidding.rice_variety || "—"}
+                        </p>
+                        {bidding.product_grade ? (
+                          <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                            {bidding.product_grade}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
 
-                      <p
-                        className="
-                          text-2xl
-                          font-black
-                          text-slate-900
-                        "
-                      >
-                        {formatQuantity(
-                          bidding.quantity_open_for_bidding_kg
-                        )}
-                      </p>
+
+                    {/* QUANTITY + MIN PRICE */}
+
+                    <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/70">
+                      <div>
+                        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Open for Bidding
+                        </p>
+                        <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+                          {formatQuantity(
+                            bidding.quantity_open_for_bidding_kg
+                          )}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Min. Price / kg
+                        </p>
+                        <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+                          {bidding.minimum_acceptable_price_per_kg
+                            ? formatPeso(bidding.minimum_acceptable_price_per_kg)
+                            : "—"}
+                        </p>
+                      </div>
                     </div>
 
 
@@ -2047,76 +2340,43 @@ export default function FarmerContractsOffers() {
                     <div
                       className="
                         mt-auto
-                        flex
-                        items-end
-                        justify-between
-                        gap-4
+                        space-y-1.5
                         border-t
                         border-slate-100
                         pt-3
+                        text-xs
+                        dark:border-slate-800
                       "
                     >
-                      <div>
-                        <p
-                          className="
-                            text-[10px]
-                            font-medium
-                            text-slate-500
-                          "
-                        >
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-slate-500 dark:text-slate-400">
                           Start Date
-                        </p>
-
-                        <p
-                          className="
-                            mt-0.5
-                            text-xs
-                            font-semibold
-                            text-slate-900
-                          "
-                        >
-                          {formatDate(
-                            bidding.created_at
-                          )}
-                        </p>
+                        </span>
+                        <span className="text-right font-semibold text-slate-800 dark:text-slate-200">
+                          {formatDate(bidding.created_at)}
+                        </span>
                       </div>
 
-
-                      <div
-                        className="
-                          text-right
-                        "
-                      >
-                        <p
-                          className="
-                            flex
-                            items-center
-                            justify-end
-                            gap-1
-                            text-[10px]
-                            font-bold
-                            text-red-500
-                          "
+                      <div className="flex items-center justify-between gap-3">
+                        <span
+                          className={`flex items-center gap-1 ${
+                            statusMeta.urgent
+                              ? "font-semibold text-red-600 dark:text-red-400"
+                              : "text-slate-500 dark:text-slate-400"
+                          }`}
                         >
-                          <Hourglass
-                            size={10}
-                          />
-
+                          <Hourglass size={11} />
                           Deadline
-                        </p>
-
-                        <p
-                          className="
-                            mt-0.5
-                            text-xs
-                            font-semibold
-                            text-slate-900
-                          "
+                        </span>
+                        <span
+                          className={`text-right font-semibold ${
+                            statusMeta.urgent
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-slate-800 dark:text-slate-200"
+                          }`}
                         >
-                          {formatDate(
-                            bidding.bidding_deadline
-                          )}
-                        </p>
+                          {formatDate(bidding.bidding_deadline)}
+                        </span>
                       </div>
                     </div>
 
@@ -2134,7 +2394,10 @@ export default function FarmerContractsOffers() {
                       border-t
                       border-slate-200
                       bg-slate-50/70
-                      p-3
+                      px-4
+                      py-3
+                      dark:border-slate-700
+                      dark:bg-slate-800/40
                     "
                   >
                     <div
@@ -2150,7 +2413,7 @@ export default function FarmerContractsOffers() {
                           Number(
                             bidding.offers_received
                           ) > 0
-                            ? "text-green-700"
+                            ? "text-[#0B5D1E] dark:text-emerald-400"
                             : "text-slate-400"
                         }
                       />
@@ -2160,6 +2423,7 @@ export default function FarmerContractsOffers() {
                           text-xs
                           font-bold
                           text-slate-700
+                          dark:text-slate-200
                         "
                       >
                         {bidding.offers_received ||
@@ -2181,17 +2445,22 @@ export default function FarmerContractsOffers() {
                         )
                       }
                       className="
-                        rounded-md
+                        rounded-lg
                         border
-                        border-slate-300
+                        border-[#0B5D1E]
                         bg-white
-                        px-3
+                        px-3.5
                         py-1.5
                         text-xs
-                        font-semibold
-                        text-slate-700
+                        font-bold
+                        text-[#0B5D1E]
                         transition
-                        hover:bg-slate-100
+                        hover:bg-emerald-50
+                        cursor-pointer
+                        dark:border-emerald-500
+                        dark:bg-slate-900
+                        dark:text-emerald-300
+                        dark:hover:bg-emerald-950/50
                       "
                     >
                       View Offers
@@ -2199,9 +2468,24 @@ export default function FarmerContractsOffers() {
                   </div>
 
                 </article>
-              )
+                );
+              }
             )}
           </div>
+
+          {totalPages > 1 && (
+            <PaginationControls
+              currentPage={safeCurrentPage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              pageLabel={`Showing ${(safeCurrentPage - 1) * BIDDINGS_PER_PAGE + 1}–${Math.min(
+                safeCurrentPage * BIDDINGS_PER_PAGE,
+                biddings.length
+              )} of ${biddings.length} active biddings`}
+              className="rounded-xl border border-slate-200 dark:border-slate-700"
+            />
+          )}
+          </>
         )}
 
       </div>
@@ -2238,11 +2522,12 @@ export default function FarmerContractsOffers() {
               )
             : ""
         }
-        onClose={() =>
+        onClose={() => {
+          clearError();
           setIsCreateOpen(
             false
-          )
-        }
+          );
+        }}
         onSubmit={
           handleCreateBidding
         }

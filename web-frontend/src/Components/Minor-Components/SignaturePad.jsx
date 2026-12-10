@@ -10,6 +10,8 @@ import {
   PenLine,
 } from "lucide-react";
 
+import { resolveContractMediaUrl } from "../../utils/contractPdfGenerator";
+
 
 const CANVAS_WIDTH = 900;
 const CANVAS_HEIGHT = 260;
@@ -25,6 +27,8 @@ export default function SignaturePad({
   const drawingRef = useRef(false);
   const pointerIdRef = useRef(null);
   const lastPointRef = useRef(null);
+  const hasInkRef = useRef(false);
+  const lastEmittedValueRef = useRef("");
 
   const [
     hasInk,
@@ -83,6 +87,16 @@ export default function SignaturePad({
         return;
       }
 
+      const rawVal = String(value || "").trim();
+
+      // Skip clearing/reloading when parent is echoing back the exact PNG we just drew,
+      // preventing flicker and preventing subsequent strokes from being wiped mid-draw.
+      if (rawVal && rawVal === lastEmittedValueRef.current) {
+        hasInkRef.current = true;
+        setHasInk(true);
+        return;
+      }
+
       context.clearRect(
         0,
         0,
@@ -90,14 +104,10 @@ export default function SignaturePad({
         canvas.height
       );
 
-      const rawVal = String(value || "").trim();
-      const isLoadableSignature =
-        rawVal.startsWith("data:image/")
-        || rawVal.startsWith("/media/")
-        || rawVal.startsWith("http://")
-        || rawVal.startsWith("https://");
-
-      if (!isLoadableSignature) {
+      const resolvedSrc = resolveContractMediaUrl(rawVal);
+      if (!resolvedSrc) {
+        lastEmittedValueRef.current = "";
+        hasInkRef.current = false;
         setHasInk(false);
         return;
       }
@@ -105,7 +115,9 @@ export default function SignaturePad({
       let cancelled = false;
       const image =
         new Image();
-      image.crossOrigin = "anonymous";
+      if (!resolvedSrc.startsWith("data:image/")) {
+        image.crossOrigin = "anonymous";
+      }
 
       image.onload =
         () => {
@@ -127,18 +139,20 @@ export default function SignaturePad({
             canvas.height
           );
 
+          hasInkRef.current = true;
           setHasInk(true);
         };
 
       image.onerror =
         () => {
           if (!cancelled) {
+            hasInkRef.current = false;
             setHasInk(false);
           }
         };
 
       image.src =
-        rawVal;
+        resolvedSrc;
 
       return () => {
         cancelled = true;
@@ -214,6 +228,8 @@ export default function SignaturePad({
           "image/png"
         );
 
+      lastEmittedValueRef.current = dataUrl;
+      hasInkRef.current = true;
       onChange?.(
         dataUrl
       );
@@ -284,6 +300,7 @@ export default function SignaturePad({
 
       context.fill();
 
+      hasInkRef.current = true;
       setHasInk(true);
     };
 
@@ -342,6 +359,7 @@ export default function SignaturePad({
       lastPointRef.current =
         nextPoint;
 
+      hasInkRef.current = true;
       setHasInk(true);
     };
 
@@ -382,7 +400,7 @@ export default function SignaturePad({
         }
       }
 
-      if (hasInk) {
+      if (hasInkRef.current) {
         saveSignature();
       }
     };
@@ -425,6 +443,8 @@ export default function SignaturePad({
       lastPointRef.current =
         null;
 
+      lastEmittedValueRef.current = "";
+      hasInkRef.current = false;
       setHasInk(false);
 
       onChange?.("");

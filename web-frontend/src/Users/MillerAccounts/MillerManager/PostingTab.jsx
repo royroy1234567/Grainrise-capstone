@@ -600,6 +600,7 @@ export default function PostingsTab({
   const postingsDirtyRef = useRef(true);
   const lastPostingsFilterKeyRef = useRef("");
   const lastAppFilterKeyRef = useRef("");
+  const actionInFlightRef = useRef(false);
 
   const branchOptions = useMemo(() => {
     if (!Array.isArray(branches) || branches.length <= 1) return [];
@@ -1005,9 +1006,24 @@ export default function PostingsTab({
 
   const handleViewApplication =
     async (application) => {
+      if (actionInFlightRef.current) {
+        return;
+      }
+
       clearError();
 
-      const data = await loadApplicationDetails(application.application_id);
+      const isPending = application.application_status === "pending";
+      const [data, reviewed] = await Promise.all([
+        loadApplicationDetails(application.application_id, { silent: true }),
+        isPending
+          ? startApplicationReview(
+              application.application_id,
+              application.posting_id || postingDetails?.posting?.posting_id,
+              { skipRefresh: true }
+            )
+          : Promise.resolve(null),
+      ]);
+
       let details = data?.application || data;
 
       if (!details) {
@@ -1019,32 +1035,23 @@ export default function PostingsTab({
         return;
       }
 
-      if (details.application_status === "pending") {
-        const reviewed = await startApplicationReview(
-          details.application_id,
-          details.posting_id,
-          { skipRefresh: true }
-        );
-
-        if (reviewed) {
-          details = {
-            ...details,
-            application_status: reviewed.application_status || "under_review",
+      if (reviewed && !reviewed.blocked && reviewed.success !== false) {
+        details = {
+          ...details,
+          application_status: reviewed.application_status || "under_review",
+        };
+        setPostingDetails((prev) => {
+          if (!prev?.posting) return prev;
+          return {
+            ...prev,
+            applications: (prev.applications || []).map((app) =>
+              app.application_id === details.application_id
+                ? { ...app, application_status: details.application_status }
+                : app
+            ),
           };
-          // Update local Posting Details card status immediately without 4 extra network round-trips
-          setPostingDetails((prev) => {
-            if (!prev?.posting) return prev;
-            return {
-              ...prev,
-              applications: (prev.applications || []).map((app) =>
-                app.application_id === details.application_id
-                  ? { ...app, application_status: details.application_status }
-                  : app
-              ),
-            };
-          });
-          postingsDirtyRef.current = true;
-        }
+        });
+        postingsDirtyRef.current = true;
       }
 
       setApplicationModal({
@@ -1056,43 +1063,72 @@ export default function PostingsTab({
 
   const handleApprove =
     async (application) => {
+      if (actionInFlightRef.current || !application?.application_id) {
+        return null;
+      }
+
+      actionInFlightRef.current = true;
       const targetPostingId =
         application?.posting_id || postingDetails?.posting?.posting_id;
 
-      const result = await approveApplication(
-        application.application_id,
-        {},
-        targetPostingId,
-        { skipRefresh: true }
-      );
+      try {
+        const result = await approveApplication(
+          application.application_id,
+          {},
+          targetPostingId,
+          { skipRefresh: true }
+        );
 
-      if (result) {
-        // Close ONLY the Application Details modal; remain inside the same Posting Details page
-        setApplicationModal({
-          open: false,
-          application: null,
-        });
+        const isSuccess = Boolean(
+          result && !result.blocked && result.success !== false
+        );
 
-        postingsDirtyRef.current = true;
-        onContractCreated?.();
+        if (isSuccess) {
+          // Close ONLY the Application Details modal; remain inside the same Posting Details view
+          setApplicationModal({
+            open: false,
+            application: null,
+          });
 
-        showToast({
-          type: "success",
-          title: "Application Approved",
-          message: "Farmer application approved successfully.",
-        });
+          // Immediately reflect Approved status in Posting Details while silent refresh fetches authoritative counts
+          setPostingDetails((prev) => {
+            if (!prev?.posting) return prev;
+            return {
+              ...prev,
+              applications: (prev.applications || []).map((app) =>
+                app.application_id === application.application_id
+                  ? { ...app, application_status: "approved" }
+                  : app
+              ),
+            };
+          });
 
-        // Refresh the active Posting Details in place (preserving search, filters, and sort)
-        await refreshPostingDetails(targetPostingId, { silent: true });
-      } else {
-        showToast({
-          type: "error",
-          title: "Approval Failed",
-          message: getLastError() || "Unable to approve Farmer application.",
-        });
+          postingsDirtyRef.current = true;
+          onContractCreated?.();
+
+          showToast({
+            type: "success",
+            title: "Application Approved",
+            message: "Farmer application approved successfully.",
+          });
+
+          // Refresh active Posting Details in place (preserving selected posting, search, filters, and sort)
+          await refreshPostingDetails(targetPostingId, { silent: true });
+        } else {
+          showToast({
+            type: "error",
+            title: "Approval Failed",
+            message:
+              result?.message ||
+              getLastError() ||
+              "Unable to approve Farmer application.",
+          });
+        }
+
+        return isSuccess ? result : null;
+      } finally {
+        actionInFlightRef.current = false;
       }
-
-      return result;
     };
 
 
@@ -1101,41 +1137,69 @@ export default function PostingsTab({
       application,
       declineData
     ) => {
+      if (actionInFlightRef.current || !application?.application_id) {
+        return null;
+      }
+
+      actionInFlightRef.current = true;
       const targetPostingId =
         application?.posting_id || postingDetails?.posting?.posting_id;
 
-      const result = await declineApplication(
-        application.application_id,
-        declineData,
-        targetPostingId,
-        { skipRefresh: true }
-      );
+      try {
+        const result = await declineApplication(
+          application.application_id,
+          declineData,
+          targetPostingId,
+          { skipRefresh: true }
+        );
 
-      if (result) {
-        // Close ONLY the Application Details modal; remain inside the same Posting Details page
-        setApplicationModal({
-          open: false,
-          application: null,
-        });
+        const isSuccess = Boolean(
+          result && !result.blocked && result.success !== false
+        );
 
-        postingsDirtyRef.current = true;
+        if (isSuccess) {
+          // Close ONLY the Application Details modal; remain inside the same Posting Details view
+          setApplicationModal({
+            open: false,
+            application: null,
+          });
 
-        showToast({
-          type: "success",
-          title: "Application Declined",
-          message: "Farmer application declined successfully.",
-        });
+          setPostingDetails((prev) => {
+            if (!prev?.posting) return prev;
+            return {
+              ...prev,
+              applications: (prev.applications || []).map((app) =>
+                app.application_id === application.application_id
+                  ? { ...app, application_status: "declined" }
+                  : app
+              ),
+            };
+          });
 
-        await refreshPostingDetails(targetPostingId, { silent: true });
-      } else {
-        showToast({
-          type: "error",
-          title: "Decline Failed",
-          message: getLastError() || "Unable to decline Farmer application.",
-        });
+          postingsDirtyRef.current = true;
+
+          showToast({
+            type: "success",
+            title: "Application Declined",
+            message: "Farmer application declined successfully.",
+          });
+
+          await refreshPostingDetails(targetPostingId, { silent: true });
+        } else {
+          showToast({
+            type: "error",
+            title: "Decline Failed",
+            message:
+              result?.message ||
+              getLastError() ||
+              "Unable to decline Farmer application.",
+          });
+        }
+
+        return isSuccess ? result : null;
+      } finally {
+        actionInFlightRef.current = false;
       }
-
-      return result;
     };
 
 
@@ -1815,7 +1879,7 @@ export default function PostingsTab({
 </div>
 
 
-      {isLoading ? (
+      {isLoading && postings.length === 0 ? (
         <div className="flex min-h-72 items-center justify-center rounded-2xl border border-slate-200 bg-white">
           <div className="text-center">
             <Loader2
@@ -1829,7 +1893,11 @@ export default function PostingsTab({
           </div>
         </div>
       ) : postings.length ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div
+          className={`grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 transition-opacity ${
+            isLoading ? "opacity-60" : ""
+          }`}
+        >
           {postings.map((posting) => (
             <PostingCard
               key={posting.posting_id}

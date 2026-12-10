@@ -1,7 +1,8 @@
 import logging
 import uuid
 from decimal import Decimal
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
+from zoneinfo import ZoneInfo
 
 from django.db import connection, transaction
 from django.utils import timezone
@@ -11,6 +12,7 @@ from .helpers import (
     get_offer_signature_url,
     persist_image_or_signature,
     require_drawn_signature,
+    resolve_signature_info,
 )
 from .selectors import (
     get_farmer_application_details,
@@ -19,6 +21,233 @@ from .selectors import (
 )
 
 logger = logging.getLogger(__name__)
+
+MANILA_TZ = ZoneInfo("Asia/Manila")
+MIN_BIDDING_DEADLINE_HOURS = 168  # 7 complete days
+MIN_BIDDING_DURATION_DAYS = 7
+MAX_BIDDING_DURATION_DAYS = 3650
+MIN_BIDDING_DEADLINE_ERROR = (
+    "Bidding deadline must be at least 7 days from the current date and time."
+)
+MIN_BIDDING_DURATION_ERROR = (
+    "Bidding Deadline must be at least 7 calendar days after the "
+    "Expected Harvest / Availability Date (11:59 PM Philippine Time)."
+)
+DURATION_DEADLINE_MISMATCH_ERROR = (
+    "Submitted Bidding Deadline does not match Expected Harvest / Availability Date "
+    "plus the selected Bidding Duration (11:59 PM Philippine Time)."
+)
+
+
+def parse_bidding_duration_days(raw_duration):
+    """
+    Validate an optional Bidding Duration in whole calendar days (minimum 7).
+    Rejects decimals, booleans, negative/zero values, and non-numeric strings.
+    """
+    if raw_duration is None or (isinstance(raw_duration, str) and not raw_duration.strip()):
+        return None
+
+    if isinstance(raw_duration, bool):
+        raise ValueError("Bidding duration must be a positive whole number of at least 7 days.")
+
+    if isinstance(raw_duration, float):
+        raise ValueError("Bidding duration must be a positive whole number (no decimals).")
+
+    if isinstance(raw_duration, int):
+        days = raw_duration
+    else:
+        text = str(raw_duration).strip()
+        if not text.lstrip("-").isdigit() or (text.startswith("-") and len(text) == 1):
+            raise ValueError(
+                "Bidding duration must be a positive whole number of at least 7 days."
+            )
+        days = int(text)
+
+    if days < MIN_BIDDING_DURATION_DAYS:
+        raise ValueError(
+            f"Bidding duration must be at least {MIN_BIDDING_DURATION_DAYS} calendar days."
+        )
+    if days > MAX_BIDDING_DURATION_DAYS:
+        raise ValueError(
+            f"Bidding duration cannot exceed {MAX_BIDDING_DURATION_DAYS} calendar days."
+        )
+    return days
+
+
+def parse_manila_date(raw_value, *, field_name="Date", required=False):
+    if raw_value is None or (isinstance(raw_value, str) and not raw_value.strip()):
+        if required:
+            raise ValueError(f"{field_name} is required.")
+        return None
+
+    if isinstance(raw_value, datetime):
+        dt = raw_value.astimezone(MANILA_TZ) if raw_value.tzinfo else raw_value.replace(tzinfo=MANILA_TZ)
+        return dt.date()
+    if isinstance(raw_value, date):
+        return raw_value
+
+    text = str(raw_value).strip().split("T")[0].split(" ")[0]
+    try:
+        return date.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(f"Please enter a valid {field_name}.") from exc
+
+
+def compute_auto_bidding_deadline(availability_date, duration_days=MIN_BIDDING_DURATION_DAYS):
+    """
+    Established GRAINRISE contract date-to-datetime convention:
+    Convert a calendar date deadline (availability_date + duration_days)
+    to end-of-day Philippine Time (23:59:59 Asia/Manila).
+    """
+    deadline_date = availability_date + timedelta(days=duration_days)
+    return datetime(
+        deadline_date.year,
+        deadline_date.month,
+        deadline_date.day,
+        23,
+        59,
+        59,
+        tzinfo=MANILA_TZ,
+    )
+
+
+def parse_manila_datetime(raw_deadline):
+    """
+    Parse a datetime/date input into a timezone-aware Asia/Manila datetime
+    without applying business threshold checks.
+    """
+    if raw_deadline is None or (isinstance(raw_deadline, str) and not raw_deadline.strip()):
+        raise ValueError("Bidding Deadline is required.")
+
+    if isinstance(raw_deadline, datetime):
+        if raw_deadline.tzinfo is not None:
+            return raw_deadline.astimezone(MANILA_TZ)
+        return raw_deadline.replace(tzinfo=MANILA_TZ)
+
+    if isinstance(raw_deadline, date):
+        return datetime(
+            raw_deadline.year,
+            raw_deadline.month,
+            raw_deadline.day,
+            23,
+            59,
+            59,
+            tzinfo=MANILA_TZ,
+        )
+
+    text = str(raw_deadline).strip()
+    if not text:
+        raise ValueError("Bidding Deadline is required.")
+
+    iso_candidate = f"{text[:-1]}+00:00" if text.endswith(("Z", "z")) else text
+
+    if len(iso_candidate) == 10:
+        try:
+            parsed_date = date.fromisoformat(iso_candidate)
+        except ValueError as exc:
+            raise ValueError("Please enter a valid Bidding Deadline.") from exc
+        return datetime(
+            parsed_date.year,
+            parsed_date.month,
+            parsed_date.day,
+            23,
+            59,
+            59,
+            tzinfo=MANILA_TZ,
+        )
+
+    try:
+        parsed_dt = datetime.fromisoformat(iso_candidate)
+    except ValueError as exc:
+        raise ValueError("Please enter a valid Bidding Deadline.") from exc
+
+    if parsed_dt.tzinfo is not None:
+        return parsed_dt.astimezone(MANILA_TZ)
+    return parsed_dt.replace(tzinfo=MANILA_TZ)
+
+
+def parse_and_validate_bidding_deadline(
+    raw_deadline,
+    *,
+    availability_date=None,
+    duration_days=None,
+    reference_now=None,
+):
+    """
+    Validate a Farmer Open Bidding deadline in Asia/Manila timezone:
+    1. When availability_date is supplied:
+       - Minimum deadline is availability_date + 7 calendar days (NOT fixed at 7;
+         any whole-day duration >= 7 calendar days is permitted, e.g. 7, 14, 21,
+         30, 45, 60 days).
+       - If duration_days is supplied alongside raw_deadline, verifies exact
+         consistency with (availability_date + duration_days) at 11:59:59 PM
+         Asia/Manila (explicit precision policy: accepts 23:59:59 or 23:59:00
+         on that exact Philippine calendar date; rejects mismatches without
+         silently rewriting).
+       - If raw_deadline is supplied without duration_days, enforces
+         submitted_date >= availability_date + 7 calendar days and the
+         11:59 PM Asia/Manila convention.
+    2. Always enforces the separate approved minimum of 168 full hours from
+       the current Asia/Manila time.
+    """
+    now_manila = (
+        reference_now.astimezone(MANILA_TZ)
+        if reference_now is not None
+        else timezone.now().astimezone(MANILA_TZ)
+    ).replace(microsecond=0)
+
+    has_raw_deadline = raw_deadline is not None and (
+        not isinstance(raw_deadline, str) or bool(raw_deadline.strip())
+    )
+
+    if availability_date is not None:
+        min_deadline_date = availability_date + timedelta(days=MIN_BIDDING_DURATION_DAYS)
+
+        if duration_days is not None:
+            expected_manila = compute_auto_bidding_deadline(availability_date, duration_days)
+            if has_raw_deadline:
+                submitted_manila = parse_manila_datetime(raw_deadline)
+                matches_expected = (
+                    submitted_manila.date() == expected_manila.date()
+                    and submitted_manila.hour == 23
+                    and submitted_manila.minute == 59
+                    and submitted_manila.second in (0, 59)
+                )
+                if not matches_expected:
+                    raise ValueError(DURATION_DEADLINE_MISMATCH_ERROR)
+            deadline_manila = expected_manila
+        elif has_raw_deadline:
+            submitted_manila = parse_manila_datetime(raw_deadline)
+            if submitted_manila.date() < min_deadline_date:
+                raise ValueError(MIN_BIDDING_DURATION_ERROR)
+            if not (
+                submitted_manila.hour == 23
+                and submitted_manila.minute == 59
+                and submitted_manila.second in (0, 59)
+            ):
+                raise ValueError(
+                    "Bidding Deadline must follow the 11:59 PM Philippine Time convention."
+                )
+            deadline_manila = datetime(
+                submitted_manila.year,
+                submitted_manila.month,
+                submitted_manila.day,
+                23,
+                59,
+                59,
+                tzinfo=MANILA_TZ,
+            )
+        else:
+            raise ValueError("Bidding Deadline is required.")
+    else:
+        deadline_manila = parse_manila_datetime(raw_deadline)
+
+    min_allowed = now_manila + timedelta(hours=MIN_BIDDING_DEADLINE_HOURS)
+
+    if deadline_manila < min_allowed:
+        raise ValueError(MIN_BIDDING_DEADLINE_ERROR)
+
+    return deadline_manila
 
 
 # ============================================================
@@ -278,36 +507,106 @@ def create_farmer_bidding(farm_profile_id, data):
     farm_product_id = data.get("farm_product_id")
     quantity = data.get("quantity_open_for_bidding_kg") or data.get("quantity_open_kg")
     min_price = data.get("minimum_acceptable_price_per_kg") or data.get("minimum_price_per_kg")
+    expected_availability_raw = data.get("expected_availability_date")
+    duration_days_raw = data.get("bidding_duration_days")
     deadline = data.get("bidding_deadline") or data.get("bidding_deadline_at")
     fulfillment_date = data.get("preferred_fulfillment_date") or data.get("proposed_fulfillment_date")
-    fulfillment_method = data.get("fulfillment_method") or "Buyer Pickup"
+    raw_fulfillment_method = str(data.get("fulfillment_method") or "Buyer Pickup").strip()
+    fulfillment_method_map = {
+        "buyer_pickup": "Buyer Pickup",
+        "buyer pickup": "Buyer Pickup",
+        "farmer_delivery": "Farmer Delivery",
+        "farmer delivery": "Farmer Delivery",
+    }
+    fulfillment_method = fulfillment_method_map.get(raw_fulfillment_method.lower())
+    if not fulfillment_method:
+        raise ValueError("Fulfillment method must be Buyer Pickup or Farmer Delivery.")
+
     terms = str(data.get("additional_terms") or "").strip()
-    notes = str(data.get("notes_to_buyers") or "").strip()
+    notes = str(data.get("notes_to_buyers") or data.get("notes_to_millers") or "").strip()
 
     if not farm_product_id:
         raise ValueError("Please select a farm product for bidding.")
     try:
-        qty_dec = Decimal(str(quantity))
+        qty_clean = str(quantity).replace(",", "").strip() if quantity is not None else ""
+        qty_dec = Decimal(qty_clean)
         if qty_dec <= 0:
             raise ValueError("Bidding quantity must be greater than zero.")
+    except ValueError:
+        raise
     except Exception:
         raise ValueError("Invalid bidding quantity.")
 
     min_price_dec = None
-    if min_price:
+    if min_price not in (None, ""):
         try:
-            min_price_dec = Decimal(str(min_price))
-            if min_price_dec < 0:
-                raise ValueError("Minimum price cannot be negative.")
+            price_clean = str(min_price).replace(",", "").strip()
+            min_price_dec = Decimal(price_clean)
+            if min_price_dec <= 0:
+                raise ValueError("Minimum Acceptable Price must be greater than zero.")
+        except ValueError:
+            raise
         except Exception:
             raise ValueError("Invalid minimum acceptable price.")
 
+    now_manila = timezone.now().astimezone(MANILA_TZ).replace(microsecond=0)
+    today_manila = now_manila.date()
+
+    # Validate Bidding Duration (optional; minimum 7 whole calendar days)
+    duration_days = parse_bidding_duration_days(duration_days_raw)
+
+    # Validate Expected Harvest / Availability Date in Asia/Manila
+    availability_date = parse_manila_date(
+        expected_availability_raw,
+        field_name="Expected Harvest / Availability Date",
+        required=False,
+    )
+    if availability_date is not None and availability_date < today_manila:
+        raise ValueError("Expected Harvest / Availability Date cannot be in the past.")
+
+    # Enforce minimum 7 calendar days after availability_date (supporting any duration >= 7
+    # at 11:59:59 PM Asia/Manila) AND minimum 168 full hours from current Asia/Manila time.
+    deadline_manila = parse_and_validate_bidding_deadline(
+        deadline,
+        availability_date=availability_date,
+        duration_days=duration_days,
+        reference_now=now_manila,
+    )
+    dl_val = deadline_manila.strftime("%Y-%m-%d %H:%M:%S")
+
+    # Validate Preferred Fulfillment Date: never in the past, and on or after
+    # the calculated Bidding Deadline's Philippine calendar date.
+    if fulfillment_date not in (None, ""):
+        parsed_ful_date = parse_manila_date(
+            fulfillment_date,
+            field_name="Preferred Fulfillment Date",
+            required=True,
+        )
+        if parsed_ful_date < today_manila:
+            raise ValueError("Preferred Fulfillment Date cannot be in the past.")
+        if parsed_ful_date < deadline_manila.date():
+            raise ValueError(
+                "Preferred Fulfillment Date must be on or after the Bidding Deadline date."
+            )
+        if availability_date is not None and parsed_ful_date < availability_date:
+            raise ValueError(
+                "Expected Availability Date cannot be later than the Preferred Fulfillment Date."
+            )
+        ful_date_val = parsed_ful_date.isoformat()
+    else:
+        ful_date_val = deadline_manila.date().isoformat()
+
     with transaction.atomic():
         with connection.cursor() as cursor:
-            # Check product stock
+            # Check product ownership, status, own-farm eligibility, harvest date, and stock
             cursor.execute(
                 """
-                SELECT farm_product_id, stock_quantity_kg, product_status
+                SELECT
+                    farm_product_id,
+                    stock_quantity_kg,
+                    product_status,
+                    source_type,
+                    harvest_acquisition_date
                 FROM existing_grainrise_farmer_products
                 WHERE farm_product_id = %s AND farm_profile_id = %s
                 FOR UPDATE
@@ -317,30 +616,42 @@ def create_farmer_bidding(farm_profile_id, data):
             prod_row = cursor.fetchone()
             if not prod_row:
                 raise ValueError("Selected product not found or does not belong to your farm.")
-            if prod_row[2] != "active":
+            if str(prod_row[2] or "").strip().lower() != "active":
                 raise ValueError("Selected product is not currently active.")
+            normalized_source = str(prod_row[3] or "").strip().lower().replace(" ", "_")
+            if normalized_source and normalized_source != "own_farm":
+                raise ValueError("Only own-farm Inventory products are eligible for Open Bidding.")
+
+            product_harvest_date = prod_row[4]
+            if (
+                availability_date is not None
+                and isinstance(product_harvest_date, date)
+                and product_harvest_date > today_manila
+                and availability_date < product_harvest_date
+            ):
+                raise ValueError(
+                    "Expected Harvest / Availability Date cannot be earlier than the product's scheduled harvest date."
+                )
 
             stock_qty = Decimal(str(prod_row[1]))
 
             cursor.execute(
                 """
-                SELECT COALESCE(SUM(committed_quantity_kg - released_quantity_kg), 0)
+                SELECT COALESCE(SUM(GREATEST(committed_quantity_kg - released_quantity_kg, 0)), 0)
                 FROM existing_grainrise_farmer_inventory_commitments
                 WHERE farm_product_id = %s AND commitment_status = 'Active'
                 """,
                 [farm_product_id],
             )
             committed_sum = Decimal(str(cursor.fetchone()[0]))
-            avail_stock = stock_qty - committed_sum
+            avail_stock = max(Decimal("0"), stock_qty - committed_sum)
 
+            if avail_stock <= 0:
+                raise ValueError("Selected product has no available uncommitted stock for Open Bidding.")
             if qty_dec > avail_stock:
                 raise ValueError(f"Open bidding quantity ({qty_dec} kg) exceeds available uncommitted stock ({avail_stock} kg).")
 
-            bid_code = f"BID-{date.today().year}-{uuid.uuid4().hex[:6].upper()}"
-            dl_val = str(deadline or f"{date.today().year}-12-31 23:59:59").replace("T", " ")
-            if len(dl_val) == 10:
-                dl_val = f"{dl_val} 23:59:59"
-            ful_date_val = str(fulfillment_date or date.today().isoformat()).split("T")[0]
+            bid_code = f"BID-{timezone.now().astimezone(MANILA_TZ).year}-{uuid.uuid4().hex[:6].upper()}"
 
             cursor.execute(
                 """
@@ -407,7 +718,7 @@ def accept_bidding_offer(farm_profile_id, offer_id, signature=None):
                     o.offered_quantity_kg, o.offered_price_per_kg,
                     o.proposed_fulfillment_date, o.fulfillment_method,
                     o.proposed_terms, o.offer_status, o.updated_at, o.created_at,
-                    b.quantity_open_kg, b.bidding_status, b.farm_product_id,
+                    b.quantity_open_kg, b.bidding_status, b.bidding_deadline_at, b.farm_product_id,
                     sp.business_name,
                     sp.street_address AS sp_street, sp.barangay AS sp_barangay,
                     sp.municipality AS sp_municipality, sp.province AS sp_province,
@@ -435,7 +746,7 @@ def accept_bidding_offer(farm_profile_id, offer_id, signature=None):
                 offered_qty, offered_price,
                 ful_date, ful_method, proposed_terms, offer_status,
                 offer_updated_at, offer_created_at,
-                open_qty, bidding_status, farm_product_id,
+                open_qty, bidding_status, bidding_deadline_at, farm_product_id,
                 business_name,
                 sp_street, sp_barangay, sp_municipality, sp_province, sp_postal,
                 farm_street, farm_municipality, farm_province, farm_postal, farm_barangay,
@@ -443,19 +754,32 @@ def accept_bidding_offer(farm_profile_id, offer_id, signature=None):
 
             if offer_status != "Pending":
                 raise ValueError(f"Offer cannot be accepted because its status is already '{offer_status}'.")
-            if bidding_status != "open":
+            if str(bidding_status or "").strip().lower() != "open":
                 raise ValueError(f"Bidding is already '{bidding_status}'.")
 
-            # Check remaining quantity
+            if bidding_deadline_at is not None:
+                dl_manila = (
+                    bidding_deadline_at.astimezone(MANILA_TZ)
+                    if getattr(bidding_deadline_at, "tzinfo", None)
+                    else bidding_deadline_at.replace(tzinfo=MANILA_TZ)
+                )
+                if dl_manila <= timezone.now().astimezone(MANILA_TZ):
+                    raise ValueError("Cannot accept offer because the bidding deadline has already expired.")
+
+            # Ensure bidding has not already been awarded to another offer
             cursor.execute(
                 """
-                SELECT COALESCE(SUM(offered_quantity_kg), 0)
+                SELECT COUNT(*), COALESCE(SUM(offered_quantity_kg), 0)
                 FROM existing_grainrise_farmer_bidding_offers
                 WHERE bidding_id = %s AND offer_status = 'Accepted'
                 """,
                 [bidding_id],
             )
-            already_accepted = Decimal(str(cursor.fetchone()[0]))
+            accepted_count, already_accepted_raw = cursor.fetchone()
+            if int(accepted_count or 0) > 0:
+                raise ValueError("This bidding has already been awarded to an accepted offer.")
+
+            already_accepted = Decimal(str(already_accepted_raw or 0))
             remaining_qty = Decimal(str(open_qty)) - already_accepted
             offered_qty_dec = Decimal(str(offered_qty))
 
@@ -721,14 +1045,34 @@ def sign_contract(farm_profile_id, contract_id, signature):
     except (TypeError, ValueError):
         raise ValueError("Invalid Contract ID.")
 
-    stored_sig = persist_image_or_signature(
-        sig,
-        subfolder="contract_signatures/farmer",
-        owner_id=farm_profile_id,
-    )
-
     with transaction.atomic():
         with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT contract_id, contract_status, farmer_signature, farmer_signed_at
+                FROM existing_grainrise_farmer_contracts
+                WHERE contract_id = %s AND farm_profile_id = %s
+                FOR UPDATE
+                """,
+                [cid_int, farm_profile_id],
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError("Contract was not found or does not belong to your farm.")
+
+            if str(row[1] or "").strip().lower() not in {"active", "void requested", "void_requested"}:
+                raise ValueError("This contract is closed and can no longer be signed.")
+
+            existing_sig_info = resolve_signature_info(row[2], row[3])
+            if existing_sig_info["status"] == "signed":
+                raise ValueError("This contract has already been signed by the Farmer.")
+
+            stored_sig = persist_image_or_signature(
+                sig,
+                subfolder="contract_signatures/farmer",
+                owner_id=farm_profile_id,
+            )
+
             cursor.execute(
                 """
                 UPDATE existing_grainrise_farmer_contracts

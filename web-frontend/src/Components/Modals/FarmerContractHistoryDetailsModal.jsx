@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useState,
 } from "react";
 
 import {
@@ -10,6 +11,7 @@ import {
   Building2,
   CalendarDays,
   CheckCircle2,
+  Download,
   FileSignature,
   FileText,
   Loader2,
@@ -18,6 +20,12 @@ import {
   Scale,
   X,
 } from "lucide-react";
+
+import ContractSignatureCard from "../Minor-Components/ContractSignatureCard";
+import {
+  deriveSignatureStatus,
+  downloadContractPdf,
+} from "../../utils/contractPdfGenerator";
 
 
 // ============================================================
@@ -748,6 +756,7 @@ export default function FarmerContractHistoryDetailsModal({
   isLoading = false,
   onClose,
 }) {
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   // =========================================================
   // BODY SCROLL LOCK
@@ -845,20 +854,31 @@ export default function FarmerContractHistoryDetailsModal({
   // DERIVED VALUES
   // =========================================================
 
-  const farmerSigned =
-    Boolean(
-      contract?.farmer_signed_at
-      ||
-      contract?.farmer_signature_path
-    );
+  const farmerSignatureUrl =
+    contract?.farmer_signature_path || contract?.farmer_signature || "";
 
+  const millerSignatureUrl =
+    contract?.miller_signature_path || contract?.miller_signature || "";
 
-  const millerSigned =
-    Boolean(
-      contract?.miller_signed_at
-      ||
-      contract?.miller_signature_path
-    );
+  const farmerSignatureStatus = deriveSignatureStatus(
+    contract?.farmer_signature_status,
+    farmerSignatureUrl
+  );
+
+  const millerSignatureStatus = deriveSignatureStatus(
+    contract?.miller_signature_status,
+    millerSignatureUrl
+  );
+
+  const handleDownloadPdf = async () => {
+    if (!contract || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    try {
+      await downloadContractPdf(contract);
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
 
 
   const farmAddress =
@@ -1552,46 +1572,25 @@ export default function FarmerContractHistoryDetailsModal({
                   FileSignature
                 }
                 title="Electronic Signatures"
-                description="Recorded signature status of both parties."
+                description="Authentic electronic signatures are obscured by default for privacy. Click the eye icon on each signature to reveal or hide it."
               >
 
-                <DetailItem
+                <ContractSignatureCard
                   label="Farmer Signature"
-                  value={
-                    farmerSigned
-                      ? "Signed"
-                      : "Not Signed"
-                  }
+                  partyName={contract.farmer_name || contract.farm_name || "Farmer"}
+                  signatureUrl={farmerSignatureUrl}
+                  signatureStatus={farmerSignatureStatus}
+                  signedAt={contract.farmer_signed_at}
+                  resetKey={`history-${open}-${contract.contract_id}`}
                 />
 
-
-                <DetailItem
-                  label="Farmer Signed At"
-                  value={
-                    formatDateTime(
-                      contract.farmer_signed_at
-                    )
-                  }
-                />
-
-
-                <DetailItem
+                <ContractSignatureCard
                   label="Miller Signature"
-                  value={
-                    millerSigned
-                      ? "Signed"
-                      : "Not Signed"
-                  }
-                />
-
-
-                <DetailItem
-                  label="Miller Signed At"
-                  value={
-                    formatDateTime(
-                      contract.miller_signed_at
-                    )
-                  }
+                  partyName={millerBusinessName !== "—" ? millerBusinessName : contract.miller_name}
+                  signatureUrl={millerSignatureUrl}
+                  signatureStatus={millerSignatureStatus}
+                  signedAt={contract.miller_signed_at}
+                  resetKey={`history-${open}-${contract.contract_id}`}
                 />
 
               </DetailSection>
@@ -1719,6 +1718,29 @@ export default function FarmerContractHistoryDetailsModal({
           )}
 
         </div>
+
+        {!isLoading && contract && (
+          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-slate-200 bg-white px-5 py-4 sm:px-6">
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isDownloadingPdf}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            >
+              {isDownloadingPdf ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  Generating PDF...
+                </>
+              ) : (
+                <>
+                  <Download size={15} />
+                  Download Copy
+                </>
+              )}
+            </button>
+          </div>
+        )}
 
       </div>
 

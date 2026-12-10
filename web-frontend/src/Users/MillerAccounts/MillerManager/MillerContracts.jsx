@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
+  FileText,
+  Gavel,
+  Hourglass,
   Loader2,
   MapPin,
   MessageCircle,
@@ -9,6 +12,10 @@ import {
 } from "lucide-react";
 
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
+import ContractSignatureCard from "../../../Components/Minor-Components/ContractSignatureCard";
+import Dropdown from "../../../Components/Minor-Components/Dropdown";
+import PaginationControls from "../../../Components/Minor-Components/PaginationControls";
+import SortByDropdown from "../../../Components/Minor-Components/SortByDropdown";
 import Tabs from "../../../Components/Minor-Components/Tabs";
 import Toast from "../../../Components/Modals/Toast";
 import useToast from "../../../Components/hooks/useToast";
@@ -31,15 +38,6 @@ const PRODUCT_TYPES = [
   { value: "milled_rice", label: "Milled Rice" },
 ];
 
-const BIDDING_STATUSES = [
-  { value: "", label: "All Statuses" },
-  { value: "open", label: "Open" },
-  { value: "awarded", label: "Awarded" },
-  { value: "closed", label: "Closed" },
-  { value: "cancelled", label: "Cancelled" },
-  { value: "expired", label: "Expired" },
-];
-
 const SORT_OPTIONS = [
   { value: "deadline", label: "Deadline: Soonest" },
   { value: "newest", label: "Newest" },
@@ -49,21 +47,23 @@ const SORT_OPTIONS = [
   { value: "nearest", label: "Nearest Location" },
 ];
 
+const BIDDINGS_PER_PAGE = 8;
+
 const STATUS_STYLES = {
-  Open: "bg-emerald-100 text-emerald-700",
-  "Ending Soon": "bg-amber-100 text-amber-700",
-  Awarded: "bg-blue-100 text-blue-700",
-  Closed: "bg-slate-100 text-slate-600",
-  Cancelled: "bg-red-100 text-red-700",
-  Expired: "bg-orange-100 text-orange-700",
+  Open: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
+  "Ending Soon": "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+  Awarded: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300",
+  Closed: "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
+  Cancelled: "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300",
+  Expired: "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950/60 dark:text-orange-300",
 };
 
 const OFFER_STATUS_STYLES = {
-  pending: "border-amber-200 bg-amber-50 text-amber-700",
-  submitted: "border-amber-200 bg-amber-50 text-amber-700",
-  accepted: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  declined: "border-red-200 bg-red-50 text-red-700",
-  withdrawn: "border-slate-200 bg-slate-100 text-slate-600",
+  pending: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+  submitted: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+  accepted: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
+  declined: "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300",
+  withdrawn: "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
 };
 
 
@@ -153,41 +153,40 @@ function isPendingOfferStatus(status) {
 // SMALL UI HELPERS
 // ============================================================
 
-function FilterSelect({ value, onChange, options, ariaLabel }) {
-  return (
-    <div className="relative">
-      <select
-        value={value}
-        aria-label={ariaLabel}
-        onChange={(event) => onChange(event.target.value)}
-        className="appearance-none rounded-xl border border-gray-200 bg-white px-3.5 py-2 pr-8 text-sm font-medium text-gray-700 outline-none transition focus:border-[#0B5D1E] focus:ring-1 focus:ring-[#0B5D1E] cursor-pointer"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">
-        ▾
-      </span>
-    </div>
-  );
-}
-
 function InfoItem({ label, value }) {
   return (
     <div>
       <p className="text-xs font-medium text-slate-400">{label}</p>
-      <p className="mt-1 break-words text-sm font-semibold text-slate-800">{value || "—"}</p>
+      <p className="mt-1 break-words text-sm font-semibold text-slate-800 dark:text-slate-100">
+        {value || "—"}
+      </p>
     </div>
   );
 }
 
-function EmptyState({ children }) {
+function EmptyState({ title, description, hasFilters = false, onClearFilters }) {
   return (
-    <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-16 text-center">
-      <p className="text-sm font-semibold text-gray-500">{children}</p>
+    <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center dark:border-slate-700 dark:bg-slate-900">
+      <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-[#0B5D1E] dark:bg-emerald-950/60 dark:text-emerald-300">
+        <Gavel size={20} />
+      </div>
+      <p className="text-base font-bold text-slate-800 dark:text-slate-100">
+        {title}
+      </p>
+      {description ? (
+        <p className="mx-auto mt-1.5 max-w-md text-sm leading-6 text-slate-500 dark:text-slate-400">
+          {description}
+        </p>
+      ) : null}
+      {hasFilters && onClearFilters ? (
+        <button
+          type="button"
+          onClick={onClearFilters}
+          className="mt-4 inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        >
+          Clear Filters
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -200,21 +199,19 @@ function EmptyState({ children }) {
 function BiddingOfferCard({ offer, onView }) {
   const statusLabel = biddingStatusLabel(offer);
   const urgent = statusLabel === "Ending Soon";
+  const offersCount = Number(offer.offers_count ?? offer.offers_received ?? 0);
 
   return (
-    <article className="flex flex-col justify-between space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300 hover:shadow-md">
-      <div className="space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              {offer.bidding_code || `BID-${offer.bidding_id}`}
-            </p>
-            <h3 className="truncate text-lg font-bold text-gray-900">
-              {offer.farmer_name || "Farmer"}
-            </h3>
-          </div>
+    <article className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-slate-300 hover:shadow-md dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-600">
+      {/* MAIN CONTENT */}
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        {/* ID + STATUS */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-[#0B5D1E] dark:bg-emerald-950/60 dark:text-emerald-300">
+            {offer.bidding_code || `BID-${offer.bidding_id}`}
+          </span>
           <span
-            className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+            className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
               STATUS_STYLES[statusLabel] || STATUS_STYLES.Closed
             }`}
           >
@@ -222,101 +219,149 @@ function BiddingOfferCard({ offer, onView }) {
           </span>
         </div>
 
-        <p className="flex items-start gap-1 text-xs text-gray-500">
-          <MapPin size={13} className="mt-0.5 shrink-0" />
-          <span>
-            {offer.farm_name || "Registered Farm"}
-            {farmAddress(offer) ? ` • ${farmAddress(offer)}` : ""}
-          </span>
-        </p>
-
+        {/* PRODUCT */}
         <div className="flex items-center gap-3">
           {offer.product_image ? (
             <img
               src={offer.product_image}
               alt={offer.rice_variety || "Bidding product"}
-              className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover"
+              className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover dark:border-slate-700"
             />
           ) : (
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 px-1 text-center text-[9px] text-slate-400">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 px-1 text-center text-[9px] font-medium text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500">
               No Photo
             </div>
           )}
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
               {productTypeLabel(offer.product_type)}
             </p>
-            <p className="truncate text-base font-bold text-gray-900">
+            <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
               {offer.rice_variety || "Rice Product"}
-              {offer.product_grade ? `, ${offer.product_grade}` : ""}
             </p>
+            {offer.product_grade ? (
+              <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                {offer.product_grade}
+              </p>
+            ) : null}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
+        {/* FARMER & FARM */}
+        <div className="space-y-0.5">
+          <p className="truncate text-xs font-bold text-slate-800 dark:text-slate-200">
+            {offer.farmer_name || "Farmer"}
+          </p>
+          <p className="flex items-start gap-1 text-xs text-slate-500 dark:text-slate-400">
+            <MapPin size={12} className="mt-0.5 shrink-0 text-slate-400" />
+            <span className="line-clamp-2">
+              {offer.farm_name || "Registered Farm"}
+              {farmAddress(offer) ? ` • ${farmAddress(offer)}` : ""}
+            </span>
+          </p>
+        </div>
+
+        {/* QUANTITY + MIN PRICE */}
+        <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/70">
           <div>
-            <p className="text-xs text-gray-500">Available Qty</p>
-            <p className="text-sm font-bold text-gray-900">
-              {formatQuantity(offer.available_quantity_kg)}
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Open for Bidding
             </p>
-          </div>
-          <div>
-            <p className="text-xs text-gray-500">Open for Bidding</p>
-            <p className="text-sm font-bold text-gray-900">
+            <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
               {formatQuantity(offer.quantity_open_for_bidding_kg)}
             </p>
           </div>
-          <div className="col-span-2 border-t border-slate-200 pt-2">
-            <p className="text-xs text-gray-500">Minimum Acceptable Price</p>
-            <p className="text-sm font-bold text-gray-900">
-              {formatPeso(offer.minimum_acceptable_price_per_kg)}
-              {offer.minimum_acceptable_price_per_kg ? (
-                <span className="text-xs font-medium text-gray-500">/kg</span>
-              ) : null}
+          <div>
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Min. Price / kg
             </p>
+            <p className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+              {offer.minimum_acceptable_price_per_kg
+                ? formatPeso(offer.minimum_acceptable_price_per_kg)
+                : "—"}
+            </p>
+          </div>
+          <div className="col-span-2 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2 dark:border-slate-700">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Available Stock
+            </span>
+            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+              {formatQuantity(offer.available_quantity_kg)}
+            </span>
           </div>
         </div>
 
-        <div className="space-y-1 text-xs">
+        {/* DATES */}
+        <div className="mt-auto space-y-1.5 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-gray-500">Availability:</span>
-            <span className="text-right font-semibold text-gray-800">
+            <span className="text-slate-500 dark:text-slate-400">Availability</span>
+            <span className="text-right font-semibold text-slate-800 dark:text-slate-200">
               {formatDate(offer.expected_availability_date)}
             </span>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className={urgent ? "font-semibold text-red-600" : "text-gray-500"}>
-              Deadline:
+            <span
+              className={`flex items-center gap-1 ${
+                urgent
+                  ? "font-semibold text-red-600 dark:text-red-400"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              <Hourglass size={11} />
+              Deadline
             </span>
-            <span className={`text-right font-semibold ${urgent ? "text-red-600" : "text-gray-800"}`}>
+            <span
+              className={`text-right font-semibold ${
+                urgent
+                  ? "text-red-600 dark:text-red-400"
+                  : "text-slate-800 dark:text-slate-200"
+              }`}
+            >
               {formatDate(offer.bidding_deadline, true)}
             </span>
           </div>
         </div>
-
-        {offer.own_offer_status ? (
-          <div className="rounded-xl border border-slate-200 px-3 py-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-500">Your Offer</span>
-              <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                  OFFER_STATUS_STYLES[offer.own_offer_status] || OFFER_STATUS_STYLES.withdrawn
-                }`}
-              >
-                {titleCase(offer.own_offer_status)}
-              </span>
-            </div>
-          </div>
-        ) : null}
       </div>
 
-      <button
-        type="button"
-        onClick={() => onView(offer)}
-        className="w-full rounded-xl border border-[#0B5D1E] py-2 text-sm font-bold text-[#0B5D1E] transition hover:bg-emerald-50 cursor-pointer"
-      >
-        View Details
-      </button>
+      {/* FOOTER */}
+      <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/40">
+        {offer.own_offer_status ? (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Your Offer
+            </span>
+            <span
+              className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                OFFER_STATUS_STYLES[offer.own_offer_status] || OFFER_STATUS_STYLES.withdrawn
+              }`}
+            >
+              {titleCase(offer.own_offer_status)}
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <FileText
+              size={14}
+              className={
+                offersCount > 0
+                  ? "text-[#0B5D1E] dark:text-emerald-400"
+                  : "text-slate-400"
+              }
+            />
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+              {offersCount} {offersCount === 1 ? "Offer" : "Offers"}
+            </span>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => onView(offer)}
+          className="shrink-0 rounded-lg border border-[#0B5D1E] bg-white px-3.5 py-1.5 text-xs font-bold text-[#0B5D1E] transition hover:bg-emerald-50 cursor-pointer dark:border-emerald-500 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/50"
+        >
+          View Details
+        </button>
+      </div>
     </article>
   );
 }
@@ -587,6 +632,17 @@ function BiddingDetailsView({
             <InfoItem label="Last Signed / Updated" value={formatDate(bidding.miller_signed_at, true)} />
           </div>
 
+          <div className="mt-4 max-w-md">
+            <ContractSignatureCard
+              label="Miller Electronic Signature"
+              partyName={bidding.own_offer_branch_name || "Your Submitted Offer"}
+              signatureUrl={bidding.miller_signature_path || bidding.miller_signature}
+              signatureStatus={bidding.miller_signature_status}
+              signedAt={bidding.miller_signed_at}
+              resetKey={`${bidding.bidding_id}-${bidding.own_offer_id}`}
+            />
+          </div>
+
           {bidding.own_offer_withdrawal_reason ? (
             <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
               <strong className="text-slate-700">Status Note:</strong>{" "}
@@ -681,10 +737,10 @@ export default function MillerContracts() {
   const [productType, setProductType] = useState("");
   const [variety, setVariety] = useState("");
   const [farmerLocation, setFarmerLocation] = useState("");
-  const [biddingStatus, setBiddingStatus] = useState("");
   const [deadline, setDeadline] = useState("");
   const [sortBy, setSortBy] = useState("deadline");
   const [branchFilter, setBranchFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
 
   const [biddingDetails, setBiddingDetails] = useState(null);
   const [offerModal, setOfferModal] = useState({ open: false, mode: "create" });
@@ -733,7 +789,6 @@ export default function MillerContracts() {
       productType,
       variety,
       farmerLocation,
-      biddingStatus,
       deadline,
       sortBy,
     ]);
@@ -742,6 +797,7 @@ export default function MillerContracts() {
     }
     biddingsDirtyRef.current = false;
     lastBiddingsFilterKeyRef.current = filterKey;
+    setCurrentPage(1);
 
     loadBiddingOffers({
       branch_id: branchFilter,
@@ -749,7 +805,6 @@ export default function MillerContracts() {
       product_type: productType,
       rice_variety: variety,
       farmer_location: farmerLocation,
-      status: biddingStatus,
       bidding_deadline: deadline,
       sort_by: sortBy,
     });
@@ -761,7 +816,6 @@ export default function MillerContracts() {
     productType,
     variety,
     farmerLocation,
-    biddingStatus,
     deadline,
     sortBy,
     loadBiddingOffers,
@@ -803,6 +857,36 @@ export default function MillerContracts() {
       })),
     ];
   }, [branches]);
+
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+      debouncedSearch ||
+      branchFilter ||
+      productType ||
+      variety ||
+      farmerLocation ||
+      deadline
+  );
+
+  const handleClearFilters = () => {
+    setSearch("");
+    setDebouncedSearch("");
+    setBranchFilter("");
+    setProductType("");
+    setVariety("");
+    setFarmerLocation("");
+    setDeadline("");
+    setSortBy("deadline");
+    setCurrentPage(1);
+    biddingsDirtyRef.current = true;
+  };
+
+  const totalPages = Math.max(1, Math.ceil(biddingOffers.length / BIDDINGS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedBiddingOffers = useMemo(() => {
+    const startIndex = (safeCurrentPage - 1) * BIDDINGS_PER_PAGE;
+    return biddingOffers.slice(startIndex, startIndex + BIDDINGS_PER_PAGE);
+  }, [biddingOffers, safeCurrentPage]);
 
   const refreshDetails = async (biddingId) => {
     const data = await loadBiddingDetails(biddingId);
@@ -897,10 +981,10 @@ export default function MillerContracts() {
             { label: activeTabLabel },
           ]}
         />
-        <h2 className="text-[clamp(1.75rem,2.5vw,2.25rem)] font-bold tracking-tight text-slate-900">
+        <h2 className="text-[clamp(2rem,3vw,2.5rem)] font-extrabold tracking-[-0.03em] text-slate-900 dark:text-slate-100">
           Contracts
         </h2>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-slate-500 dark:text-slate-400">
           Review Farmer biddings, publish procurement postings, and track active supply contracts.
         </p>
       </div>
@@ -910,7 +994,7 @@ export default function MillerContracts() {
 
       {/* ERROR BANNER */}
       {error && activeTab === "bidding" ? (
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
           <span>{error}</span>
           <button type="button" onClick={clearError} className="font-bold cursor-pointer">
             ×
@@ -920,11 +1004,11 @@ export default function MillerContracts() {
 
       {/* SEGMENT 1: BIDDING OFFERS LIST */}
       {activeTab === "bidding" && !biddingDetails ? (
-        <div className="space-y-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <div className="relative min-w-[240px] flex-1">
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
+            <div className="relative w-full min-w-[220px] lg:max-w-sm lg:flex-1">
               <Search
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                 size={16}
               />
               <input
@@ -932,80 +1016,108 @@ export default function MillerContracts() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search farmer, farm, product, or rice variety"
-                className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-10 pr-4 text-sm text-gray-700 outline-none placeholder-gray-400 focus:border-[#0B5D1E] focus:ring-1 focus:ring-[#0B5D1E]"
+                className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#0B5D1E] focus:ring-1 focus:ring-[#0B5D1E] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               {branchOptions.length > 0 ? (
-                <FilterSelect
-                  ariaLabel="Filter by branch"
-                  value={branchFilter}
-                  onChange={setBranchFilter}
-                  options={branchOptions}
-                />
+                <div className="min-w-[140px] flex-1 sm:flex-none sm:w-44">
+                  <Dropdown
+                    options={branchOptions}
+                    value={branchFilter}
+                    onChange={setBranchFilter}
+                    placeholder="All Branches"
+                  />
+                </div>
               ) : null}
-              <FilterSelect
-                ariaLabel="Filter by product type"
-                value={productType}
-                onChange={setProductType}
-                options={PRODUCT_TYPES}
-              />
-              <FilterSelect
-                ariaLabel="Filter by rice variety"
-                value={variety}
-                onChange={setVariety}
-                options={varietyOptions}
-              />
-              <FilterSelect
-                ariaLabel="Filter by farmer location"
-                value={farmerLocation}
-                onChange={setFarmerLocation}
-                options={locationOptions}
-              />
-              <FilterSelect
-                ariaLabel="Filter by bidding status"
-                value={biddingStatus}
-                onChange={setBiddingStatus}
-                options={BIDDING_STATUSES}
-              />
-              <FilterSelect
-                ariaLabel="Sort biddings"
-                value={sortBy}
-                onChange={setSortBy}
-                options={SORT_OPTIONS}
-              />
+              <div className="min-w-[130px] flex-1 sm:flex-none sm:w-36">
+                <Dropdown
+                  options={PRODUCT_TYPES}
+                  value={productType}
+                  onChange={setProductType}
+                  placeholder="All Types"
+                />
+              </div>
+              <div className="min-w-[140px] flex-1 sm:flex-none sm:w-40">
+                <Dropdown
+                  options={varietyOptions}
+                  value={variety}
+                  onChange={setVariety}
+                  placeholder="All Varieties"
+                />
+              </div>
+              <div className="min-w-[140px] flex-1 sm:flex-none sm:w-40">
+                <Dropdown
+                  options={locationOptions}
+                  value={farmerLocation}
+                  onChange={setFarmerLocation}
+                  placeholder="All Locations"
+                />
+              </div>
+              <div className="min-w-[160px] flex-1 sm:flex-none sm:w-auto">
+                <SortByDropdown
+                  options={SORT_OPTIONS}
+                  value={sortBy}
+                  onChange={setSortBy}
+                  placeholder="Sort By"
+                />
+              </div>
               <input
                 type="date"
                 value={deadline}
                 onChange={(event) => setDeadline(event.target.value)}
                 aria-label="Filter by bidding deadline"
-                className="rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 outline-none focus:border-[#0B5D1E] focus:ring-1 focus:ring-[#0B5D1E]"
+                className="h-10 min-w-[150px] flex-1 sm:flex-none sm:w-auto rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 outline-none transition focus:border-[#0B5D1E] focus:ring-1 focus:ring-[#0B5D1E] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
 
-          {isLoading ? (
-            <div className="flex min-h-72 items-center justify-center rounded-2xl border border-slate-200 bg-white">
+          {isLoading && biddingOffers.length === 0 ? (
+            <div className="flex min-h-60 items-center justify-center rounded-2xl border border-slate-200 bg-white px-6 py-12 dark:border-slate-700 dark:bg-slate-900">
               <div className="text-center">
-                <Loader2 size={28} className="mx-auto animate-spin text-[#0B5D1E]" />
-                <p className="mt-3 text-sm font-medium text-slate-500">
-                  Loading farmer biddings...
+                <Loader2 size={26} className="mx-auto animate-spin text-[#0B5D1E]" />
+                <p className="mt-3 text-sm font-medium text-slate-500 dark:text-slate-400">
+                  Loading active open biddings...
                 </p>
               </div>
             </div>
-          ) : biddingOffers.length ? (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-              {biddingOffers.map((offer) => (
-                <BiddingOfferCard
-                  key={offer.bidding_id}
-                  offer={offer}
-                  onView={handleViewDetails}
+          ) : biddingOffers.length > 0 ? (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {paginatedBiddingOffers.map((offer) => (
+                  <BiddingOfferCard
+                    key={offer.bidding_id}
+                    offer={offer}
+                    onView={handleViewDetails}
+                  />
+                ))}
+              </div>
+
+              {totalPages > 1 ? (
+                <PaginationControls
+                  currentPage={safeCurrentPage}
+                  totalPages={totalPages}
+                  onPageChange={setCurrentPage}
+                  pageLabel={`Showing ${(safeCurrentPage - 1) * BIDDINGS_PER_PAGE + 1}–${Math.min(
+                    safeCurrentPage * BIDDINGS_PER_PAGE,
+                    biddingOffers.length
+                  )} of ${biddingOffers.length} active biddings`}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700"
                 />
-              ))}
-            </div>
+              ) : null}
+            </>
           ) : (
-            <EmptyState>No bidding offers matched your search or filters.</EmptyState>
+            <EmptyState
+              title="No active open biddings found."
+              description={
+                hasActiveFilters
+                  ? "No active open biddings match your current search or filter criteria."
+                  : "Active Farmer biddings available for your Miller branches will appear here."
+              }
+              hasFilters={hasActiveFilters}
+              onClearFilters={handleClearFilters}
+            />
           )}
         </div>
       ) : null}
@@ -1015,7 +1127,10 @@ export default function MillerContracts() {
         <BiddingDetailsView
           data={biddingDetails}
           isSaving={isSaving}
-          onBack={() => setBiddingDetails(null)}
+          onBack={() => {
+            biddingsDirtyRef.current = true;
+            setBiddingDetails(null);
+          }}
           onSubmitOffer={() => setOfferModal({ open: true, mode: "create" })}
           onEditOffer={() => setOfferModal({ open: true, mode: "edit" })}
           onWithdrawOffer={handleWithdrawOffer}
@@ -1040,6 +1155,7 @@ export default function MillerContracts() {
           <CurrentContractsTab
             branches={branches}
             refreshKey={contractsRefreshKey}
+            isActive={activeTab === "contracts"}
             onMessageFarmer={handleMessageFarmer}
           />
         </div>

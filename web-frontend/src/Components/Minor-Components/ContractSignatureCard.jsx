@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, FileSignature, ImageOff, Lock } from "lucide-react";
 import {
   deriveSignatureStatus,
@@ -45,17 +45,42 @@ export default function ContractSignatureCard({
 }) {
   const resolvedUrl = resolveContractMediaUrl(signatureUrl);
   const initialStatus = deriveSignatureStatus(signatureStatus, resolvedUrl);
+  const imgRef = useRef(null);
 
   const [isRevealed, setIsRevealed] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [hasLoadError, setHasLoadError] = useState(false);
 
-  // Always reset to blurred/hidden on contract switch, modal close/reopen, or URL change
+  // Always reset privacy visibility to blurred/hidden on contract switch, modal close/reopen, or URL change
   useEffect(() => {
     setIsRevealed(false);
-    setImageLoaded(false);
-    setHasLoadError(false);
   }, [resetKey, resolvedUrl, initialStatus]);
+
+  // Only reset image load state when the URL/status itself changes; if the browser already
+  // cached the image synchronously (`complete && naturalWidth > 0`), mark it loaded immediately
+  // so reopening a contract never gets stuck on "Loading signature...".
+  useEffect(() => {
+    setHasLoadError(false);
+    const img = imgRef.current;
+    if (resolvedUrl && img && img.complete && img.naturalWidth > 0) {
+      setImageLoaded(true);
+    } else {
+      setImageLoaded(false);
+    }
+  }, [resolvedUrl, initialStatus]);
+
+  const handleToggleReveal = () => {
+    setIsRevealed((prev) => {
+      const next = !prev;
+      if (next) {
+        const img = imgRef.current;
+        if (img && img.complete && img.naturalWidth > 0) {
+          setImageLoaded(true);
+        }
+      }
+      return next;
+    });
+  };
 
   const effectiveStatus =
     initialStatus === "signed" && (!resolvedUrl || hasLoadError)
@@ -117,7 +142,7 @@ export default function ContractSignatureCard({
           {canRevealImage && (
             <button
               type="button"
-              onClick={() => setIsRevealed((prev) => !prev)}
+              onClick={handleToggleReveal}
               aria-label={toggleLabel}
               aria-pressed={isRevealed}
               title={toggleLabel}
@@ -148,6 +173,7 @@ export default function ContractSignatureCard({
             "
           >
             <img
+              ref={imgRef}
               src={resolvedUrl}
               alt={
                 isUnblurredVisible

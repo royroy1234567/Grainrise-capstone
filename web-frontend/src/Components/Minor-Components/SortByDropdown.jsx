@@ -39,17 +39,17 @@ const SortByDropdown = ({ value, onChange, options = defaultOptions, placeholder
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="flex items-center gap-2 border border-gray-200 bg-white px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full sm:w-auto justify-center transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        className="flex h-10 items-center gap-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 rounded-lg text-sm font-medium text-gray-700 dark:text-slate-100 hover:bg-gray-50 dark:hover:bg-slate-800 w-full sm:w-auto justify-between sm:justify-center transition-colors cursor-pointer whitespace-nowrap shrink-0"
       >
         <span className="whitespace-nowrap">{activeLabel}</span>
         <ChevronDown
           size={16}
-          className={`text-gray-500 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          className={`text-gray-500 dark:text-slate-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
 
       {open && (
-        <div className="absolute top-full mt-2 right-0 bg-white border border-gray-200 rounded-xl shadow-lg p-1.5 z-20 min-w-[190px]">
+        <div className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg p-1.5 z-[999] min-w-[190px] max-w-[calc(100vw-2rem)]">
           {options.map((option, idx) => {
             const optValue = typeof option === "string" ? option : option.value;
             const optLabel = typeof option === "string" ? option : option.label || option.value;
@@ -60,10 +60,10 @@ const SortByDropdown = ({ value, onChange, options = defaultOptions, placeholder
                 key={optValue || idx}
                 type="button"
                 onClick={() => handleSelect(optValue)}
-                className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                className={`w-full text-left px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
                   isSelected
-                    ? "bg-[#EAF7E8] text-[#0B5D1E] font-bold"
-                    : "text-gray-700 hover:bg-gray-100"
+                    ? "bg-[#EAF7E8] text-[#0B5D1E] dark:bg-emerald-950/70 dark:text-emerald-300 font-bold"
+                    : "text-gray-700 dark:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800"
                 }`}
               >
                 {optLabel}

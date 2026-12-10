@@ -259,7 +259,8 @@ def persist_image_or_signature(value, *, subfolder, owner_id, max_inline_len=480
 
     match = _DATA_URL_RE.match(trimmed)
     if match:
-        if len(trimmed) <= max_inline_len:
+        always_disk = str(subfolder or "").replace("\\", "/").startswith("contract_signatures")
+        if not always_disk and len(trimmed) <= max_inline_len:
             return trimmed
         mime = match.group(1).lower()
         b64_data = match.group(2).strip()

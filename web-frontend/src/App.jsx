@@ -269,6 +269,7 @@ import MillerManagerNewsArticle from "./Users/MillerAccounts/MillerManager/Mille
 import MillerManagerMessages from "./Users/MillerAccounts/MillerManager/MillerManagerMessages";
 import MillerVehicleManagement from "./Users/MillerAccounts/MillerManager/MillerVehicleManagement";
 import MillerContracts from "./Users/MillerAccounts/MillerManager/MillerContracts";
+import MillerContractsHistory from "./Users/MillerAccounts/MillerManager/MillerContractsHistory";
 
 
 // ============================================================
@@ -1331,6 +1332,11 @@ function App() {
             <Route
               path="/miller-manager/contracts"
               element={<MillerContracts />}
+            />
+
+            <Route
+              path="/miller-manager/contracts-history"
+              element={<MillerContractsHistory />}
             />
 
             <Route

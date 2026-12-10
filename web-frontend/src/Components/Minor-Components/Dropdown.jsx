@@ -38,13 +38,13 @@ const Dropdown = ({
     if (label.endsWith("*")) {
       const baseLabel = label.slice(0, -1).trim();
       return (
-        <label className="block mb-1.5 text-xs font-medium text-gray-700 text-left">
+        <label className="block mb-1.5 text-xs font-medium text-gray-700 dark:text-slate-300 text-left">
           {baseLabel} <span className="text-red-500">*</span>
         </label>
       );
     }
     return (
-      <label className="block mb-1.5 text-xs font-medium text-gray-700 text-left">
+      <label className="block mb-1.5 text-xs font-medium text-gray-700 dark:text-slate-300 text-left">
         {label}
       </label>
     );
@@ -69,15 +69,15 @@ const Dropdown = ({
         onClick={() => !disabled && setIsOpen(!isOpen)}
         className={`
           flex items-center justify-between gap-2
-          w-full px-3 py-2
+          h-10 w-full px-3 py-2
           rounded-lg border
           text-sm font-medium
           transition-colors
           ${disabled 
-            ? "bg-gray-50 text-gray-500 border-gray-200 cursor-not-allowed opacity-80" 
-            : "bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+            ? "bg-gray-50 text-gray-500 border-gray-200 dark:bg-slate-800/60 dark:text-slate-500 dark:border-slate-700 cursor-not-allowed opacity-80" 
+            : "bg-white text-gray-700 hover:bg-gray-50 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           }
-          ${isFiltered && !disabled ? "border-emerald-500 text-emerald-700 bg-emerald-50/40" : "border-gray-200"}
+          ${isFiltered && !disabled ? "border-emerald-500 text-emerald-700 bg-emerald-50/40 dark:border-emerald-500 dark:text-emerald-300 dark:bg-emerald-950/40" : "border-slate-200 dark:border-slate-700"}
           ${isOpen ? "ring-1 ring-emerald-500 border-emerald-500" : error ? "border-red-500" : ""}
         `}
       >
@@ -93,7 +93,7 @@ const Dropdown = ({
       </button>
 
       {isOpen && !disabled && (
-        <div className="absolute z-[999] min-w-full w-max max-w-[280px] mt-2 bg-white border border-gray-200 rounded-xl shadow-lg max-h-60 overflow-y-auto p-1.5 right-0 sm:right-auto sm:left-0 animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute z-[999] min-w-full w-max max-w-[280px] mt-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg max-h-60 overflow-y-auto p-1.5 right-0 sm:right-auto sm:left-0 animate-in fade-in zoom-in-95 duration-100">
           {options.length > 0 ? (
             <div className="flex flex-col gap-0.5">
               {options.map((option, idx) => {
@@ -112,7 +112,7 @@ const Dropdown = ({
                       cursor-pointer 
                       rounded-lg
                       transition-colors 
-                      ${isSelected ? "bg-[#EAF7E8] text-[#0B5D1E] font-bold" : "text-gray-700 font-medium hover:bg-gray-100"}
+                      ${isSelected ? "bg-[#EAF7E8] text-[#0B5D1E] dark:bg-emerald-950/70 dark:text-emerald-300 font-bold" : "text-gray-700 dark:text-slate-200 font-medium hover:bg-gray-100 dark:hover:bg-slate-800"}
                     `}
                   >
                     {optionText}

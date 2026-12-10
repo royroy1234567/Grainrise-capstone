@@ -1391,11 +1391,10 @@ export default function MillerApplicationDetailsModal({
 
               <button
                 type="button"
-                onClick={() =>
-                  onApprove?.(
-                    application
-                  )
-                }
+                onClick={() => {
+                  if (isSaving) return;
+                  onApprove?.(application);
+                }}
                 disabled={isSaving}
                 className="
                   inline-flex

@@ -101,6 +101,7 @@ export default function FarmerContracts() {
             font-extrabold
             tracking-[-0.03em]
             text-slate-900
+            dark:text-slate-100
           "
         >
           {t.contracts.title}
@@ -111,6 +112,7 @@ export default function FarmerContracts() {
           className="
             text-sm
             text-slate-500
+            dark:text-slate-400
           "
         >
           {t.contracts.subtitle}

@@ -1080,6 +1080,11 @@ export const getUserSidebarConfig = (role = "admin") => {
           title: "HISTORY",
           items: [
             {
+              label: "Contracts History",
+              icon: FileText,
+              path: "/miller-manager/contracts-history",
+            },
+            {
               label: "Fulfillment History",
               icon: PackageCheck,
               path: "/miller-manager/fulfillment-history",
