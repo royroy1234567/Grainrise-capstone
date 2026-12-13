@@ -442,7 +442,7 @@ export default function BranchManagement() {
         {/* Register Button */}
         <button
           onClick={handleOpenModal}
-          className="flex items-center justify-center gap-1.5 bg-[#0B5D1E] hover:bg-[#084b18] text-white text-xs font-semibold px-4 py-2 rounded-lg transition-all cursor-pointer whitespace-nowrap self-start sm:self-auto h-[38px]"
+          className="flex w-full items-center justify-center gap-1.5 bg-[#0B5D1E] hover:bg-[#084b18] text-white text-xs font-semibold px-4 py-2 rounded-lg transition-all cursor-pointer whitespace-nowrap self-start sm:w-auto sm:self-auto h-[38px]"
         >
           <Plus size={16} /> Register New Branch
         </button>

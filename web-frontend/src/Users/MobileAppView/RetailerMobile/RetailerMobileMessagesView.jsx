@@ -192,7 +192,7 @@ export default function RetailerMobileMessagesView({ onBack }) {
   // ── 1. ACTIVE CHAT THREAD VIEW (Figma Screen 2 & 1) ─────────────────
   if (selectedConversation) {
     return (
-      <div className="flex flex-col min-h-screen bg-[#f8fafc] font-sans -mx-4 -my-4">
+      <div className="dark-readable-messages flex flex-col min-h-screen bg-[#f8fafc] font-sans -mx-4 -my-4">
         {/* Chat App Bar */}
         <div className="sticky top-0 z-40 bg-white border-b border-gray-100 px-4 py-3 flex items-center justify-between shadow-2xs">
           <div className="flex items-center gap-2.5">

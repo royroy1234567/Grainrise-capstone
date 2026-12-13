@@ -17,6 +17,7 @@ import Dropdown from "../../../Components/Minor-Components/Dropdown";
 import PaginationControls from "../../../Components/Minor-Components/PaginationControls";
 import SortByDropdown from "../../../Components/Minor-Components/SortByDropdown";
 import Tabs from "../../../Components/Minor-Components/Tabs";
+import ResponsiveFilterBar from "../../../Components/Minor-Components/ResponsiveFilterBar";
 import Toast from "../../../Components/Modals/Toast";
 import useToast from "../../../Components/hooks/useToast";
 import useMillerContracts from "../../../Components/hooks/Miller/useMillerContracts";
@@ -1005,73 +1006,86 @@ export default function MillerContracts() {
       {/* SEGMENT 1: BIDDING OFFERS LIST */}
       {activeTab === "bidding" && !biddingDetails ? (
         <div className="flex flex-col gap-6">
-          <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
-            <div className="relative w-full min-w-[220px] lg:max-w-sm lg:flex-1">
-              <Search
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                size={16}
-              />
-              <input
-                type="text"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search farmer, farm, product, or rice variety"
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#0B5D1E] focus:ring-1 focus:ring-[#0B5D1E] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {branchOptions.length > 0 ? (
-                <div className="min-w-[140px] flex-1 sm:flex-none sm:w-44">
+          <ResponsiveFilterBar
+            activeFilterCount={[
+              branchFilter,
+              productType,
+              variety,
+              farmerLocation,
+              deadline,
+              sortBy !== "deadline" ? sortBy : "",
+            ].filter(Boolean).length}
+            onReset={handleClearFilters}
+            className="w-full"
+            search={
+              <div className="relative w-full md:min-w-[220px] md:max-w-sm md:flex-1">
+                <Search
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  size={16}
+                />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search farmer, farm, product, or rice variety"
+                  className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#0B5D1E] focus:ring-1 focus:ring-[#0B5D1E] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+            }
+            filters={
+              <>
+                {branchOptions.length > 0 ? (
+                  <div className="w-full md:min-w-[140px] md:w-44">
+                    <Dropdown
+                      options={branchOptions}
+                      value={branchFilter}
+                      onChange={setBranchFilter}
+                      placeholder="All Branches"
+                    />
+                  </div>
+                ) : null}
+                <div className="w-full md:min-w-[130px] md:w-36">
                   <Dropdown
-                    options={branchOptions}
-                    value={branchFilter}
-                    onChange={setBranchFilter}
-                    placeholder="All Branches"
+                    options={PRODUCT_TYPES}
+                    value={productType}
+                    onChange={setProductType}
+                    placeholder="All Types"
                   />
                 </div>
-              ) : null}
-              <div className="min-w-[130px] flex-1 sm:flex-none sm:w-36">
-                <Dropdown
-                  options={PRODUCT_TYPES}
-                  value={productType}
-                  onChange={setProductType}
-                  placeholder="All Types"
+                <div className="w-full md:min-w-[140px] md:w-40">
+                  <Dropdown
+                    options={varietyOptions}
+                    value={variety}
+                    onChange={setVariety}
+                    placeholder="All Varieties"
+                  />
+                </div>
+                <div className="w-full md:min-w-[140px] md:w-40">
+                  <Dropdown
+                    options={locationOptions}
+                    value={farmerLocation}
+                    onChange={setFarmerLocation}
+                    placeholder="All Locations"
+                  />
+                </div>
+                <div className="w-full md:min-w-[160px] md:w-auto">
+                  <SortByDropdown
+                    options={SORT_OPTIONS}
+                    value={sortBy}
+                    onChange={setSortBy}
+                    placeholder="Sort By"
+                  />
+                </div>
+                <input
+                  type="date"
+                  value={deadline}
+                  onChange={(event) => setDeadline(event.target.value)}
+                  aria-label="Filter by bidding deadline"
+                  className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 outline-none transition focus:border-[#0B5D1E] focus:ring-1 focus:ring-[#0B5D1E] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 md:min-w-[150px] md:w-auto"
                 />
-              </div>
-              <div className="min-w-[140px] flex-1 sm:flex-none sm:w-40">
-                <Dropdown
-                  options={varietyOptions}
-                  value={variety}
-                  onChange={setVariety}
-                  placeholder="All Varieties"
-                />
-              </div>
-              <div className="min-w-[140px] flex-1 sm:flex-none sm:w-40">
-                <Dropdown
-                  options={locationOptions}
-                  value={farmerLocation}
-                  onChange={setFarmerLocation}
-                  placeholder="All Locations"
-                />
-              </div>
-              <div className="min-w-[160px] flex-1 sm:flex-none sm:w-auto">
-                <SortByDropdown
-                  options={SORT_OPTIONS}
-                  value={sortBy}
-                  onChange={setSortBy}
-                  placeholder="Sort By"
-                />
-              </div>
-              <input
-                type="date"
-                value={deadline}
-                onChange={(event) => setDeadline(event.target.value)}
-                aria-label="Filter by bidding deadline"
-                className="h-10 min-w-[150px] flex-1 sm:flex-none sm:w-auto rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 outline-none transition focus:border-[#0B5D1E] focus:ring-1 focus:ring-[#0B5D1E] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              />
-            </div>
-          </div>
+              </>
+            }
+          />
 
           {isLoading && biddingOffers.length === 0 ? (
             <div className="flex min-h-60 items-center justify-center rounded-2xl border border-slate-200 bg-white px-6 py-12 dark:border-slate-700 dark:bg-slate-900">

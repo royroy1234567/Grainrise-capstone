@@ -1658,7 +1658,7 @@ const CompleteProfile = () => {
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Complete Your Partner Profile</h1>
             <p className="mt-1.5 text-xs sm:text-sm text-emerald-100/90 leading-relaxed max-w-xl">
-              Complete your profile step by step to finish your account setup and access your dashboard.
+              Your account already exists. This setup updates your existing account; it does not create a new one. Complete the required steps to access your dashboard.
             </p>
           </div>
 
@@ -3459,6 +3459,12 @@ const CompleteProfile = () => {
                 )}
               </div>
             </div>
+          )}
+
+          {!isCurrentStepValid && (
+            <p className="text-xs text-amber-700" role="status">
+              Complete all required fields marked * to continue.
+            </p>
           )}
 
           {/* Navigation Controls Bar */}

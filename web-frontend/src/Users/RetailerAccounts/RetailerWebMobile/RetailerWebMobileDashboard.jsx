@@ -19,13 +19,14 @@ import {
   Receipt,
 } from "lucide-react";
 import Logo from "../../../assets/Logo.png";
+import "./RetailerWebMobileDashboard.css";
 
 // ── Mock data ──────────────────────────────────────────────────────────────────
 const KPI = [
-  { label: "Today's Sales", value: "₱48,250", delta: "+12.4%", ok: true, icon: TrendingUp, bg: "bg-emerald-50", fg: "text-emerald-600" },
-  { label: "Active Orders", value: "20", delta: "+3 new", ok: true, icon: Truck, bg: "bg-sky-50", fg: "text-sky-600" },
-  { label: "Low Stock", value: "4", delta: "Needs restock", ok: false, icon: AlertTriangle, bg: "bg-amber-50", fg: "text-amber-600" },
-  { label: "Monthly Revenue", value: "₱2.4M", delta: "+8.2%", ok: true, icon: BarChart3, bg: "bg-purple-50", fg: "text-purple-600" },
+  { label: "Today's Sales", value: "₱48,250", delta: "+12.4%", ok: true, icon: TrendingUp, bg: "bg-emerald-50", fg: "text-emerald-600", tone: "success" },
+  { label: "Active Orders", value: "20", delta: "+3 new", ok: true, icon: Truck, bg: "bg-sky-50", fg: "text-sky-600", tone: "info" },
+  { label: "Low Stock", value: "4", delta: "Needs restock", ok: false, icon: AlertTriangle, bg: "bg-amber-50", fg: "text-amber-600", tone: "warning" },
+  { label: "Monthly Revenue", value: "₱2.4M", delta: "+8.2%", ok: true, icon: BarChart3, bg: "bg-purple-50", fg: "text-purple-600", tone: "accent" },
 ];
 
 const RECENT_ORDERS = [
@@ -72,7 +73,7 @@ export default function RetailerWebMobileDashboard() {
   const [searchQuery, setSearchQuery] = useState("");
 
   return (
-    <div className="min-h-screen bg-[#f5f7fa] font-sans text-gray-900 antialiased max-w-md mx-auto relative flex flex-col">
+    <div className="user-web-mobile min-h-screen bg-[#f5f7fa] font-sans text-gray-900 antialiased max-w-md mx-auto relative flex flex-col">
 
       {/* ── Top App Bar ─────────────────────────────────────────────────────── */}
       <header className="sticky top-0 z-30 bg-white border-b border-gray-100 shadow-sm px-4 py-3 flex items-center justify-between">
@@ -120,7 +121,7 @@ export default function RetailerWebMobileDashboard() {
               <div key={m.label} className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm space-y-2">
                 <div className="flex items-center justify-between">
                   <p className="text-[11px] font-semibold text-gray-500">{m.label}</p>
-                  <span className={`w-7 h-7 rounded-lg ${m.bg} ${m.fg} flex items-center justify-center`}>
+                  <span data-kpi-icon-badge data-kpi-tone={m.tone} className={`w-7 h-7 rounded-lg ${m.bg} ${m.fg} flex items-center justify-center`}>
                     <Icon size={14} />
                   </span>
                 </div>

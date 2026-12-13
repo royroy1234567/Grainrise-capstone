@@ -960,6 +960,7 @@ export default function MessagesTab({
   return (
     <div
       className="
+        dark-readable-messages
         overflow-hidden
         rounded-2xl
         border

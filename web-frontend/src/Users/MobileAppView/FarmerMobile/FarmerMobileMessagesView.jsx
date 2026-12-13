@@ -172,7 +172,7 @@ export default function FarmerMobileMessagesView() {
   // ══════════════════════════════════════════════════════════════════
   if (activeChat) {
     return (
-      <div className="flex flex-col h-[calc(100vh-125px)] bg-white rounded-3xl border border-slate-100 shadow-2xs overflow-hidden">
+      <div className="dark-readable-messages flex flex-col h-[calc(100vh-125px)] bg-white rounded-3xl border border-slate-100 shadow-2xs overflow-hidden">
         {/* Top Header */}
         <div className="px-3.5 py-3 border-b border-slate-100 bg-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">

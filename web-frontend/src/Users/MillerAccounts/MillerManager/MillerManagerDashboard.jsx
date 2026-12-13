@@ -187,7 +187,7 @@ export default function MillerManagerDashboard() {
     {
       title: "ACTIVE BRANCHES",
       value: kpis.active_branches?.value ?? "0",
-      trend: kpis.active_branches?.trend ?? "Registered active branches",
+      trend: kpis.active_branches?.trend ?? "Active branches",
       tone: kpis.active_branches?.tone ?? "neutral",
       icon: <Building2 size={18} strokeWidth={2.2} />,
       onClick: () => navigate("/miller-manager/branches"),
@@ -195,7 +195,7 @@ export default function MillerManagerDashboard() {
     {
       title: "PENDING ORDER APPROVALS",
       value: kpis.pending_order_approvals?.value ?? "0",
-      trend: kpis.pending_order_approvals?.trend ?? "Orders requiring your review",
+      trend: kpis.pending_order_approvals?.trend ?? "Pending review",
       tone: kpis.pending_order_approvals?.tone ?? "neutral",
       icon: <ClipboardList size={18} strokeWidth={2.2} />,
       onClick: () => navigate("/miller-manager/order-approval"),
@@ -203,7 +203,7 @@ export default function MillerManagerDashboard() {
     {
       title: "ACTIVE SUPPLIERS",
       value: kpis.active_suppliers?.value ?? "0",
-      trend: kpis.active_suppliers?.trend ?? "Currently active procurement suppliers",
+      trend: kpis.active_suppliers?.trend ?? "Active suppliers",
       tone: kpis.active_suppliers?.tone ?? "neutral",
       icon: <Users size={18} strokeWidth={2.2} />,
       onClick: () => navigate("/miller-manager/suppliers"),
@@ -211,7 +211,7 @@ export default function MillerManagerDashboard() {
     {
       title: "SALES THIS MONTH",
       value: kpis.sales_this_month?.value ?? "₱0.00",
-      trend: kpis.sales_this_month?.trend ?? "Complete in-store + online sales",
+      trend: kpis.sales_this_month?.trend ?? "Store + online sales",
       tone: kpis.sales_this_month?.tone ?? "success",
       icon: <Wallet size={18} strokeWidth={2.2} />,
       onClick: () => navigate("/miller-manager/sales-history"),

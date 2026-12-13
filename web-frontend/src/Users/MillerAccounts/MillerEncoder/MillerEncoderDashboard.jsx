@@ -156,7 +156,7 @@ export default function MillerEncoderDashboard() {
       {
         title: "Product Variants",
         value: kpis.product_variants?.value ?? "0",
-        footer: kpis.product_variants?.footer ?? "Registered warehouse products",
+        footer: kpis.product_variants?.footer ?? "Registered products",
         tone: "neutral",
         icon: <Package size={18} strokeWidth={2.2} />,
         onClick: () => navigate("/supplier-encoder/stock"),
@@ -164,7 +164,7 @@ export default function MillerEncoderDashboard() {
       {
         title: "Inventory Value",
         value: kpis.inventory_value?.value ?? "₱0",
-        footer: kpis.inventory_value?.footer ?? "Total warehouse inventory value",
+        footer: kpis.inventory_value?.footer ?? "Inventory value",
         tone: "success",
         icon: <BadgeDollarSign size={18} strokeWidth={2.2} />,
         onClick: () => navigate("/supplier-encoder/stock"),
@@ -172,7 +172,7 @@ export default function MillerEncoderDashboard() {
       {
         title: "Low Stock Products",
         value: kpis.low_stock_products?.value ?? "0",
-        footer: kpis.low_stock_products?.footer ?? "Products requiring restocking",
+        footer: kpis.low_stock_products?.footer ?? "Needs restocking",
         tone: "warning",
         icon: <AlertTriangle size={18} strokeWidth={2.2} />,
         onClick: () => navigate("/supplier-encoder/stock?filter=low-stock"),
@@ -180,7 +180,7 @@ export default function MillerEncoderDashboard() {
       {
         title: "Out of Stock",
         value: kpis.out_of_stock?.value ?? "0",
-        footer: kpis.out_of_stock?.footer ?? "Products with zero available inventory",
+        footer: kpis.out_of_stock?.footer ?? "No available stock",
         tone: "danger",
         variant: "solid",
         icon: <XCircle size={18} strokeWidth={2.2} />,

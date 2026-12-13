@@ -101,7 +101,7 @@ const MillerSalesDashboard = () => {
     {
       title: "TODAY'S SALES",
       value: kpis?.today_sales?.value || "₱0.00",
-      trend: kpis?.today_sales?.trend || "Sales recorded today",
+      trend: kpis?.today_sales?.trend || "Recorded today",
       icon: <BadgeDollarSign size={18} strokeWidth={2.2} />,
       tone: "success",
       onClick: () => navigate("/miller-sales/sales-history"),
@@ -110,7 +110,7 @@ const MillerSalesDashboard = () => {
     {
       title: "SALES THIS MONTH",
       value: kpis?.month_sales?.value || "₱0.00",
-      trend: kpis?.month_sales?.trend || "Accumulated monthly revenue",
+      trend: kpis?.month_sales?.trend || "Monthly revenue",
       icon: <TrendingUp size={18} strokeWidth={2.2} />,
       tone: "success",
       onClick: () => navigate("/miller-sales/sales-history"),
@@ -121,7 +121,7 @@ const MillerSalesDashboard = () => {
       value: kpis?.potential_sales?.value || "₱0.00",
       trend:
         kpis?.potential_sales?.trend ||
-        "Estimated revenue from active inventory and pending sales",
+        "From inventory + pending sales",
       icon: <Coins size={18} strokeWidth={2.2} />,
       tone: "success",
       onClick: () => navigate("/miller-sales/point-of-sale"),
@@ -130,7 +130,7 @@ const MillerSalesDashboard = () => {
     {
       title: "PENDING ONLINE ORDERS",
       value: kpis?.pending_online_orders?.value || "0 Orders",
-      trend: kpis?.pending_online_orders?.trend || "Requires seller attention",
+      trend: kpis?.pending_online_orders?.trend || "Needs attention",
       icon: <ClipboardList size={18} strokeWidth={2.2} />,
       tone: "warning",
       onClick: () => navigate("/miller-sales/online-orders"),

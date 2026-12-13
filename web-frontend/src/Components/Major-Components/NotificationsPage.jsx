@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Inbox,
 } from "lucide-react";
+import "./NotificationsPage.css";
 
 const isNotificationRead = (item, usesDatabaseNotifications) =>
   usesDatabaseNotifications
@@ -48,7 +49,7 @@ export default function NotificationsPage({
       aria-modal="true"
       aria-labelledby="mobile-notifications-title"
       aria-hidden={!isOpen}
-      className={`fixed inset-0 z-[60] flex flex-col bg-[#f7f9fc] text-slate-900 transition-[transform,opacity] duration-300 ease-in-out motion-reduce:duration-0 sm:hidden ${
+      className={`dark-readable-mobile-notifications fixed inset-0 z-[60] flex flex-col bg-[#f7f9fc] text-slate-900 transition-[transform,opacity] duration-300 ease-in-out motion-reduce:duration-0 sm:hidden ${
         isVisible ? "translate-x-0 opacity-100" : "translate-x-full opacity-0"
       }`}
     >
@@ -165,7 +166,8 @@ export default function NotificationsPage({
                   type="button"
                   onClick={() => onNotificationView?.(item)}
                   disabled={usesDatabaseNotifications && isUpdating}
-                  className={`w-full rounded-2xl border p-4 text-left shadow-sm transition active:scale-[0.99] disabled:cursor-wait disabled:opacity-70 ${
+                  data-read={isRead}
+                  className={`dark-readable-mobile-notification-item w-full rounded-2xl border p-4 text-left shadow-sm transition active:scale-[0.99] disabled:cursor-wait disabled:opacity-70 ${
                     isRead
                       ? "border-slate-200 bg-white"
                       : "border-emerald-200 bg-emerald-50/80"
@@ -173,7 +175,8 @@ export default function NotificationsPage({
                 >
                   <span className="flex items-start gap-3">
                     <span
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                      data-read={isRead}
+                      className={`dark-readable-mobile-notification-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
                         isRead
                           ? "bg-slate-100 text-slate-500"
                           : "bg-emerald-100 text-emerald-700"
@@ -225,7 +228,7 @@ export default function NotificationsPage({
             })}
           </div>
         ) : (
-          <div className="flex min-h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 text-center">
+          <div className="dark-readable-mobile-empty flex min-h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 text-center">
             <span className="flex h-14 w-14 items-center justify-center rounded-full bg-slate-100 text-slate-400">
               <Inbox size={25} />
             </span>

@@ -1,3 +1,4 @@
+import FilterSelect from "../../../Components/Minor-Components/FilterSelect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import groupRowsByDate from "../../../utils/groupRowsByDate";
 import exportFinancialReportXlsx from "../../../utils/exportFinancialReportXlsx";
@@ -1463,19 +1464,14 @@ export default function MillerFinanceManagementHistory({ reportMode = false }) {
 
           {/* Status Filter Dropdown */}
           <div className="relative w-full sm:w-auto">
-            <select
+            <FilterSelect
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500 w-full sm:w-auto"
             >
               <option value="all">All Status</option>
               <option value="paid">Paid</option>
               <option value="pending">Pending</option>
-            </select>
-            <ChevronDown
-              size={16}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
-            />
+            </FilterSelect>
           </div>
 
           {/* Shared Validated Date Range Picker */}

@@ -1,0 +1,89 @@
+html:not(.light) .dark-readable-mobile-notifications {
+  background-color: #111c18 !important;
+  color: #e2e8f0 !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications header {
+  background-color: #111c18 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .text-slate-900,
+html:not(.light) .dark-readable-mobile-notifications .text-slate-800 {
+  color: #f8fafc !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .text-slate-700,
+html:not(.light) .dark-readable-mobile-notifications .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .text-slate-500,
+html:not(.light) .dark-readable-mobile-notifications .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications [role="tab"]:not([aria-selected="true"]) {
+  background-color: #203b2a !important;
+  color: #cbd5e1 !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications [role="tab"]:not([aria-selected="true"]):hover {
+  background-color: #2d5139 !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications [aria-label="Mark all as read"]:hover {
+  background-color: #203b2a !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .bg-red-50 {
+  background-color: #3b2022 !important;
+  color: #fda4af !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .dark-readable-mobile-notification-item {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .dark-readable-mobile-notification-item[data-read="true"] {
+  background-color: #182820 !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .dark-readable-mobile-notification-item[data-read="false"] {
+  background-color: #1b3827 !important;
+  border-color: rgba(52, 211, 153, 0.32) !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .dark-readable-mobile-notification-icon[data-read="true"] {
+  background-color: #263b30 !important;
+  color: #cbd5e1 !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .dark-readable-mobile-notification-icon[data-read="false"] {
+  background-color: #16432d !important;
+  color: #6ee7b7 !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .text-emerald-800,
+html:not(.light) .dark-readable-mobile-notifications .text-emerald-700 {
+  color: #6ee7b7 !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .dark-readable-mobile-empty {
+  background-color: #182820 !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .dark-readable-mobile-empty .bg-slate-100 {
+  background-color: #263b30 !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications [role="alert"] {
+  background-color: #3b2022 !important;
+  border-color: rgba(251, 113, 133, 0.3) !important;
+  color: #fda4af !important;
+}
+
+html:not(.light) .dark-readable-mobile-notifications .border-slate-200 {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}

@@ -81,7 +81,7 @@ export default function WarehouseDriverMessagesView({
     };
 
     return (
-      <div className="flex flex-col min-h-[82vh] bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden -mx-1">
+      <div className="dark-readable-messages flex flex-col min-h-[82vh] bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden -mx-1">
         {/* Chat Header */}
         <div className="bg-white border-b border-slate-100 px-3.5 py-3 flex items-center justify-between sticky top-0 z-20">
           <div className="flex items-center gap-2 min-w-0">

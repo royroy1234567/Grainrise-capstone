@@ -13,13 +13,13 @@ import {
   Loader2,
   AlertCircle,
   RefreshCw,
-  ChevronDown,
   Check,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import Breadcrumbs from "../Minor-Components/Breadcrumbs";
 import Toast from "../Modals/Toast";
 import Dropdown from "../Minor-Components/Dropdown";
+import FilterDropdown from "../Minor-Components/FilterDropdown";
 import useToast from "../hooks/useToast";
 import useApi from "../hooks/useApi";
 import useAuth from "../hooks/useAuth";
@@ -927,7 +927,7 @@ export default function UserAccountProfile() {
 
   if (isLoading) {
     return (
-      <div className="space-y-6 max-w-7xl mx-auto pb-10">
+      <div className="dark-readable-account space-y-6 max-w-7xl mx-auto pb-10">
         <div className="space-y-1">
           <Breadcrumbs items={[{ label: "Account" }, { label: "Profile & Settings" }]} />
           <h2 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight">
@@ -1290,24 +1290,15 @@ export default function UserAccountProfile() {
                   Suffix
                 </label>
                 {isEditingPersonal ? (
-                  <div className="relative">
-                    <select
-                      disabled={isSavingPersonal}
-                      value={tempPersonal.suffix || ""}
-                      onChange={(e) => handlePersonalChange("suffix", e.target.value)}
-                      className="w-full appearance-none px-3.5 py-2.5 rounded-lg text-sm font-semibold outline-none transition bg-white border-2 border-emerald-500 text-gray-900 shadow-sm focus:ring-2 focus:ring-emerald-200 pr-9 cursor-pointer"
-                    >
-                      {SUFFIX_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      size={16}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-                    />
-                  </div>
+                  <FilterDropdown
+                    label="None"
+                    options={SUFFIX_OPTIONS}
+                    value={tempPersonal.suffix || ""}
+                    onChange={(value) => handlePersonalChange("suffix", value)}
+                    disabled={isSavingPersonal}
+                    className="w-full"
+                    minWidth="min-w-full"
+                  />
                 ) : (
                   <input
                     type="text"
@@ -1327,24 +1318,15 @@ export default function UserAccountProfile() {
                   Gender
                 </label>
                 {isEditingPersonal ? (
-                  <div className="relative">
-                    <select
-                      disabled={isSavingPersonal}
-                      value={tempPersonal.gender || ""}
-                      onChange={(e) => handlePersonalChange("gender", e.target.value)}
-                      className="w-full appearance-none px-3.5 py-2.5 rounded-lg text-sm font-semibold outline-none transition bg-white border-2 border-emerald-500 text-gray-900 shadow-sm focus:ring-2 focus:ring-emerald-200 pr-9 cursor-pointer"
-                    >
-                      {GENDER_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      size={16}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-                    />
-                  </div>
+                  <FilterDropdown
+                    label="Select Gender"
+                    options={GENDER_OPTIONS}
+                    value={tempPersonal.gender || ""}
+                    onChange={(value) => handlePersonalChange("gender", value)}
+                    disabled={isSavingPersonal}
+                    className="w-full"
+                    minWidth="min-w-full"
+                  />
                 ) : (
                   <input
                     type="text"

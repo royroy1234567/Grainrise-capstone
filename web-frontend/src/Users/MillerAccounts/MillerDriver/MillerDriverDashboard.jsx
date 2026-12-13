@@ -16,6 +16,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
+import "../../../Components/Graphs/KPICard.css";
 import DashboardExportControls from "../../../Components/Minor-Components/DashboardExportControls";
 import Toast from "../../../Components/Modals/Toast";
 import useToast from "../../../Components/hooks/useToast";
@@ -327,13 +328,13 @@ export default function MillerDriverDashboard() {
               navigate("/miller-driver/my-duties");
             }
           }}
-          className="bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-[#0B5D1E] hover:shadow-md transition-all cursor-pointer block group text-left w-full"
+          className="dark-readable-kpi bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-[#0B5D1E] hover:shadow-md transition-all cursor-pointer block group text-left w-full"
         >
           <div className="flex justify-between items-start mb-2">
             <h3 className="text-[11px] font-bold text-gray-500 tracking-wider uppercase group-hover:text-[#0B5D1E] transition-colors">
               Active Duties
             </h3>
-            <div className="p-1 rounded-md bg-emerald-50 text-emerald-700 group-hover:bg-[#0B5D1E] group-hover:text-white transition-colors">
+            <div data-kpi-icon-badge data-kpi-tone="success" className="p-1 rounded-md bg-emerald-50 text-emerald-700 group-hover:bg-[#0B5D1E] group-hover:text-white transition-colors">
               <Truck size={18} />
             </div>
           </div>
@@ -341,8 +342,8 @@ export default function MillerDriverDashboard() {
             {loading ? "—" : (kpis?.active_duties ?? 0)}
           </p>
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-1 rounded-md w-fit">
-              Deliveries currently in progress.
+            <span data-kpi-caption="badge" data-kpi-tone="success" className="kpi-card-caption min-h-8 min-w-0 flex-1 line-clamp-2 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-medium leading-4 text-emerald-700">
+              Deliveries in progress
             </span>
             <ChevronRight
               size={15}
@@ -355,13 +356,13 @@ export default function MillerDriverDashboard() {
         <button
           type="button"
           onClick={() => navigate("/miller-driver/my-duties")}
-          className="bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-emerald-700 hover:shadow-md transition-all cursor-pointer block group text-left w-full"
+          className="dark-readable-kpi bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-emerald-700 hover:shadow-md transition-all cursor-pointer block group text-left w-full"
         >
           <div className="flex justify-between items-start mb-2">
             <h3 className="text-[11px] font-bold text-gray-500 tracking-wider uppercase group-hover:text-emerald-700 transition-colors">
               Assigned Duties
             </h3>
-            <div className="p-1 rounded-md bg-emerald-50 text-emerald-700 group-hover:bg-emerald-700 group-hover:text-white transition-colors">
+            <div data-kpi-icon-badge data-kpi-tone="neutral" className="p-1 rounded-md bg-emerald-50 text-emerald-700 group-hover:bg-emerald-700 group-hover:text-white transition-colors">
               <ClipboardList size={18} />
             </div>
           </div>
@@ -369,8 +370,8 @@ export default function MillerDriverDashboard() {
             {loading ? "—" : (kpis?.assigned_duties ?? 0)}
           </p>
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-1 rounded-md w-fit">
-              Duties ready for handling and dispatch
+            <span data-kpi-caption="badge" data-kpi-tone="neutral" className="kpi-card-caption min-h-8 min-w-0 flex-1 line-clamp-2 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-medium leading-4 text-emerald-700">
+              Ready to dispatch
             </span>
             <ChevronRight
               size={15}
@@ -383,13 +384,13 @@ export default function MillerDriverDashboard() {
         <button
           type="button"
           onClick={() => navigate("/miller-driver/payment-submission")}
-          className="bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-amber-600 hover:shadow-md transition-all cursor-pointer block group text-left w-full"
+          className="dark-readable-kpi bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-amber-600 hover:shadow-md transition-all cursor-pointer block group text-left w-full"
         >
           <div className="flex justify-between items-start mb-2">
             <h3 className="text-[11px] font-bold text-gray-500 tracking-wider uppercase group-hover:text-amber-700 transition-colors">
               Pending Payments
             </h3>
-            <div className="p-1 rounded-md bg-amber-50 text-amber-700 group-hover:bg-amber-600 group-hover:text-white transition-colors">
+            <div data-kpi-icon-badge data-kpi-tone="warning" className="p-1 rounded-md bg-amber-50 text-amber-700 group-hover:bg-amber-600 group-hover:text-white transition-colors">
               <CreditCard size={18} />
             </div>
           </div>
@@ -397,8 +398,8 @@ export default function MillerDriverDashboard() {
             {loading ? "—" : (kpis?.pending_payments ?? 0)}
           </p>
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-1 rounded-md w-fit">
-              Payment submissions awaiting follow-up
+            <span data-kpi-caption="badge" data-kpi-tone="warning" className="kpi-card-caption min-h-8 min-w-0 flex-1 line-clamp-2 rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium leading-4 text-amber-700">
+              Payments needing follow-up
             </span>
             <ChevronRight
               size={15}
@@ -411,13 +412,13 @@ export default function MillerDriverDashboard() {
         <button
           type="button"
           onClick={() => navigate("/miller-driver/messages")}
-          className="bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-blue-600 hover:shadow-md transition-all cursor-pointer block group text-left w-full"
+          className="dark-readable-kpi bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-blue-600 hover:shadow-md transition-all cursor-pointer block group text-left w-full"
         >
           <div className="flex justify-between items-start mb-2">
             <h3 className="text-[11px] font-bold text-gray-500 tracking-wider uppercase group-hover:text-blue-700 transition-colors">
               Unread Messages
             </h3>
-            <div className="p-1 rounded-md bg-blue-50 text-blue-700 group-hover:bg-blue-600 group-hover:text-white transition-colors">
+            <div data-kpi-icon-badge data-kpi-tone="info" className="p-1 rounded-md bg-blue-50 text-blue-700 group-hover:bg-blue-600 group-hover:text-white transition-colors">
               <MessageSquare size={18} />
             </div>
           </div>
@@ -425,8 +426,8 @@ export default function MillerDriverDashboard() {
             {loading ? "—" : (kpis?.unread_messages ?? 0)}
           </p>
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 px-2 py-1 rounded-md w-fit">
-              New buyer messages awaiting response
+            <span data-kpi-caption="badge" data-kpi-tone="info" className="kpi-card-caption min-h-8 min-w-0 flex-1 line-clamp-2 rounded-md bg-blue-50 px-2 py-1 text-[11px] font-medium leading-4 text-blue-700">
+              New retailer messages
             </span>
             <ChevronRight
               size={15}

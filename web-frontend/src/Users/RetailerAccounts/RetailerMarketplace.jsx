@@ -1,3 +1,4 @@
+import FilterSelect from "../../Components/Minor-Components/FilterSelect";
 import { useState } from "react";
 import { Search, ShoppingCart, Warehouse, Filter, CheckCircle2, ChevronRight, Plus, Minus } from "lucide-react";
 import Breadcrumbs from "../../Components/Minor-Components/Breadcrumbs";
@@ -79,17 +80,16 @@ export default function RetailerMarketplace() {
           />
         </div>
 
-        <select
+        <FilterSelect
           value={selectedWarehouse}
           onChange={(e) => setSelectedWarehouse(e.target.value)}
-          className="px-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-white text-gray-700 focus:ring-1 focus:ring-emerald-600 focus:border-emerald-600 outline-none min-w-[220px]"
-        >
+         minWidth="min-w-[220px]">
           <option value="all">All Regional Warehouses</option>
           <option value="Central Bulacan Regional Warehouse">Central Bulacan Warehouse</option>
           <option value="Isabela Grain Terminal Hub">Isabela Grain Terminal Hub</option>
           <option value="Nueva Ecija Rice Processing Complex">Nueva Ecija Complex</option>
           <option value="Tarlac Logistics Depot">Tarlac Logistics Depot</option>
-        </select>
+        </FilterSelect>
       </div>
 
       {/* ── Product Catalog Grid ─────────────────────────────────────────────── */}

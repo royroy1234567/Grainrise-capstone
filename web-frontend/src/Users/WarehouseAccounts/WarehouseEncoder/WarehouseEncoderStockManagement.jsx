@@ -475,10 +475,11 @@ export default function WarehouseEncoderStockManagement() {
           <button
             type="button"
             onClick={() => setModalState({ type: "add", product: null })}
-            className="rounded-lg bg-[#0B5D1E] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#084b18] flex items-center gap-1.5 cursor-pointer whitespace-nowrap ml-auto"
+            className="rounded-lg bg-[#0B5D1E] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#084b18] flex items-center gap-1.5 cursor-pointer whitespace-nowrap ml-auto md:px-4"
           >
             <Plus size={16} strokeWidth={2.5} />
-            Add Product
+            <span className="hidden md:inline">Add Product</span>
+            <span className="md:hidden">Add</span>
           </button>
         )}
       </div>

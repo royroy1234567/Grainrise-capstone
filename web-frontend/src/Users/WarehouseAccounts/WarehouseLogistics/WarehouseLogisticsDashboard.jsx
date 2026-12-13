@@ -17,6 +17,7 @@ import {
   Package,
 } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
+import "../../../Components/Graphs/KPICard.css";
 import DashboardExportControls from "../../../Components/Minor-Components/DashboardExportControls";
 import Toast from "../../../Components/Modals/Toast";
 import useToast from "../../../Components/hooks/useToast";
@@ -398,13 +399,13 @@ const WarehouseLogisticsDashboard = () => {
         {/* Card 1: Orders Awaiting Assignment */}
         <Link
           to="/warehouse-logistics/delivery-management"
-          className="bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-[#0B5D1E] hover:shadow-md transition-all cursor-pointer block group"
+          className="dark-readable-kpi bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-[#0B5D1E] hover:shadow-md transition-all cursor-pointer block group"
         >
           <div className="flex justify-between items-start mb-2">
             <h3 className="text-[11px] font-bold text-gray-500 tracking-wider uppercase group-hover:text-[#0B5D1E] transition-colors">
               Orders Awaiting Assignment
             </h3>
-            <div className="p-1 rounded-md bg-emerald-50 text-emerald-700 group-hover:bg-[#0B5D1E] group-hover:text-white transition-colors">
+            <div data-kpi-icon-badge data-kpi-tone="success" className="p-1 rounded-md bg-emerald-50 text-emerald-700 group-hover:bg-[#0B5D1E] group-hover:text-white transition-colors">
               <UserPlus size={18} />
             </div>
           </div>
@@ -412,8 +413,8 @@ const WarehouseLogisticsDashboard = () => {
             {isLoading ? "—" : kpis.orders_awaiting_assignment}
           </p>
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-1 rounded-md w-fit">
-              Orders awaiting driver assignment
+            <span data-kpi-caption="badge" data-kpi-tone="success" className="kpi-card-caption min-h-8 min-w-0 flex-1 line-clamp-2 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-medium leading-4 text-emerald-700">
+              Awaiting driver assignment
             </span>
             <ChevronRight
               size={15}
@@ -425,13 +426,13 @@ const WarehouseLogisticsDashboard = () => {
         {/* Card 2: Unassigned Vehicles */}
         <Link
           to="/warehouse-logistics/vehicle-assignee-management"
-          className="bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-emerald-700 hover:shadow-md transition-all cursor-pointer block group"
+          className="dark-readable-kpi bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-emerald-700 hover:shadow-md transition-all cursor-pointer block group"
         >
           <div className="flex justify-between items-start mb-2">
             <h3 className="text-[11px] font-bold text-gray-500 tracking-wider uppercase group-hover:text-emerald-700 transition-colors">
               Unassigned Vehicles
             </h3>
-            <div className="p-1 rounded-md bg-emerald-50 text-emerald-700 group-hover:bg-emerald-700 group-hover:text-white transition-colors">
+            <div data-kpi-icon-badge data-kpi-tone="neutral" className="p-1 rounded-md bg-emerald-50 text-emerald-700 group-hover:bg-emerald-700 group-hover:text-white transition-colors">
               <Truck size={18} />
             </div>
           </div>
@@ -439,8 +440,8 @@ const WarehouseLogisticsDashboard = () => {
             {isLoading ? "—" : kpis.unassigned_vehicles}
           </p>
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-1 rounded-md w-fit">
-              Vehicles awaiting driver assignment
+            <span data-kpi-caption="badge" data-kpi-tone="neutral" className="kpi-card-caption min-h-8 min-w-0 flex-1 line-clamp-2 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-medium leading-4 text-emerald-700">
+              Fleet awaiting assignment
             </span>
             <ChevronRight
               size={15}
@@ -452,13 +453,13 @@ const WarehouseLogisticsDashboard = () => {
         {/* Card 3: Pending Return Issues */}
         <Link
           to="/warehouse-logistics/product-returns"
-          className="bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-rose-600 hover:shadow-md transition-all cursor-pointer block group"
+          className="dark-readable-kpi bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-rose-600 hover:shadow-md transition-all cursor-pointer block group"
         >
           <div className="flex justify-between items-start mb-2">
             <h3 className="text-[11px] font-bold text-gray-500 tracking-wider uppercase group-hover:text-rose-700 transition-colors">
               Pending Return Issues
             </h3>
-            <div className="p-1 rounded-md bg-rose-50 text-rose-700 group-hover:bg-rose-600 group-hover:text-white transition-colors">
+            <div data-kpi-icon-badge data-kpi-tone="danger" className="p-1 rounded-md bg-rose-50 text-rose-700 group-hover:bg-rose-600 group-hover:text-white transition-colors">
               <RotateCcw size={18} />
             </div>
           </div>
@@ -466,8 +467,8 @@ const WarehouseLogisticsDashboard = () => {
             {isLoading ? "—" : kpis.pending_returns}
           </p>
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-rose-700 bg-rose-50 px-2 py-1 rounded-md w-fit">
-              Return issues awaiting review
+            <span data-kpi-caption="badge" data-kpi-tone="danger" className="kpi-card-caption min-h-8 min-w-0 flex-1 line-clamp-2 rounded-md bg-rose-50 px-2 py-1 text-[11px] font-medium leading-4 text-rose-700">
+              Returns awaiting review
             </span>
             <ChevronRight
               size={15}
@@ -479,13 +480,13 @@ const WarehouseLogisticsDashboard = () => {
         {/* Card 4: Pending Reimbursements */}
         <Link
           to="/warehouse-logistics/reimbursement-history"
-          className="bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-amber-600 hover:shadow-md transition-all cursor-pointer block group"
+          className="dark-readable-kpi bg-white rounded-[14px] border border-gray-200 p-5 shadow-sm hover:border-amber-600 hover:shadow-md transition-all cursor-pointer block group"
         >
           <div className="flex justify-between items-start mb-2">
             <h3 className="text-[11px] font-bold text-gray-500 tracking-wider uppercase group-hover:text-amber-700 transition-colors">
               Pending Reimbursements
             </h3>
-            <div className="p-1 rounded-md bg-amber-50 text-amber-700 group-hover:bg-amber-600 group-hover:text-white transition-colors">
+            <div data-kpi-icon-badge data-kpi-tone="warning" className="p-1 rounded-md bg-amber-50 text-amber-700 group-hover:bg-amber-600 group-hover:text-white transition-colors">
               <Receipt size={18} />
             </div>
           </div>
@@ -493,8 +494,8 @@ const WarehouseLogisticsDashboard = () => {
             {isLoading ? "—" : kpis.pending_reimbursements}
           </p>
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-1 rounded-md w-fit">
-              Logistics related handling required
+            <span data-kpi-caption="badge" data-kpi-tone="warning" className="kpi-card-caption min-h-8 min-w-0 flex-1 line-clamp-2 rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium leading-4 text-amber-700">
+              Reimbursements to review
             </span>
             <ChevronRight
               size={15}

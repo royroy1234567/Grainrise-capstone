@@ -33,15 +33,15 @@ function escapeHtml(val) {
 
 function ReceiptRow({ label, value, isAmount = false, isMono = false }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-2 text-xs sm:text-sm border-b border-slate-100 last:border-b-0">
-      <span className="text-slate-500 font-medium shrink-0">{label}:</span>
+    <div className="flex items-center justify-between gap-3 border-b border-slate-100 py-2 text-xs last:border-b-0 sm:text-sm dark:border-slate-700/70">
+      <span className="shrink-0 font-medium text-slate-500 dark:text-slate-400">{label}:</span>
       <span
         className={`text-right break-words max-w-[62%] ${
           isAmount
-            ? "font-extrabold text-emerald-700 text-sm sm:text-base"
+            ? "text-sm font-extrabold text-emerald-700 sm:text-base dark:text-emerald-300"
             : isMono
-            ? "font-mono font-bold text-slate-900"
-            : "font-semibold text-slate-800"
+            ? "font-mono font-bold text-slate-900 dark:text-slate-100"
+            : "font-semibold text-slate-800 dark:text-slate-200"
         }`}
       >
         {value || "—"}
@@ -525,7 +525,7 @@ export default function POSSalesReceiptModal({
   return createPortal(
     <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
       <div
-        className="relative w-full max-w-md sm:max-w-xl bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="relative flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-xl dark:border-slate-700 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top-Right Single Exit Control */}
@@ -533,7 +533,7 @@ export default function POSSalesReceiptModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+            className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
             aria-label="Close receipt"
             title="Close receipt"
           >
@@ -542,19 +542,19 @@ export default function POSSalesReceiptModal({
         </div>
 
         {/* Modal Body — Exact structure & spacing matched to GoodsReceiptReceiptModal.jsx */}
-        <div className="px-6 pt-7 pb-5 overflow-y-auto max-h-[calc(90vh-90px)] space-y-4">
+        <div className="app-modal-scroll-area max-h-[calc(90vh-90px)] space-y-4 overflow-y-auto px-6 pb-5 pt-7">
           {/* Header centered */}
-          <div className="text-center pb-3 border-b border-slate-100">
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+          <div className="border-b border-slate-100 pb-3 text-center dark:border-slate-700">
+            <h1 className="text-xl font-black tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">
               {businessName}
             </h1>
-            <div className="mt-2.5 inline-flex items-center px-3 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold tracking-wide uppercase">
+            <div className="mt-2.5 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wide text-emerald-800 dark:border-emerald-700/70 dark:bg-emerald-950/60 dark:text-emerald-300">
               Official Point of Sale Receipt
             </div>
           </div>
 
           {/* Transaction Metadata Box */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-0.5">
+          <div className="space-y-0.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-700 dark:bg-slate-800/60">
             <ReceiptRow label="Reference Number" value={referenceNo} isMono={true} />
             <ReceiptRow label="Transaction Date & Time" value={transactionDateFormatted} />
             <ReceiptRow label="Seller" value={sellerName} />
@@ -562,17 +562,17 @@ export default function POSSalesReceiptModal({
           </div>
 
           {/* Products Table */}
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <table className="w-full border-collapse text-left text-xs sm:text-sm">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
                   <th className="px-3.5 py-2.5">Products</th>
                   <th className="px-2.5 py-2.5">Qty</th>
                   <th className="px-2.5 py-2.5">Expiry</th>
                   <th className="px-3.5 py-2.5 text-right">Price</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
+              <tbody className="divide-y divide-slate-100 bg-white dark:divide-slate-700 dark:bg-slate-900">
                 {items.map((item, idx) => {
                   const qtyLabel =
                     item.quantity_label ||
@@ -580,17 +580,17 @@ export default function POSSalesReceiptModal({
                       Number(item.quantity_sacks) === 1 ? "sack" : "sacks"
                     }`;
                   return (
-                    <tr key={item.transaction_id || idx} className="hover:bg-slate-50/50">
-                      <td className="px-3.5 py-2.5 font-semibold text-slate-800">
+                    <tr key={item.transaction_id || idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/70">
+                      <td className="px-3.5 py-2.5 font-semibold text-slate-800 dark:text-slate-100">
                         {item.product_name}
                       </td>
-                      <td className="whitespace-nowrap px-2.5 py-2.5 font-medium text-slate-700">
+                      <td className="whitespace-nowrap px-2.5 py-2.5 font-medium text-slate-700 dark:text-slate-200">
                         {qtyLabel}
                       </td>
-                      <td className="whitespace-nowrap px-2.5 py-2.5 text-slate-600">
+                      <td className="whitespace-nowrap px-2.5 py-2.5 text-slate-600 dark:text-slate-300">
                         {item.expiry_formatted || "—"}
                       </td>
-                      <td className="whitespace-nowrap px-3.5 py-2.5 text-right font-bold text-slate-900">
+                      <td className="whitespace-nowrap px-3.5 py-2.5 text-right font-bold text-slate-900 dark:text-slate-100">
                         {fmtMoney(item.line_subtotal)}
                       </td>
                     </tr>
@@ -601,7 +601,7 @@ export default function POSSalesReceiptModal({
           </div>
 
           {/* Totals Box */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-0.5">
+          <div className="space-y-0.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-700 dark:bg-slate-800/60">
             <ReceiptRow label="Total" value={fmtMoney(totalAmount)} isAmount={true} />
             <ReceiptRow label="Amount Paid" value={fmtMoney(amountPaid)} />
             <ReceiptRow label="Change" value={fmtMoney(changeAmount)} />
@@ -609,7 +609,7 @@ export default function POSSalesReceiptModal({
         </div>
 
         {/* Footer Actions: Download as PDF (Blue Left) & Print Receipt (Green Right) */}
-        <div className="px-6 py-3.5 border-t border-slate-100 shrink-0 bg-white flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3 border-t border-slate-100 bg-white px-6 py-3.5 dark:border-slate-700 dark:bg-slate-900">
           <button
             type="button"
             onClick={handleDownloadPdf}

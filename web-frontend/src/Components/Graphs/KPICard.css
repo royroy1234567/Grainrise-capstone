@@ -1,0 +1,93 @@
+html:not(.light) .dark-readable-graph [data-kpi-icon-badge][data-kpi-tone],
+html:not(.light) .dark-readable-kpi:not(:hover) [data-kpi-icon-badge][data-kpi-tone] {
+  background-color: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
+}
+
+html:not(.light) .dark-readable-graph [data-kpi-icon-badge][data-kpi-tone="success"],
+html:not(.light) .dark-readable-kpi:not(:hover) [data-kpi-icon-badge][data-kpi-tone="success"] {
+  color: #047857 !important;
+}
+
+html:not(.light) .dark-readable-graph [data-kpi-icon-badge][data-kpi-tone="warning"],
+html:not(.light) .dark-readable-kpi:not(:hover) [data-kpi-icon-badge][data-kpi-tone="warning"] {
+  color: #b45309 !important;
+}
+
+html:not(.light) .dark-readable-graph [data-kpi-icon-badge][data-kpi-tone="danger"],
+html:not(.light) .dark-readable-kpi:not(:hover) [data-kpi-icon-badge][data-kpi-tone="danger"] {
+  color: #be123c !important;
+}
+
+html:not(.light) .dark-readable-graph [data-kpi-icon-badge][data-kpi-tone="neutral"],
+html:not(.light) .dark-readable-kpi:not(:hover) [data-kpi-icon-badge][data-kpi-tone="neutral"] {
+  color: #475569 !important;
+}
+
+html:not(.light) .dark-readable-graph [data-kpi-icon-badge][data-kpi-tone="info"],
+html:not(.light) .dark-readable-kpi:not(:hover) [data-kpi-icon-badge][data-kpi-tone="info"] {
+  color: #0369a1 !important;
+}
+
+html:not(.light) .dark-readable-graph [data-kpi-icon-badge] svg,
+html:not(.light) .dark-readable-kpi:not(:hover) [data-kpi-icon-badge] svg {
+  color: inherit !important;
+}
+
+html:not(.light) .dark-readable-graph [data-kpi-caption][data-kpi-solid="false"][data-kpi-tone="success"],
+html:not(.light) .dark-readable-kpi [data-kpi-caption][data-kpi-tone="success"] {
+  color: #6ee7b7 !important;
+}
+
+html:not(.light) .dark-readable-graph [data-kpi-caption][data-kpi-solid="false"][data-kpi-tone="warning"],
+html:not(.light) .dark-readable-kpi [data-kpi-caption][data-kpi-tone="warning"] {
+  color: #fcd34d !important;
+}
+
+html:not(.light) .dark-readable-graph [data-kpi-caption][data-kpi-solid="false"][data-kpi-tone="danger"],
+html:not(.light) .dark-readable-kpi [data-kpi-caption][data-kpi-tone="danger"] {
+  color: #fda4af !important;
+}
+
+html:not(.light) .dark-readable-graph [data-kpi-caption][data-kpi-solid="false"][data-kpi-tone="neutral"],
+html:not(.light) .dark-readable-kpi [data-kpi-caption][data-kpi-tone="neutral"] {
+  color: #cbd5e1 !important;
+}
+
+html:not(.light) .dark-readable-kpi {
+  background-color: #111c18 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #e2e8f0 !important;
+}
+
+html:not(.light) .dark-readable-kpi .text-gray-900 {
+  color: #f8fafc !important;
+}
+
+html:not(.light) .dark-readable-kpi .text-gray-500,
+html:not(.light) .dark-readable-kpi .text-gray-400 {
+  color: #cbd5e1 !important;
+}
+
+html:not(.light) .dark-readable-kpi .text-slate-900,
+html:not(.light) .dark-readable-kpi .text-slate-800 {
+  color: #f8fafc !important;
+}
+
+html:not(.light) .dark-readable-kpi .text-slate-700,
+html:not(.light) .dark-readable-kpi .text-slate-600,
+html:not(.light) .dark-readable-kpi .text-slate-500 {
+  color: #cbd5e1 !important;
+}
+
+html:not(.light) .dark-readable-kpi .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+html:not(.light) .dark-readable-kpi [data-kpi-caption="badge"] {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html:not(.light) .dark-readable-kpi [data-kpi-caption][data-kpi-tone="info"] {
+  color: #7dd3fc !important;
+}

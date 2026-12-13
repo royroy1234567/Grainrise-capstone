@@ -1,3 +1,4 @@
+import FilterSelect from "../../Components/Minor-Components/FilterSelect";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, Heart, MessageSquare, RefreshCw, Search } from "lucide-react";
@@ -97,10 +98,10 @@ export default function RetailerNewsUpdates() {
           <input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Search news and updates..." className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-4 text-sm text-gray-700 outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600" />
         </div>
         <div className="flex flex-wrap gap-3">
-          <select value={year} onChange={(event) => { setYear(event.target.value); setPage(1); }} className="min-w-[100px] rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"><option value="">All Years</option>{years.map((value) => <option key={value} value={value}>{value}</option>)}</select>
-          <select value={month} onChange={(event) => { setMonth(event.target.value); setPage(1); }} className="min-w-[120px] rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">{MONTHS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-          <select value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }} className="min-w-[160px] rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">{CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-          <select value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }} className="min-w-[130px] rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"><option value="latest">Latest First</option><option value="oldest">Oldest First</option></select>
+          <FilterSelect value={year} onChange={(event) => { setYear(event.target.value); setPage(1); }}><option value="">All Years</option>{years.map((value) => <option key={value} value={value}>{value}</option>)}</FilterSelect>
+          <FilterSelect value={month} onChange={(event) => { setMonth(event.target.value); setPage(1); }}>{MONTHS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</FilterSelect>
+          <FilterSelect value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); }} minWidth="min-w-[160px]">{CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</FilterSelect>
+          <FilterSelect value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }}><option value="latest">Latest First</option><option value="oldest">Oldest First</option></FilterSelect>
         </div>
       </div>
 

@@ -3,12 +3,14 @@ import { AlertTriangle, Calendar, CheckCircle2, DollarSign, FileText, RotateCcw,
 import { jsPDF } from "jspdf";
 import { useNavigate } from "react-router-dom";
 import DashboardExportControls from "../../Components/Minor-Components/DashboardExportControls";
+import UserPageHeader from "../../Components/Minor-Components/UserPageHeader";
 import DistributionCard from "../../Components/Graphs/PieChartCard";
 import KPICard from "../../Components/Graphs/KPICard";
 import PendingReviewsCard from "../../Components/Graphs/PendingReviewsCard";
 import RecentActivityCard from "../../Components/Graphs/RecentActivityCard";
 import SalesTrendCard from "../../Components/Graphs/LineGraphsCard";
 import useApi from "../../Components/hooks/useApi";
+import FilterDropdown from "../../Components/Minor-Components/FilterDropdown";
 
 const periods = ["Last 7 Days", "Last 30 Days", "This Month"];
 const peso = (value) => `₱${Number(value || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -137,13 +139,13 @@ export default function RetailerDashboard() {
 
   return (
     <div className="space-y-6 pb-12">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div>
-          <div className="mb-1 flex items-center gap-1.5 text-xs text-gray-500"><span>Main</span><span>&gt;</span><span className="font-semibold text-[#107E44]">Dashboard</span></div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-gray-900 md:text-3xl">Dashboard</h1>
-          <p className="mt-0.5 text-xs text-gray-400">{loading ? "Loading dashboard..." : `Updated through ${dateLabel(data.end_date)}`}</p>
-        </div>
-        <DashboardExportControls
+      <UserPageHeader
+        breadcrumbs={[{ label: "Main" }, { label: "Dashboard" }]}
+        title="Dashboard"
+        subtitle={
+          loading ? "Loading dashboard..." : `Updated through ${dateLabel(data.end_date)}`
+        }
+        actions={<DashboardExportControls
           formattedDate={dateLabel(data.end_date)}
           onRefresh={loadDashboard}
           isRefreshing={loading}
@@ -151,22 +153,20 @@ export default function RetailerDashboard() {
           onExportPdf={handleExportPdf}
           csvDatasets={[{ id: "sales", label: "Sales Trend", icon: FileText }, { id: "inventory", label: "Inventory Status", icon: FileText }, { id: "stock", label: "Stock Attention", icon: FileText }]}
         >
-          <label className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 shadow-sm">
-            <Calendar size={14} />
-            <select value={period} onChange={(event) => setPeriod(event.target.value)} className="bg-transparent outline-none">
-              {periods.map((option) => <option key={option}>{option}</option>)}
-            </select>
-          </label>
-        </DashboardExportControls>
-      </div>
+          <div className="inline-flex items-center gap-2">
+            <Calendar size={14} className="text-slate-500" />
+            <FilterDropdown label="Period" options={periods} value={period} onChange={setPeriod} minWidth="min-w-[140px]" />
+          </div>
+        </DashboardExportControls>}
+      />
 
       {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KPICard title="SALES TODAY" value={peso(data.kpis.sales_today)} trend="Completed in-store sales today" tone="success" icon={<DollarSign size={18} strokeWidth={2.5} />} onClick={() => navigate("/retailer/sales-history")} />
-        <KPICard title="LOW STOCK PRODUCTS" value={data.kpis.low_stock_products} trend="Products that may need restock" tone="warning" icon={<AlertTriangle size={18} strokeWidth={2.2} />} onClick={() => navigate("/retailer/inventory")} />
-        <KPICard title="ACTIVE ORDERS" value={data.kpis.active_orders} trend="Registered supplier orders in progress" tone="neutral" icon={<Truck size={18} strokeWidth={2.2} />} onClick={() => navigate("/retailer/order-tracking")} />
-        <KPICard title="OPEN RETURNS & ISSUES" value={data.kpis.open_returns} trend="Requests awaiting resolution" tone="danger" icon={<RotateCcw size={18} strokeWidth={2.2} />} onClick={() => navigate("/retailer/product-returns")} />
+        <KPICard title="SALES TODAY" value={peso(data.kpis.sales_today)} trend="In-store sales today" tone="success" icon={<DollarSign size={18} strokeWidth={2.5} />} onClick={() => navigate("/retailer/sales-history")} />
+        <KPICard title="LOW STOCK PRODUCTS" value={data.kpis.low_stock_products} trend="Products needing restock" tone="warning" icon={<AlertTriangle size={18} strokeWidth={2.2} />} onClick={() => navigate("/retailer/inventory")} />
+        <KPICard title="ACTIVE ORDERS" value={data.kpis.active_orders} trend="Orders in progress" tone="neutral" icon={<Truck size={18} strokeWidth={2.2} />} onClick={() => navigate("/retailer/order-tracking")} />
+        <KPICard title="OPEN RETURNS & ISSUES" value={data.kpis.open_returns} trend="Awaiting resolution" tone="danger" icon={<RotateCcw size={18} strokeWidth={2.2} />} onClick={() => navigate("/retailer/product-returns")} />
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

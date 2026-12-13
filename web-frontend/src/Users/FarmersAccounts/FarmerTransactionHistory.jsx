@@ -1,3 +1,4 @@
+import FilterSelect from "../../Components/Minor-Components/FilterSelect";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import groupRowsByDate from "../../utils/groupRowsByDate";
 import { createPortal } from "react-dom";
@@ -5,6 +6,7 @@ import { AlertCircle, ChevronLeft, ChevronRight, ImageIcon, Loader2, X } from "l
 import Breadcrumbs from "../../Components/Minor-Components/Breadcrumbs";
 import Tabs from "../../Components/Minor-Components/Tabs";
 import SortByDropdown from "../../Components/Minor-Components/SortByDropdown";
+import UserTableSectionRow from "../../Components/Minor-Components/UserTableSectionRow";
 import FarmerContractHistoryDetailsModal from "../../Components/Modals/FarmerContractHistoryDetailsModal";
 import POSSalesReceiptModal from "../../Components/Modals/MillerSales/POSSalesReceiptModal";
 import useFarmerTransactionHistory from "../../Components/hooks/Farmer/useFarmerTransactionHistory";
@@ -359,7 +361,7 @@ export default function FarmerTransactionHistory() {
               </label>
               <label className="text-xs font-medium text-slate-600">
                 {t.transactionHistory.paymentMethod}
-                <select value={paymentMethod} onChange={(e) => { setPaymentMethod(e.target.value); setPage(1); }} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                <FilterSelect value={paymentMethod} onChange={(e) => { setPaymentMethod(e.target.value); setPage(1); }} wrapperClassName="mt-1">
                   {PAYMENT_METHODS.map((method) =>
                     typeof method === "string" ? (
                       <option key={method} value={method}>{method}</option>
@@ -367,7 +369,7 @@ export default function FarmerTransactionHistory() {
                       <option key={method.value} value={method.value}>{method.label}</option>
                     )
                   )}
-                </select>
+                </FilterSelect>
               </label>
               <SortByDropdown value={sortBy} onChange={(value) => { setSortBy(value); setPage(1); }} options={SORTS} />
             </>
@@ -424,11 +426,7 @@ export default function FarmerTransactionHistory() {
                   <tbody>
                     {groupRowsByDate(grouped, (r) => r.transaction_date).map((section) => (
                       <Fragment key={section.label}>
-                        <tr className="bg-[#F0FDF4] border-y border-emerald-100/70">
-                          <td colSpan={7} className="px-4 py-1.5 text-center text-[12px] font-semibold text-emerald-700">
-                            {section.label}
-                          </td>
-                        </tr>
+                        <UserTableSectionRow label={section.label} colSpan={7} />
                         {section.rows.map((item) => (
                           <tr key={item.reference_no} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
                             <td className="truncate px-4 py-3 align-middle text-[13px] font-medium text-slate-700" title={item.reference_no}>{item.reference_no}</td>
@@ -494,11 +492,7 @@ export default function FarmerTransactionHistory() {
                   <tbody>
                     {groupRowsByDate(paginatedContracts, (r) => r.completion_date || r.transaction_date).map((section) => (
                       <Fragment key={section.label}>
-                        <tr className="bg-[#F0FDF4] border-y border-emerald-100/70">
-                          <td colSpan={9} className="px-4 py-1.5 text-center text-[12px] font-semibold text-emerald-700">
-                            {section.label}
-                          </td>
-                        </tr>
+                        <UserTableSectionRow label={section.label} colSpan={9} />
                         {section.rows.map((item) => (
                           <tr key={item.contract_id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
                             <td className="whitespace-nowrap px-4 py-3 align-middle text-[13px] font-semibold text-[#0B5D1E]">
@@ -589,11 +583,7 @@ export default function FarmerTransactionHistory() {
                   <tbody>
                     {groupRowsByDate(millerOrders, (r) => r.updated_at || r.order_date || r.created_at).map((section) => (
                       <Fragment key={section.label}>
-                        <tr className="bg-[#F0FDF4] border-y border-emerald-100/70">
-                          <td colSpan={5} className="px-4 py-1.5 text-center text-[12px] font-semibold text-emerald-700">
-                            {section.label}
-                          </td>
-                        </tr>
+                        <UserTableSectionRow label={section.label} colSpan={5} />
                         {section.rows.map((item) => (
                           <tr key={item.inbound_order_id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/70">
                         <td className="px-4 py-3 align-middle text-[13px] font-medium text-slate-700">

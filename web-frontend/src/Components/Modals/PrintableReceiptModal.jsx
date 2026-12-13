@@ -979,6 +979,8 @@ export default function PrintableReceiptModal({
           border-slate-200
           bg-white
           shadow-2xl
+          dark:border-slate-700
+          dark:bg-slate-900
         "
       >
 
@@ -996,6 +998,7 @@ export default function PrintableReceiptModal({
             border-slate-100
             px-6
             py-5
+            dark:border-slate-700
           "
         >
 
@@ -1031,6 +1034,7 @@ export default function PrintableReceiptModal({
                   font-extrabold
                   tracking-[-0.02em]
                   text-slate-900
+                  dark:text-slate-100
                 "
               >
                 {receiptTitle}
@@ -1076,6 +1080,10 @@ export default function PrintableReceiptModal({
                 focus:ring-2
                 focus:ring-slate-300
                 focus:ring-offset-2
+                dark:border-slate-700
+                dark:text-slate-400
+                dark:hover:bg-slate-800
+                dark:hover:text-slate-100
               "
             >
 
@@ -1097,6 +1105,7 @@ export default function PrintableReceiptModal({
         <div
           className="
             max-h-[calc(90vh-150px)]
+            app-modal-scroll-area
             overflow-y-auto
             px-6
             py-5
@@ -1117,6 +1126,7 @@ export default function PrintableReceiptModal({
               bg-slate-50
               p-4
               sm:grid-cols-2
+              dark:bg-slate-800/70
             "
           >
 
@@ -1140,6 +1150,7 @@ export default function PrintableReceiptModal({
                   text-sm
                   font-semibold
                   text-slate-800
+                  dark:text-slate-100
                 "
               >
                 {transactionId || "—"}
@@ -1167,6 +1178,7 @@ export default function PrintableReceiptModal({
                   text-sm
                   font-semibold
                   text-slate-800
+                  dark:text-slate-100
                 "
               >
                 {formatDate(
@@ -1196,6 +1208,7 @@ export default function PrintableReceiptModal({
                   text-sm
                   font-semibold
                   text-slate-800
+                  dark:text-slate-100
                 "
               >
                 {buyerPayee || "—"}
@@ -1224,6 +1237,7 @@ export default function PrintableReceiptModal({
                   font-semibold
                   capitalize
                   text-slate-800
+                  dark:text-slate-100
                 "
               >
                 {paymentMethod || "—"}
@@ -1252,6 +1266,8 @@ export default function PrintableReceiptModal({
               uppercase
               tracking-wide
               text-slate-400
+              dark:border-slate-700
+              dark:text-slate-400
             "
           >
 
@@ -1274,7 +1290,7 @@ export default function PrintableReceiptModal({
               ITEMS
           ================================================== */}
 
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-700">
 
             {items.length === 0 ? (
 
@@ -1322,6 +1338,7 @@ export default function PrintableReceiptModal({
                           text-sm
                           font-semibold
                           text-slate-800
+                          dark:text-slate-100
                         "
                       >
                         {item.name ||
@@ -1337,6 +1354,7 @@ export default function PrintableReceiptModal({
                             truncate
                             text-[11px]
                             text-slate-400
+                            dark:text-slate-400
                           "
                         >
                           {item.description}
@@ -1350,6 +1368,7 @@ export default function PrintableReceiptModal({
                           mt-0.5
                           text-xs
                           text-slate-500
+                          dark:text-slate-400
                         "
                       >
 
@@ -1377,6 +1396,7 @@ export default function PrintableReceiptModal({
                           text-sm
                           font-medium
                           text-slate-700
+                          dark:text-slate-200
                         "
                       >
 
@@ -1404,6 +1424,7 @@ export default function PrintableReceiptModal({
                           text-sm
                           font-semibold
                           text-slate-800
+                          dark:text-slate-100
                         "
                       >
                         {formatAmount(
@@ -1433,6 +1454,7 @@ export default function PrintableReceiptModal({
               border-t
               border-slate-200
               pt-4
+              dark:border-slate-700
             "
           >
 
@@ -1450,6 +1472,7 @@ export default function PrintableReceiptModal({
                   text-base
                   font-bold
                   text-slate-900
+                  dark:text-slate-100
                 "
               >
                 Total
@@ -1461,6 +1484,7 @@ export default function PrintableReceiptModal({
                   text-lg
                   font-extrabold
                   text-green-700
+                  dark:text-emerald-300
                 "
               >
                 {formatAmount(
@@ -1494,7 +1518,7 @@ export default function PrintableReceiptModal({
                   "
                 >
 
-                  <span className="text-slate-500">
+                  <span className="text-slate-500 dark:text-slate-400">
                     Amount Received
                   </span>
 
@@ -1503,6 +1527,7 @@ export default function PrintableReceiptModal({
                     className="
                       font-medium
                       text-slate-700
+                      dark:text-slate-200
                     "
                   >
                     {formatAmount(
@@ -1523,7 +1548,7 @@ export default function PrintableReceiptModal({
                   "
                 >
 
-                  <span className="text-slate-500">
+                  <span className="text-slate-500 dark:text-slate-400">
                     Change
                   </span>
 
@@ -1532,6 +1557,7 @@ export default function PrintableReceiptModal({
                     className="
                       font-medium
                       text-slate-700
+                      dark:text-slate-200
                     "
                   >
                     {formatAmount(
@@ -1563,6 +1589,8 @@ export default function PrintableReceiptModal({
                 bg-green-50
                 px-4
                 py-3
+                dark:border-emerald-800
+                dark:bg-emerald-950/50
               "
             >
 
@@ -1572,6 +1600,7 @@ export default function PrintableReceiptModal({
                   text-xs
                   leading-5
                   text-green-800
+                  dark:text-emerald-300
                 "
               >
                 {footerMessage}
@@ -1599,6 +1628,8 @@ export default function PrintableReceiptModal({
             bg-white
             px-6
             py-4
+            dark:border-slate-700
+            dark:bg-slate-900
           "
         >
 

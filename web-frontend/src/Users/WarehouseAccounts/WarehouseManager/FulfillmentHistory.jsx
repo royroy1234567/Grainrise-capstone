@@ -1,3 +1,4 @@
+import FilterSelect from "../../../Components/Minor-Components/FilterSelect";
 import { useState, useMemo, useRef, useEffect } from "react";
 import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { createPortal } from "react-dom";
@@ -315,13 +316,12 @@ export default function FulfillmentHistory() {
           </div>
            {/* Branch Filter Dropdown */}
           <div className="relative w-full sm:w-auto">
-            <select
+            <FilterSelect
               value={branchFilter}
               onChange={(e) => {
                 setBranchFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full sm:w-auto transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
             >
               <option value="Branch">All Branches</option>
               {BRANCH_OPTIONS.map((branch) => (
@@ -329,11 +329,7 @@ export default function FulfillmentHistory() {
                   {branch}
                 </option>
               ))}
-            </select>
-            <ChevronDown
-              size={16}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
-            />
+            </FilterSelect>
           </div>
 
         </div>

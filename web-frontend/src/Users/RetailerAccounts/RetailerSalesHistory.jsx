@@ -5,6 +5,7 @@ import DateRangePicker from "../../Components/Minor-Components/DateRangePicker";
 import SortByDropdown from "../../Components/Minor-Components/SortByDropdown";
 import SectionedTableCard from "../../Components/Minor-Components/SectionedTableCard";
 import POSSalesReceiptModal from "../../Components/Modals/MillerSales/POSSalesReceiptModal";
+import ResponsiveFilterBar from "../../Components/Minor-Components/ResponsiveFilterBar";
 
 const API = `${(import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "")}/api`;
 const token = () => localStorage.getItem("grainrise_token") || localStorage.getItem("access_token") || "";
@@ -73,5 +74,29 @@ export default function RetailerSalesHistory() {
       setError(requestError.message);
     }
   };
-  return <><Breadcrumbs items={[{ label: "Sales", path: "/retailer/point-of-sale" }, { label: "Sales History" }]} /><div className="mb-6"><h1 className="text-2xl font-bold text-gray-900">Sales History</h1><p className="mt-1 text-sm text-gray-500">View completed in-store transactions.</p></div><div className="mb-4 flex flex-wrap items-center gap-3"><div className="w-full max-w-sm"><SearchFilter onSearch={(value) => { setSearch(value); setPage(1); }} placeholder="Search receipt no., variant, customer, or amount" /></div><DateRangePicker onDateChange={(value) => { setDates(value); setPage(1); }} /><SortByDropdown value={sort} onChange={(value) => { setSort(value); setPage(1); }} options={SORT_OPTIONS} /></div>{error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}<SectionedTableCard columns={columns} sections={sections} loading={loading} loadingMessage="Loading sales history..." currentPage={page} totalPages={Math.max(1, Math.ceil(transactions.length / 10))} onPageChange={setPage} onViewDetails={openReceipt} viewDetailsLabel="View Details" footerLabel={`Showing ${transactions.length ? (page - 1) * 10 + 1 : 0}-${Math.min(page * 10, transactions.length)} of ${transactions.length} transactions`} emptyStateTitle="No sales found" /><POSSalesReceiptModal isOpen={Boolean(receipt)} onClose={() => setReceipt(null)} receiptData={receipt} receiptContextLabel="GrainRise Retailer POS" /></>;
+  return (
+    <>
+      <Breadcrumbs items={[{ label: "Sales", path: "/retailer/point-of-sale" }, { label: "Sales History" }]} />
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-gray-900">Sales History</h1>
+        <p className="mt-1 text-sm text-gray-500">View completed in-store transactions.</p>
+      </div>
+      <div className="mb-4">
+        <ResponsiveFilterBar
+          activeFilterCount={[dates.startDate, dates.endDate, sort !== "date-desc" ? sort : ""].filter(Boolean).length}
+          onReset={() => { setDates({ startDate: "", endDate: "" }); setSort("date-desc"); setPage(1); }}
+          search={<div className="w-full md:max-w-sm"><SearchFilter onSearch={(value) => { setSearch(value); setPage(1); }} placeholder="Search receipt no., variant, customer, or amount" /></div>}
+          filters={
+            <>
+              <DateRangePicker onDateChange={(value) => { setDates(value); setPage(1); }} />
+              <SortByDropdown value={sort} onChange={(value) => { setSort(value); setPage(1); }} options={SORT_OPTIONS} />
+            </>
+          }
+        />
+      </div>
+      {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+      <SectionedTableCard columns={columns} sections={sections} loading={loading} loadingMessage="Loading sales history..." currentPage={page} totalPages={Math.max(1, Math.ceil(transactions.length / 10))} onPageChange={setPage} onViewDetails={openReceipt} viewDetailsLabel="View Details" footerLabel={`Showing ${transactions.length ? (page - 1) * 10 + 1 : 0}-${Math.min(page * 10, transactions.length)} of ${transactions.length} transactions`} emptyStateTitle="No sales found" />
+      <POSSalesReceiptModal isOpen={Boolean(receipt)} onClose={() => setReceipt(null)} receiptData={receipt} receiptContextLabel="GrainRise Retailer POS" />
+    </>
+  );
 }

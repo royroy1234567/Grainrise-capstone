@@ -1,9 +1,9 @@
+import FilterDropdown from "../../../Components/Minor-Components/FilterDropdown";
 import { useMemo, useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import {
   Search,
   Calendar,
-  ChevronDown,
   ChevronUp,
   X,
   XCircle,
@@ -34,67 +34,7 @@ const SORT_OPTIONS = [
 
 // ─── Custom Dropdown ────────────────────────────────────────────────────────
 
-function CustomDropdown({ label, options, value, onChange }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const dropdownRef = useRef(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const selectedOption = options.find((opt) => opt.value === value);
-  const displayLabel = selectedOption ? selectedOption.label : label;
-
-  return (
-    <div className="relative w-full sm:w-auto" ref={dropdownRef}>
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        className="flex items-center gap-2 border border-gray-200 bg-white px-3.5 py-2 rounded-xl text-sm font-medium text-slate-800 hover:bg-gray-50 transition-colors cursor-pointer h-[38px] justify-between w-full sm:w-auto min-w-[140px]"
-      >
-        <span>{displayLabel}</span>
-        {isOpen ? (
-          <ChevronUp size={16} className="text-slate-500" />
-        ) : (
-          <ChevronDown size={16} className="text-slate-500" />
-        )}
-      </button>
-
-      {isOpen && (
-        <div className="absolute top-full mt-1.5 left-0 bg-white border border-gray-100 rounded-2xl shadow-xl p-1.5 z-30 w-56 animate-in fade-in zoom-in-95 duration-100">
-          <div className="space-y-0.5">
-            {options.map((opt) => {
-              const isSelected = value === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => {
-                    onChange(opt.value);
-                    setIsOpen(false);
-                  }}
-                  className={`w-full text-left px-3.5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
-                    isSelected
-                      ? "bg-[#EAF5ED] text-[#0B5D1E] font-semibold"
-                      : "text-slate-700 hover:bg-gray-50"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+const CustomDropdown = FilterDropdown;
 
 // ─── Modal Detail Row Sub-Component ─────────────────────────────────────────
 

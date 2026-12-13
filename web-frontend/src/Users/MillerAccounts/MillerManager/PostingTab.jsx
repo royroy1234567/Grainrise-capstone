@@ -20,6 +20,7 @@ import Toast from "../../../Components/Modals/Toast";
 import useToast from "../../../Components/hooks/useToast";
 import MillerCreatePostingModal from "../../../Components/Modals/Miller/MillerCreatePostingModal";
 import MillerApplicationDetailsModal from "../../../Components/Modals/Miller/MillerApplicationDetailsModal";
+import SharedFilterSelect from "../../../Components/Minor-Components/FilterSelect";
 
 
 const PRODUCT_TYPES = [
@@ -171,45 +172,16 @@ function FilterSelect({
   options,
 }) {
   return (
-    <div className="relative">
-      <select
-        value={value}
-        onChange={(event) =>
-          onChange(event.target.value)
-        }
-        className="
-          appearance-none
-          rounded-xl
-          border
-          border-gray-200
-          bg-white
-          px-3.5
-          py-2
-          pr-8
-          text-sm
-          font-medium
-          text-gray-700
-          outline-none
-          transition
-          focus:border-[#0B5D1E]
-          focus:ring-1
-          focus:ring-[#0B5D1E]
-        "
-      >
-        {options.map((option) => (
-          <option
-            key={option.value}
-            value={option.value}
-          >
-            {option.label}
-          </option>
-        ))}
-      </select>
-
-      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">
-        ▾
-      </span>
-    </div>
+    <SharedFilterSelect
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </SharedFilterSelect>
   );
 }
 
