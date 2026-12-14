@@ -33,6 +33,7 @@ import { openLogoutModal } from "../Modals/LogoutConfirmModal";
 import useAdminNotifications from "../hooks/AccountAdmin/useAdminNotifications";
 import useFarmerNotifications from "../hooks/Farmer/UseFarmerNotifications";
 import useEncoderNotifications from "../hooks/MillerEncoder/useEncoderNotifications";
+import useWarehouseEncoderNotifications from "../hooks/WarehouseEncoder/useWarehouseEncoderNotifications";
 import useProcurementNotifications from "../hooks/MillerProcurement/useProcurementNotifications";
 import useFinanceNotifications from "../hooks/MillerFinance/useFinanceNotifications";
 import useSalesNotifications from "../hooks/MillerSales/useSalesNotifications";
@@ -246,6 +247,12 @@ const formatNotificationTime = (
 };
 
 
+const isNotificationSeen = (item, usesDb) =>
+  usesDb
+    ? Boolean(item?.is_seen || item?.is_read || item?.status === "seen")
+    : Boolean(item?.read);
+
+
 // ============================================================
 // USER NAVBAR
 // ============================================================
@@ -304,6 +311,16 @@ const UserNavbar = ({
       authenticatedUser?.position === "encoder") ||
     (authenticatedUser?.role === "supplier_employee" &&
       authenticatedUser?.position === "encoder");
+
+  const isWarehouseEncoder =
+    !isEncoder &&
+    (propRole === "warehouse_encoder" ||
+      role === "warehouse_encoder" ||
+      location.pathname.startsWith("/warehouse-encoder") ||
+      (authenticatedUser?.account_type === "warehouse_employee" &&
+        authenticatedUser?.position === "encoder") ||
+      (authenticatedUser?.role === "warehouse_employee" &&
+        authenticatedUser?.position === "encoder"));
 
 
   const isProcurement =
@@ -589,6 +606,42 @@ const UserNavbar = ({
     enabled:
       isEncoder,
   });
+
+
+  // =========================================================
+  // WAREHOUSE ENCODER NOTIFICATIONS
+  // =========================================================
+
+  const {
+    notifications:
+    warehouseEncoderNotifications,
+
+    unseenCount:
+    warehouseEncoderUnseenCount,
+
+    isLoading:
+    isLoadingWarehouseEncoderNotifications,
+
+    isUpdating:
+    isUpdatingWarehouseEncoderNotifications,
+
+    error:
+    warehouseEncoderNotificationError,
+
+    loadUnseenCount:
+    loadWarehouseEncoderUnseenCount,
+
+    refreshNotifications:
+    refreshWarehouseEncoderNotifications,
+
+    openNotification:
+    openWarehouseEncoderNotification,
+  } = useWarehouseEncoderNotifications({
+    enabled:
+      isWarehouseEncoder,
+  });
+
+  const [notificationFilter, setNotificationFilter] = useState("all");
 
 
   // =========================================================
@@ -1020,6 +1073,7 @@ const UserNavbar = ({
         !isAdmin &&
         !isFarmer &&
         !isEncoder &&
+        !isWarehouseEncoder &&
         !isProcurement &&
         !isFinance &&
         !isSales &&
@@ -1037,15 +1091,17 @@ const UserNavbar = ({
             ? loadFarmerUnreadCount
             : isEncoder
               ? loadEncoderUnseenCount
-              : isProcurement
-                ? loadProcurementUnseenCount
-                : isFinance
-                  ? loadFinanceUnseenCount
-                  : isSales
-                    ? loadSalesUnseenCount
-                    : isLogistics
-                      ? loadLogisticsUnseenCount
-                      : loadDriverUnseenCount;
+              : isWarehouseEncoder
+                ? loadWarehouseEncoderUnseenCount
+                : isProcurement
+                  ? loadProcurementUnseenCount
+                  : isFinance
+                    ? loadFinanceUnseenCount
+                    : isSales
+                      ? loadSalesUnseenCount
+                      : isLogistics
+                        ? loadLogisticsUnseenCount
+                        : loadDriverUnseenCount;
       };
 
       const triggerRefresh = () => {
@@ -1067,6 +1123,7 @@ const UserNavbar = ({
       isAdmin,
       isFarmer,
       isEncoder,
+      isWarehouseEncoder,
       isProcurement,
       isFinance,
       isSales,
@@ -1076,6 +1133,7 @@ const UserNavbar = ({
       loadUnreadCount,
       loadFarmerUnreadCount,
       loadEncoderUnseenCount,
+      loadWarehouseEncoderUnseenCount,
       loadProcurementUnseenCount,
       loadFinanceUnseenCount,
       loadSalesUnseenCount,
@@ -1334,42 +1392,55 @@ const UserNavbar = ({
   // EFFECTIVE NOTIFICATIONS
   // =========================================================
 
-  const effectiveNotifications =
+  const usesDatabaseNotifications =
+    isAdmin ||
+    isFarmer ||
+    isEncoder ||
+    isWarehouseEncoder ||
+    isProcurement ||
+    isFinance ||
+    isSales ||
+    isLogistics ||
+    isDriver;
+
+  const rawNotifications =
     isAdmin
       ? adminNotifications
       : isFarmer
         ? farmerNotifications
         : isEncoder
           ? encoderNotifications
-          : isProcurement
-            ? procurementNotifications
-            : isFinance
-              ? financeNotifications
-              : isSales
-                ? salesNotifications
-                : isLogistics
-                  ? logisticsNotifications
-                  : isDriver
-                    ? driverNotifications
-                    : notifications;
+          : isWarehouseEncoder
+            ? warehouseEncoderNotifications
+            : isProcurement
+              ? procurementNotifications
+              : isFinance
+                ? financeNotifications
+                : isSales
+                  ? salesNotifications
+                  : isLogistics
+                    ? logisticsNotifications
+                    : isDriver
+                      ? driverNotifications
+                      : notifications;
+
+  const effectiveNotifications =
+    notificationFilter === "unseen"
+      ? rawNotifications.filter(
+          (item) => !isNotificationSeen(item, usesDatabaseNotifications)
+        )
+      : notificationFilter === "seen"
+        ? rawNotifications.filter((item) =>
+            isNotificationSeen(item, usesDatabaseNotifications)
+          )
+        : rawNotifications;
 
   useEffect(() => {
     if (!notificationOpen) return undefined;
 
     const frame = window.requestAnimationFrame(updateNotificationThumb);
     return () => window.cancelAnimationFrame(frame);
-  }, [notificationOpen, effectiveNotifications.length]);
-
-
-  const usesDatabaseNotifications =
-    isAdmin ||
-    isFarmer ||
-    isEncoder ||
-    isProcurement ||
-    isFinance ||
-    isSales ||
-    isLogistics ||
-    isDriver;
+  }, [notificationOpen, effectiveNotifications.length, notificationFilter]);
 
 
 
@@ -1380,17 +1451,19 @@ const UserNavbar = ({
         ? isLoadingFarmerNotifications
         : isEncoder
           ? isLoadingEncoderNotifications
-          : isProcurement
-            ? isLoadingProcurementNotifications
-            : isFinance
-              ? isLoadingFinanceNotifications
-              : isSales
-                ? isLoadingSalesNotifications
-                : isLogistics
-                  ? isLoadingLogisticsNotifications
-                  : isDriver
-                    ? isLoadingDriverNotifications
-                    : false;
+          : isWarehouseEncoder
+            ? isLoadingWarehouseEncoderNotifications
+            : isProcurement
+              ? isLoadingProcurementNotifications
+              : isFinance
+                ? isLoadingFinanceNotifications
+                : isSales
+                  ? isLoadingSalesNotifications
+                  : isLogistics
+                    ? isLoadingLogisticsNotifications
+                    : isDriver
+                      ? isLoadingDriverNotifications
+                      : false;
 
 
   const isUpdatingDatabaseNotifications =
@@ -1400,17 +1473,19 @@ const UserNavbar = ({
         ? isUpdatingFarmerNotifications
         : isEncoder
           ? isUpdatingEncoderNotifications
-          : isProcurement
-            ? isUpdatingProcurementNotifications
-            : isFinance
-              ? isUpdatingFinanceNotifications
-              : isSales
-                ? isUpdatingSalesNotifications
-                : isLogistics
-                  ? isUpdatingLogisticsNotifications
-                  : isDriver
-                    ? isUpdatingDriverNotifications
-                    : false;
+          : isWarehouseEncoder
+            ? isUpdatingWarehouseEncoderNotifications
+            : isProcurement
+              ? isUpdatingProcurementNotifications
+              : isFinance
+                ? isUpdatingFinanceNotifications
+                : isSales
+                  ? isUpdatingSalesNotifications
+                  : isLogistics
+                    ? isUpdatingLogisticsNotifications
+                    : isDriver
+                      ? isUpdatingDriverNotifications
+                      : false;
 
 
   const databaseNotificationError =
@@ -1420,17 +1495,19 @@ const UserNavbar = ({
         ? farmerNotificationError
         : isEncoder
           ? encoderNotificationError
-          : isProcurement
-            ? procurementNotificationError
-            : isFinance
-              ? financeNotificationError
-              : isSales
-                ? salesNotificationError
-                : isLogistics
-                  ? logisticsNotificationError
-                  : isDriver
-                    ? driverNotificationError
-                    : "";
+          : isWarehouseEncoder
+            ? warehouseEncoderNotificationError
+            : isProcurement
+              ? procurementNotificationError
+              : isFinance
+                ? financeNotificationError
+                : isSales
+                  ? salesNotificationError
+                  : isLogistics
+                    ? logisticsNotificationError
+                    : isDriver
+                      ? driverNotificationError
+                      : "";
 
 
 
@@ -1454,20 +1531,22 @@ const UserNavbar = ({
         ? farmerUnreadCount
         : isEncoder
           ? encoderUnseenCount
-          : isProcurement
-            ? procurementUnseenCount
-            : isFinance
-              ? financeUnseenCount
-              : isSales
-                ? salesUnseenCount
-                : isLogistics
-                  ? logisticsUnseenCount
-                  : isDriver
-                    ? driverUnseenCount
-                    : (
-                      notificationCount ||
-                      localUnreadCount
-                    );
+          : isWarehouseEncoder
+            ? warehouseEncoderUnseenCount
+            : isProcurement
+              ? procurementUnseenCount
+              : isFinance
+                ? financeUnseenCount
+                : isSales
+                  ? salesUnseenCount
+                  : isLogistics
+                    ? logisticsUnseenCount
+                    : isDriver
+                      ? driverUnseenCount
+                      : (
+                        notificationCount ||
+                        localUnreadCount
+                      );
 
 
 
@@ -1528,6 +1607,20 @@ const UserNavbar = ({
         isEncoder
       ) {
         refreshEncoderNotifications().catch(
+          () => {
+            // Hook already stores error.
+          }
+        );
+
+        return;
+      }
+
+
+      if (
+        willOpen &&
+        isWarehouseEncoder
+      ) {
+        refreshWarehouseEncoderNotifications().catch(
           () => {
             // Hook already stores error.
           }
@@ -1881,6 +1974,33 @@ const UserNavbar = ({
       }
 
 
+      if (isWarehouseEncoder) {
+        try {
+          const result =
+            await openWarehouseEncoderNotification(
+              item
+            );
+
+          setNotificationOpen(
+            false
+          );
+
+          const targetPath =
+            result?.targetPath ||
+            item?.action_url ||
+            "/warehouse-encoder/stock";
+
+          navigate(
+            targetPath
+          );
+        } catch {
+          // Error displayed inside notification panel.
+        }
+
+        return;
+      }
+
+
       if (isProcurement) {
         try {
           const result =
@@ -2019,6 +2139,14 @@ const UserNavbar = ({
 
 
 
+
+      if (item?.id !== undefined) {
+        setNotifications((previous) =>
+          previous.map((entry) =>
+            entry?.id === item.id ? { ...entry, read: true } : entry
+          )
+        );
+      }
 
       item?.onView?.(
         item
@@ -2178,13 +2306,14 @@ const UserNavbar = ({
         {
           isNotificationMounted && (
             <NotificationsPage
-              notifications={effectiveNotifications}
+              notifications={rawNotifications}
               badgeCount={badgeCount}
               usesDatabaseNotifications={usesDatabaseNotifications}
               isLoading={isLoadingDatabaseNotifications}
               isUpdating={isUpdatingDatabaseNotifications}
               error={databaseNotificationError}
-              showMarkAllAsRead={!isEncoder}
+              showMarkAllAsRead={!isEncoder && !isWarehouseEncoder}
+              showSeenFilter={true}
               isOpen={notificationOpen}
               formatTime={formatNotificationTime}
               onClose={() => setNotificationOpen(false)}
@@ -2236,7 +2365,7 @@ const UserNavbar = ({
 
 
                 {
-                  !isEncoder && (
+                  !isEncoder && !isWarehouseEncoder && (
                     <button
                       type="button"
                       onClick={
@@ -2264,6 +2393,38 @@ const UserNavbar = ({
                 }
               </div>
 
+              <div
+                className="dark-readable-notification-filters flex items-center gap-1.5 border-b border-gray-200 bg-slate-50/60 px-3 py-1.5"
+                role="tablist"
+                aria-label="Filter notifications"
+              >
+                {[
+                  { id: "all", label: "All" },
+                  { id: "unseen", label: "Unseen" },
+                  { id: "seen", label: "Seen" },
+                ].map((tab) => {
+                  const isActive = notificationFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setNotificationFilter(tab.id)}
+                      className={`dark-readable-notification-filter-tab rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        isActive
+                          ? "bg-[#0B7A2A] text-white"
+                          : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {tab.label}
+                      {tab.id === "unseen" && badgeCount > 0
+                        ? ` (${badgeCount > 99 ? "99+" : badgeCount})`
+                        : ""}
+                    </button>
+                  );
+                })}
+              </div>
 
               {/* =============================================
                   NOTIFICATION LIST
@@ -2279,7 +2440,7 @@ const UserNavbar = ({
                 {
                   usesDatabaseNotifications &&
                     isLoadingDatabaseNotifications &&
-                    effectiveNotifications.length === 0 ? (
+                    rawNotifications.length === 0 ? (
 
                     <div className="flex items-center justify-center py-8">
 
@@ -2307,14 +2468,10 @@ const UserNavbar = ({
                             : item?.id;
 
 
-                        const itemRead =
+                        const itemRead = isNotificationSeen(
+                          item,
                           usesDatabaseNotifications
-                            ? Boolean(
-                              item?.is_read || item?.status === "seen"
-                            )
-                            : Boolean(
-                              item?.read
-                            );
+                        );
 
 
                         const itemTitle =
@@ -2475,11 +2632,19 @@ const UserNavbar = ({
                       />
 
                       <p className="mt-2 text-xs font-semibold text-gray-600">
-                        No notifications yet.
+                        {notificationFilter === "unseen"
+                          ? "You're all caught up."
+                          : notificationFilter === "seen"
+                            ? "No seen notifications yet."
+                            : "No notifications yet."}
                       </p>
 
                       <p className="mt-1 text-[11px] text-gray-400">
-                        New activity will appear here.
+                        {notificationFilter === "unseen"
+                          ? "You don't have any unseen notifications."
+                          : notificationFilter === "seen"
+                            ? "Notifications you view will appear here."
+                            : "New activity will appear here."}
                       </p>
 
                     </div>

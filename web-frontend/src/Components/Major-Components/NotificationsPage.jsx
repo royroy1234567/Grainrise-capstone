@@ -10,7 +10,7 @@ import "./NotificationsPage.css";
 
 const isNotificationRead = (item, usesDatabaseNotifications) =>
   usesDatabaseNotifications
-    ? Boolean(item?.is_read || item?.status === "seen")
+    ? Boolean(item?.is_seen || item?.is_read || item?.status === "seen")
     : Boolean(item?.read);
 
 export default function NotificationsPage({
@@ -21,6 +21,7 @@ export default function NotificationsPage({
   isUpdating = false,
   error = "",
   showMarkAllAsRead = true,
+  showSeenFilter = true,
   isOpen = true,
   formatTime,
   onClose,
@@ -40,8 +41,18 @@ export default function NotificationsPage({
   const unreadNotifications = notifications.filter(
     (item) => !isNotificationRead(item, usesDatabaseNotifications)
   );
+  const seenNotifications = notifications.filter(
+    (item) => isNotificationRead(item, usesDatabaseNotifications)
+  );
+  const unseenCount = usesDatabaseNotifications
+    ? Math.max(Number(badgeCount || 0), 0)
+    : unreadNotifications.length;
   const visibleNotifications =
-    filter === "unread" ? unreadNotifications : notifications;
+    filter === "unseen"
+      ? unreadNotifications
+      : filter === "seen"
+        ? seenNotifications
+        : notifications;
 
   return (
     <div
@@ -105,7 +116,7 @@ export default function NotificationsPage({
             onClick={() => setFilter("all")}
             className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
               filter === "all"
-                ? "bg-emerald-700 text-white"
+                ? "bg-[#0B7A2A] text-white"
                 : "bg-slate-100 text-slate-600 hover:bg-slate-200"
             }`}
           >
@@ -114,23 +125,36 @@ export default function NotificationsPage({
           <button
             type="button"
             role="tab"
-            aria-selected={filter === "unread"}
-            onClick={() => setFilter("unread")}
+            aria-selected={filter === "unseen"}
+            onClick={() => setFilter("unseen")}
             className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-              filter === "unread"
-                ? "bg-emerald-700 text-white"
+              filter === "unseen"
+                ? "bg-[#0B7A2A] text-white"
                 : "bg-slate-100 text-slate-600 hover:bg-slate-200"
             }`}
           >
-            Unread
-            {unreadNotifications.length > 0 && (
-              <span className="ml-1.5 opacity-80">
-                {unreadNotifications.length > 99
-                  ? "99+"
-                  : unreadNotifications.length}
+            Unseen
+            {unseenCount > 0 && (
+              <span className="ml-1 opacity-90">
+                ({unseenCount > 99 ? "99+" : unseenCount})
               </span>
             )}
           </button>
+          {showSeenFilter && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === "seen"}
+              onClick={() => setFilter("seen")}
+              className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                filter === "seen"
+                  ? "bg-[#0B7A2A] text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              Seen
+            </button>
+          )}
         </div>
       </header>
 
@@ -233,14 +257,18 @@ export default function NotificationsPage({
               <Inbox size={25} />
             </span>
             <h2 className="mt-4 text-base font-bold text-slate-800">
-              {filter === "unread"
+              {filter === "unseen"
                 ? "You're all caught up"
-                : "No notifications yet"}
+                : filter === "seen"
+                  ? "No seen notifications yet"
+                  : "No notifications yet"}
             </h2>
             <p className="mt-1 max-w-xs text-sm leading-5 text-slate-500">
-              {filter === "unread"
-                ? "You don't have any unread notifications."
-                : "New updates and activity will show up here."}
+              {filter === "unseen"
+                ? "You don't have any unseen notifications."
+                : filter === "seen"
+                  ? "Notifications you view will appear here."
+                  : "New updates and activity will show up here."}
             </p>
           </div>
         )}
