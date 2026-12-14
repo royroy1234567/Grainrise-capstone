@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import PaginationControls from "./PaginationControls";
+import UserTableSectionRow from "./UserTableSectionRow";
 
 const defaultStatusStyles = {
   approved: "bg-emerald-100 text-emerald-700",
@@ -157,18 +158,11 @@ export default function SectionedTableCard({
               {sections.map((section, sectionIndex) => (
                 <Fragment key={section.label || section.id || `section-${sectionIndex}`}>
                   {section.label ? (
-                    <tr>
-                      <td
-                        colSpan={columns.length}
-                        className={
-                          section.className ||
-                          section.headerClassName ||
-                          "bg-[#F0FDF4] border-y border-emerald-100/70 px-4 py-1.5 text-center text-[12px] font-semibold text-emerald-700"
-                        }
-                      >
-                        {section.label}
-                      </td>
-                    </tr>
+                    <UserTableSectionRow
+                      label={section.label}
+                      colSpan={columns.length}
+                      className={section.className || section.headerClassName}
+                    />
                   ) : null}
 
                   {(section.rows || []).map((row, rowIndex) => (

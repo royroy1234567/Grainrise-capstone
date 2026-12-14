@@ -411,7 +411,7 @@ export default function MillerDriverMessages() {
         </p>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-3 min-h-[620px]">
+      <div className="dark-readable-messages bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-3 min-h-[620px]">
         {/* ── Left: Contact List ────────────────────────────────────────── */}
         <div
           className={`${

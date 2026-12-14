@@ -5,7 +5,7 @@ const Breadcrumbs = ({ items = [] }) => {
   if (!items || items.length === 0) return null;
 
   return (
-    <div className="flex items-center gap-1.5 mb-4">
+    <div className="user-page-breadcrumbs flex items-center gap-1.5 mb-4">
       {items.map((item, index) => {
         const isCurrent = index === items.length - 1;
 
@@ -20,8 +20,11 @@ const Breadcrumbs = ({ items = [] }) => {
               </Link>
             ) : (
               <span
-                className={`text-xs font-medium ${isCurrent ? "" : "text-gray-600"}`}
-                style={isCurrent ? { color: "#00580C" } : undefined}
+                className={`text-xs font-medium ${
+                  isCurrent
+                    ? "user-page-breadcrumb-current text-[#00580C]"
+                    : "text-gray-600"
+                }`}
               >
                 {item.label}
               </span>

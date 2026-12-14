@@ -3,6 +3,7 @@ import Breadcrumbs from "../../Components/Minor-Components/Breadcrumbs";
 import SearchFilter from "../../Components/Minor-Components/SearchFilter";
 import Dropdown from "../../Components/Minor-Components/Dropdown";
 import SectionedTableCard from "../../Components/Minor-Components/SectionedTableCard";
+import ResponsiveFilterBar from "../../Components/Minor-Components/ResponsiveFilterBar";
 
 const STATUS_OPTIONS = [
   { value: "all", label: "All Statuses" },
@@ -102,18 +103,18 @@ export default function RetailerOrderTracking() {
         <p className="text-sm text-gray-500 mt-1">Track every marketplace order from placement to delivery.</p>
       </div>
 
-      <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center">
-        <div className="flex flex-wrap items-center gap-3 w-full">
-          <div className="flex-1 min-w-0 max-w-sm">
-            <SearchFilter onSearch={setSearchQuery} placeholder="Search order number, product, or warehouse" />
-          </div>
-          <div className="flex-none w-32">
-            <Dropdown value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} placeholder="Status" />
-          </div>
-          <div className="flex-none w-40">
-            <Dropdown value={warehouseFilter} onChange={setWarehouseFilter} options={WAREHOUSE_OPTIONS} placeholder="Warehouses" />
-          </div>
-        </div>
+      <div className="mb-4">
+        <ResponsiveFilterBar
+          activeFilterCount={[statusFilter !== "all" ? statusFilter : "", warehouseFilter !== "all" ? warehouseFilter : ""].filter(Boolean).length}
+          onReset={() => { setStatusFilter("all"); setWarehouseFilter("all"); setCurrentPage(1); }}
+          search={<div className="w-full md:max-w-sm"><SearchFilter onSearch={setSearchQuery} placeholder="Search order number, product, or warehouse" /></div>}
+          filters={
+            <>
+              <div className="w-full md:w-32"><Dropdown value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} placeholder="Status" /></div>
+              <div className="w-full md:w-40"><Dropdown value={warehouseFilter} onChange={setWarehouseFilter} options={WAREHOUSE_OPTIONS} placeholder="Warehouses" /></div>
+            </>
+          }
+        />
       </div>
 
       <SectionedTableCard

@@ -1,30 +1,43 @@
 import { useCallback, useState } from "react";
 import useApi from "../useApi";
 
-// Contract history is intentionally kept separate from POS history.  The
-// contract API predates this hook, so its existing data contract is preserved.
-const SAMPLE_CONTRACT_HISTORY = [
-  {
-    transaction_id: 201, contract_id: 301, contract_code: "CTR-2026-088",
-    transaction_code: "PAY-CTR-088", contract_date: "2026-09-01",
-    transaction_date: "2026-10-20", buyer_name: "Golden Grains Rice Mill",
-    product_type: "Dry Palay (14% MC)", product_grade: "Grade 1",
-    contracted_quantity_kg: 12000, quantity_sold_kg: 8000,
-    agreed_price_per_kg: 23.5, amount: 188000, payment_method: "Direct Bank Payout",
-    transaction_status: "partially_paid", transaction_type: "Contract Milestone",
-  },
-  {
-    transaction_id: 202, contract_id: 302, contract_code: "CTR-2026-042",
-    transaction_code: "PAY-CTR-042", contract_date: "2026-06-01",
-    transaction_date: "2026-09-28", buyer_name: "Plaridel Grain Logistics Mill",
-    product_type: "Clean & Dry Palay", product_grade: "Premium Aromatic",
-    contracted_quantity_kg: 9000, quantity_sold_kg: 9000,
-    agreed_price_per_kg: 25, amount: 225000, payment_method: "Check / Bank Deposit",
-    transaction_status: "completed", transaction_type: "Contract Final Settlement",
-  },
-];
-
 const emptyPagination = { page: 1, limit: 10, total: 0, total_pages: 1 };
+
+const normalizeContractHistoryRow = (row) => {
+  const buyerName =
+    row.business_name ||
+    row.organization_name ||
+    row.miller_name ||
+    row.buyer_name ||
+    "Miller / Buyer";
+  const contractedQty = Number(row.contracted_quantity_kg ?? row.quantity_sold_kg ?? 0);
+  const agreedPrice = Number(row.agreed_price_per_kg ?? 0);
+  const totalValue = Number(row.total_contract_value ?? row.amount ?? contractedQty * agreedPrice);
+  const completionDate =
+    row.completed_at ||
+    row.updated_at ||
+    row.fulfillment_date ||
+    row.created_at ||
+    row.transaction_date ||
+    null;
+
+  return {
+    ...row,
+    transaction_id: row.contract_id ?? row.transaction_id,
+    contract_id: row.contract_id,
+    contract_code: row.contract_code || `CTR-${row.contract_id}`,
+    buyer_name: buyerName,
+    quantity_sold_kg: contractedQty,
+    contracted_quantity_kg: contractedQty,
+    agreed_price_per_kg: agreedPrice,
+    amount: totalValue,
+    total_contract_value: totalValue,
+    contract_date: row.contract_start_date || row.created_at || null,
+    transaction_date: completionDate,
+    completion_date: completionDate,
+    transaction_status: String(row.contract_status || "completed").toLowerCase(),
+  };
+};
 
 const listFrom = (payload) => {
   if (Array.isArray(payload)) return payload;
@@ -47,10 +60,8 @@ export default function useFarmerTransactionHistory() {
   const [posTransactions, setPosTransactions] = useState([]);
   const [posPagination, setPosPagination] = useState(emptyPagination);
   const [posSummary, setPosSummary] = useState({});
-  const [contractHistory, setContractHistory] = useState(SAMPLE_CONTRACT_HISTORY);
-  const [contractPagination, setContractPagination] = useState({
-    page: 1, limit: 10, total: SAMPLE_CONTRACT_HISTORY.length, total_pages: 1,
-  });
+  const [contractHistory, setContractHistory] = useState([]);
+  const [contractPagination, setContractPagination] = useState(emptyPagination);
   const [selectedContract, setSelectedContract] = useState(null);
   const [millerOrders, setMillerOrders] = useState([]);
   const [millerPagination, setMillerPagination] = useState(emptyPagination);
@@ -92,21 +103,61 @@ export default function useFarmerTransactionHistory() {
   }, [request]);
 
   const loadContractHistory = useCallback(async () => {
-    setIsLoadingContracts(false);
-    setContractHistory(SAMPLE_CONTRACT_HISTORY);
-    setContractPagination({ page: 1, limit: 10, total: SAMPLE_CONTRACT_HISTORY.length, total_pages: 1 });
-    return SAMPLE_CONTRACT_HISTORY;
-  }, []);
+    setIsLoadingContracts(true);
+    setError("");
+    try {
+      const payload = await request("/farmer/contracts/current/?status=completed&sortBy=newest", {
+        throwOnError: true,
+      });
+      const rawRows = listFrom(payload);
+      const seen = new Set();
+      const rows = [];
+      for (const item of rawRows) {
+        if (!item?.contract_id || seen.has(item.contract_id)) continue;
+        if (String(item.contract_status || "").toLowerCase() !== "completed") continue;
+        seen.add(item.contract_id);
+        rows.push(normalizeContractHistoryRow(item));
+      }
+      setContractHistory(rows);
+      setContractPagination({
+        page: 1,
+        limit: 10,
+        total: rows.length,
+        total_pages: Math.max(1, Math.ceil(rows.length / 10)),
+      });
+      return rows;
+    } catch (err) {
+      setContractHistory([]);
+      setContractPagination(emptyPagination);
+      setError(err?.message || "Unable to load completed contract history.");
+      return [];
+    } finally {
+      setIsLoadingContracts(false);
+    }
+  }, [request]);
 
   const loadContractDetails = useCallback(async (id) => {
+    if (!id) {
+      setSelectedContract(null);
+      return null;
+    }
     setIsLoadingContractDetails(true);
-    const found = contractHistory.find((item) =>
-      Number(item.contract_id) === Number(id) || Number(item.transaction_id) === Number(id)
-    ) || null;
-    setSelectedContract(found);
-    setIsLoadingContractDetails(false);
-    return found;
-  }, [contractHistory]);
+    setError("");
+    try {
+      const payload = await request(`/farmer/contracts/current/${encodeURIComponent(id)}/`, {
+        throwOnError: true,
+      });
+      const detail = payload?.contract || payload?.data || null;
+      setSelectedContract(detail);
+      return detail;
+    } catch (err) {
+      setSelectedContract(null);
+      setError(err?.message || "Unable to load contract details.");
+      return null;
+    } finally {
+      setIsLoadingContractDetails(false);
+    }
+  }, [request]);
 
   const loadMillerOrders = useCallback(async (filters = {}) => {
     setIsLoadingMillerOrders(true);

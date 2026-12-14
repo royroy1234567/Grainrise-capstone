@@ -386,6 +386,7 @@ export default function MillerCurrentContractDetailsModal({
   onMessageFarmer,
 
   onClearActionError,
+  onRetryDetails,
 }) {
   const [
     actionPanel,
@@ -428,6 +429,11 @@ export default function MillerCurrentContractDetailsModal({
     setIsDownloadingPdf,
   ] = useState(false);
 
+  const [
+    pdfError,
+    setPdfError,
+  ] = useState("");
+
 
   // ==========================================================
   // RESET
@@ -461,6 +467,10 @@ export default function MillerCurrentContractDetailsModal({
       );
 
       setVoidError(
+        ""
+      );
+
+      setPdfError(
         ""
       );
     },
@@ -594,26 +604,10 @@ export default function MillerCurrentContractDetailsModal({
     );
 
 
-  const isPostingApplication =
-    String(
-      contract?.contract_source || ""
-    )
-      .trim()
-      .toLowerCase() === "posting_application"
-    || String(
-      contract?.contract_source || ""
-    )
-      .trim()
-      .toLowerCase() === "application";
-
-
-  // Posting Application approval does not require a Miller handwritten signature.
-  // Only allow post-creation Miller signing if a Bidding Offer contract has no Miller signature yet.
   const canSign =
     Boolean(
       contract
-      && !isPostingApplication
-      && millerSignatureStatus === "not_signed"
+      && millerSignatureStatus !== "signed"
       && contractStatus === "active"
       && onSign
     );
@@ -624,6 +618,7 @@ export default function MillerCurrentContractDetailsModal({
       contract
       && contractStatus ===
         "active"
+      && onRequestVoid
     );
 
 
@@ -818,9 +813,14 @@ export default function MillerCurrentContractDetailsModal({
       setIsDownloadingPdf(
         true
       );
+      setPdfError("");
       try {
         await downloadContractPdf(
           contract
+        );
+      } catch (err) {
+        setPdfError(
+          err?.message || "Unable to generate contract PDF. Please try again."
         );
       } finally {
         setIsDownloadingPdf(
@@ -1470,11 +1470,7 @@ export default function MillerCurrentContractDetailsModal({
                     signatureStatus={millerSignatureStatus}
                     signedAt={contract.miller_signed_at}
                     resetKey={`${open}-${contract.contract_id}`}
-                    notSignedHint={
-                      isPostingApplication
-                        ? "Not required for posting approval."
-                        : "No handwritten signature recorded."
-                    }
+                    notSignedHint="Awaiting Miller electronic signature."
                   />
                 </div>
               </Section>
@@ -1806,7 +1802,8 @@ export default function MillerCurrentContractDetailsModal({
 
 
               {(actionError
-                || contractError) && (
+                || contractError
+                || pdfError) && (
                 <div
                   className="
                     rounded-xl
@@ -1820,7 +1817,8 @@ export default function MillerCurrentContractDetailsModal({
                   "
                 >
                   {actionError
-                    || contractError}
+                    || contractError
+                    || pdfError}
                 </div>
               )}
             </>
@@ -1828,13 +1826,29 @@ export default function MillerCurrentContractDetailsModal({
           ) : (
             <div
               className="
+                flex
+                flex-col
+                items-center
+                justify-center
+                gap-3
                 py-16
                 text-center
                 text-sm
                 text-slate-500
               "
             >
-              Contract details are unavailable.
+              <p className={contractError ? "font-medium text-red-600" : ""}>
+                {contractError || "Contract details are unavailable."}
+              </p>
+              {contractError && onRetryDetails ? (
+                <button
+                  type="button"
+                  onClick={onRetryDetails}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
+                >
+                  Retry
+                </button>
+              ) : null}
             </div>
           )}
         </div>
@@ -1860,33 +1874,35 @@ export default function MillerCurrentContractDetailsModal({
               sm:px-5
             "
           >
-            <button
-              type="button"
-              onClick={
-                handleMessageFarmer
-              }
-              className="
-                inline-flex
-                items-center
-                gap-2
-                rounded-xl
-                border
-                border-slate-200
-                bg-white
-                px-3.5
-                py-2.5
-                text-sm
-                font-normal
-                text-slate-700
-                hover:bg-slate-50
-              "
-            >
-              <MessageCircle
-                size={15}
-              />
+            {onMessageFarmer && (
+              <button
+                type="button"
+                onClick={
+                  handleMessageFarmer
+                }
+                className="
+                  inline-flex
+                  items-center
+                  gap-2
+                  rounded-xl
+                  border
+                  border-slate-200
+                  bg-white
+                  px-3.5
+                  py-2.5
+                  text-sm
+                  font-normal
+                  text-slate-700
+                  hover:bg-slate-50
+                "
+              >
+                <MessageCircle
+                  size={15}
+                />
 
-              Message Farmer
-            </button>
+                Message Farmer
+              </button>
+            )}
 
 
             <button

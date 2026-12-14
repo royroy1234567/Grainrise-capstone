@@ -196,6 +196,8 @@ def biddings_list(request):
     filters = {
         "search": request.GET.get("search", ""),
         "status": request.GET.get("status", ""),
+        "year": request.GET.get("year", ""),
+        "month": request.GET.get("month", ""),
         "sortBy": request.GET.get("sortBy", "newest"),
     }
     try:
@@ -336,6 +338,8 @@ def contracts_list(request):
     filters = {
         "search": request.GET.get("search", ""),
         "status": request.GET.get("status", ""),
+        "year": request.GET.get("year", ""),
+        "month": request.GET.get("month", ""),
         "sortBy": request.GET.get("sortBy", "newest"),
     }
     try:

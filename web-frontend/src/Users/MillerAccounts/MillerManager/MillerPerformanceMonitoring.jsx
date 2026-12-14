@@ -1,5 +1,6 @@
+import FilterSelect from "../../../Components/Minor-Components/FilterSelect";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { Star, ChevronDown, Loader2 } from "lucide-react";
+import { Star, Loader2 } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
 import SalesTrendCard from "../../../Components/Graphs/LineGraphsCard";
 import DistributionCard from "../../../Components/Graphs/PieChartCard";
@@ -198,13 +199,12 @@ export default function MillerPerformanceMonitoring() {
 
           {/* Branch Filter Dropdown (All owned branches, including 0 records) */}
           <div className="relative">
-            <select
+            <FilterSelect
               value={selectedBranch}
               onChange={(e) => {
                 setSelectedBranch(e.target.value);
                 setReviewPage(1);
               }}
-              className="appearance-none pr-8 pl-4 py-1.5 border border-gray-200 rounded-xl text-xs font-semibold bg-white text-gray-700 focus:ring-1 focus:ring-[#0B5D1E] outline-none cursor-pointer"
             >
               <option value="all">All Branches</option>
               {branches.map((b) => (
@@ -215,11 +215,7 @@ export default function MillerPerformanceMonitoring() {
                   {b.business_name}
                 </option>
               ))}
-            </select>
-            <ChevronDown
-              size={14}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-            />
+            </FilterSelect>
           </div>
         </div>
 
@@ -364,11 +360,10 @@ export default function MillerPerformanceMonitoring() {
           {/* Product / Variant & Period Filter Dropdowns */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <select
+              <FilterSelect
                 aria-label="Filter by product"
                 value={selectedVariant}
                 onChange={(e) => setSelectedVariant(e.target.value)}
-                className="appearance-none pr-8 pl-4 py-1.5 border border-gray-200 rounded-xl text-xs font-semibold bg-white text-gray-700 focus:ring-1 focus:ring-[#0B5D1E] outline-none cursor-pointer"
               >
                 <option value="all">All Products</option>
                 {products.map((pName) => (
@@ -376,30 +371,21 @@ export default function MillerPerformanceMonitoring() {
                     {pName}
                   </option>
                 ))}
-              </select>
-              <ChevronDown
-                size={14}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-              />
+              </FilterSelect>
             </div>
 
             <div className="relative">
-              <select
+              <FilterSelect
                 aria-label="Filter by period"
                 value={selectedPeriod}
                 onChange={(e) => setSelectedPeriod(e.target.value)}
-                className="appearance-none pr-8 pl-4 py-1.5 border border-gray-200 rounded-xl text-xs font-semibold bg-white text-gray-700 focus:ring-1 focus:ring-[#0B5D1E] outline-none cursor-pointer"
               >
                 {PERIOD_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
                 ))}
-              </select>
-              <ChevronDown
-                size={14}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-              />
+              </FilterSelect>
             </div>
           </div>
         </div>

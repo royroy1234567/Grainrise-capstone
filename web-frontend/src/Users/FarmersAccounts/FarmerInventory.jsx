@@ -506,7 +506,8 @@ export default function FarmerInventory() {
             className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B5D1E] hover:bg-[#084b18] text-white text-xs font-semibold shadow-xs transition active:scale-95 cursor-pointer shrink-0"
           >
             <Plus size={16} strokeWidth={2.5} />
-            <span>Add Product</span>
+            <span className="hidden sm:inline">Add Product</span>
+            <span className="sm:hidden">Add</span>
           </button>
         )}
       </div>

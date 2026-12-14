@@ -454,7 +454,8 @@ export default function useMillerContracts() {
 
   const loadBiddingDetails = useCallback(
     async (
-      biddingId
+      biddingId,
+      { silent = false } = {}
     ) => {
       if (!biddingId) {
         return null;
@@ -462,7 +463,8 @@ export default function useMillerContracts() {
 
       return runRead(
         `${BASE}/bidding-offers/${biddingId}/`,
-        setSelectedBidding
+        setSelectedBidding,
+        { silent }
       );
     },
     [
@@ -831,11 +833,10 @@ export default function useMillerContracts() {
       );
 
       if (result) {
-        await loadContractDetails(
-          contractId
-        );
-
-        await loadCurrentContracts();
+        await Promise.all([
+          loadContractDetails(contractId),
+          loadCurrentContracts(),
+        ]);
       }
 
       return result;
@@ -861,11 +862,10 @@ export default function useMillerContracts() {
       );
 
       if (result) {
-        await loadContractDetails(
-          contractId
-        );
-
-        await loadCurrentContracts();
+        await Promise.all([
+          loadContractDetails(contractId),
+          loadCurrentContracts(),
+        ]);
       }
 
       return result;
@@ -902,11 +902,10 @@ export default function useMillerContracts() {
       );
 
       if (result) {
-        await loadContractDetails(
-          contractId
-        );
-
-        await loadCurrentContracts();
+        await Promise.all([
+          loadContractDetails(contractId),
+          loadCurrentContracts(),
+        ]);
       }
 
       return result;
@@ -924,7 +923,8 @@ export default function useMillerContracts() {
 
   const loadApplicationDetails = useCallback(
     async (
-      applicationId
+      applicationId,
+      { silent = false } = {}
     ) => {
       if (!applicationId) {
         return null;
@@ -937,7 +937,8 @@ export default function useMillerContracts() {
             data?.application
             || data
           );
-        }
+        },
+        { silent }
       );
     },
     [

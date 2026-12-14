@@ -3,6 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from django.db import connection
+from django.utils import timezone
 
 from api.farmer_function.contracts.helpers import (
     get_offer_signature_url,
@@ -251,38 +252,83 @@ def list_miller_biddings(
     bidding_status="",
     bidding_deadline="",
     sort_by="newest",
+    active_only=True,
 ):
-    if miller_user_id is not None:
-        branch_ids, branches = resolve_authorized_branch_ids(miller_user_id, branch_id or None)
-    else:
-        branch_ids = [_normalize_id(supplier_profile_id, "Miller Profile ID")]
-        branches = []
+    sort_key = _normalize_text(sort_by).lower() or "newest"
+    miller_municipality = ""
+    miller_province = ""
 
-    placeholders = ", ".join(["%s"] * len(branch_ids))
+    # Fast path: when querying across all owned branches without proximity sort,
+    # scope own_offer directly via supplier_profiles.user_id to avoid an extra DB RTT.
+    use_user_scoped_own_offer = (
+        miller_user_id is not None
+        and not _normalize_text(branch_id)
+        and sort_key != "nearest"
+    )
 
-    # Reference branch for "nearest" location sorting
-    ref_branch = None
-    if branches:
-        ref_branch = next(
-            (b for b in branches if int(b["supplier_profile_id"]) == branch_ids[0]),
-            branches[0],
-        )
-    else:
-        ref_branch = get_miller_business_address(branch_ids[0])
-    miller_municipality = _normalize_text(ref_branch.get("municipality") if ref_branch else "").lower()
-    miller_province = _normalize_text(ref_branch.get("province") if ref_branch else "").lower()
-
-    conditions = [
+    if use_user_scoped_own_offer:
+        own_offer_join_sql = """
+                INNER JOIN supplier_profiles sp_own
+                    ON sp_own.supplier_profile_id = o2.supplier_profile_id
+                WHERE o2.bidding_id = b.bidding_id
+                  AND sp_own.user_id = %s
         """
-        (
-            (
-                b.bidding_status = 'open'
-                AND b.bidding_deadline_at > NOW()
+        own_offer_params = [_normalize_id(miller_user_id, "Miller User ID")]
+    else:
+        if miller_user_id is not None:
+            branch_ids, branches = resolve_authorized_branch_ids(miller_user_id, branch_id or None)
+        else:
+            branch_ids = [_normalize_id(supplier_profile_id, "Miller Profile ID")]
+            branches = []
+
+        placeholders = ", ".join(["%s"] * len(branch_ids))
+        own_offer_join_sql = f"""
+                WHERE o2.bidding_id = b.bidding_id
+                  AND o2.supplier_profile_id IN ({placeholders})
+        """
+        own_offer_params = list(branch_ids)
+
+        if sort_key == "nearest":
+            ref_branch = None
+            if branches:
+                ref_branch = next(
+                    (b for b in branches if int(b["supplier_profile_id"]) == branch_ids[0]),
+                    branches[0],
+                )
+            else:
+                ref_branch = get_miller_business_address(branch_ids[0])
+            miller_municipality = _normalize_text(ref_branch.get("municipality") if ref_branch else "").lower()
+            miller_province = _normalize_text(ref_branch.get("province") if ref_branch else "").lower()
+
+    status_clean = _normalize_text(bidding_status).lower()
+
+    if active_only:
+        if status_clean and status_clean != "open":
+            return []
+        conditions = [
+            "b.bidding_status = 'open'",
+            "b.bidding_deadline_at > NOW()",
+            """
+            NOT EXISTS (
+                SELECT 1 FROM existing_grainrise_farmer_bidding_offers ao
+                WHERE ao.bidding_id = b.bidding_id
+                  AND ao.offer_status = 'Accepted'
             )
-            OR own_offer.bidding_offer_id IS NOT NULL
-        )
-        """
-    ]
+            """,
+            "b.quantity_open_kg > 0",
+        ]
+    else:
+        conditions = [
+            """
+            (
+                (
+                    b.bidding_status = 'open'
+                    AND b.bidding_deadline_at > NOW()
+                )
+                OR own_offer.bidding_offer_id IS NOT NULL
+            )
+            """
+        ]
     where_params = []
 
     search = _normalize_text(search)
@@ -330,14 +376,24 @@ def list_miller_biddings(
         )
         where_params.extend([loc_kw] * 4)
 
-    status_clean = _normalize_text(bidding_status).lower()
-    if status_clean:
+    if not active_only and status_clean:
         if status_clean == "awarded":
             conditions.append(
                 """
+                EXISTS (
+                    SELECT 1 FROM existing_grainrise_farmer_bidding_offers ao
+                    WHERE ao.bidding_id = b.bidding_id
+                      AND ao.offer_status = 'Accepted'
+                )
+                """
+            )
+        elif status_clean == "open":
+            conditions.append(
+                """
                 (
-                    b.bidding_status = 'closed'
-                    AND EXISTS (
+                    b.bidding_status = 'open'
+                    AND b.bidding_deadline_at > NOW()
+                    AND NOT EXISTS (
                         SELECT 1 FROM existing_grainrise_farmer_bidding_offers ao
                         WHERE ao.bidding_id = b.bidding_id
                           AND ao.offer_status = 'Accepted'
@@ -345,8 +401,6 @@ def list_miller_biddings(
                 )
                 """
             )
-        elif status_clean == "open":
-            conditions.append("(b.bidding_status = 'open' AND b.bidding_deadline_at > NOW())")
         elif status_clean == "expired":
             conditions.append(
                 "(b.bidding_status = 'expired' OR (b.bidding_status = 'open' AND b.bidding_deadline_at <= NOW()))"
@@ -362,7 +416,6 @@ def list_miller_biddings(
         conditions.append("DATE(b.bidding_deadline_at) = %s")
         where_params.append(bidding_deadline[:10])
 
-    sort_key = _normalize_text(sort_by).lower() or "newest"
     order_map = {
         "oldest": "b.created_at ASC, b.bidding_id ASC",
         "quantity_high": "b.quantity_open_kg DESC, b.created_at DESC",
@@ -453,8 +506,7 @@ def list_miller_biddings(
             ON own_offer.bidding_offer_id = (
                 SELECT o2.bidding_offer_id
                 FROM existing_grainrise_farmer_bidding_offers o2
-                WHERE o2.bidding_id = b.bidding_id
-                  AND o2.supplier_profile_id IN ({placeholders})
+                {own_offer_join_sql}
                 ORDER BY
                     CASE o2.offer_status
                         WHEN 'Accepted' THEN 0
@@ -471,13 +523,24 @@ def list_miller_biddings(
     """
 
     with connection.cursor() as cursor:
-        cursor.execute(query, branch_ids + where_params)
+        cursor.execute(query, own_offer_params + where_params)
         rows = _rows_to_dicts(cursor)
 
     results = []
     for r in rows:
         raw_bid_status = str(r.get("bidding_status") or "open").strip().lower()
-        display_bid_status = "awarded" if (raw_bid_status == "closed" and r.get("has_accepted_offer")) else raw_bid_status
+        deadline_val = r.get("bidding_deadline_at")
+        is_past_deadline = False
+        if deadline_val:
+            now_naive = timezone.localtime(timezone.now()).replace(tzinfo=None)
+            dl_naive = deadline_val.replace(tzinfo=None) if getattr(deadline_val, "tzinfo", None) else deadline_val
+            is_past_deadline = dl_naive <= now_naive
+        if r.get("has_accepted_offer"):
+            display_bid_status = "awarded"
+        elif raw_bid_status == "open" and is_past_deadline:
+            display_bid_status = "expired"
+        else:
+            display_bid_status = raw_bid_status
         own_status = _normalize_status_key(r.get("own_offer_status")) if r.get("own_offer_id") else None
 
         farm_mun = _normalize_text(r.get("farm_municipality")).lower()
@@ -704,7 +767,11 @@ def get_miller_bidding_details(supplier_profile_id, bidding_id, *, miller_user_i
     own_offer_id = r.get("own_offer_id")
     own_qty = _serialize_val(r.get("offered_quantity_kg")) or 0.0
     own_price = _serialize_val(r.get("offered_price_per_kg")) or 0.0
-    own_sig = get_offer_signature_url(own_offer_id) if own_offer_id else None
+    own_sig_raw = get_offer_signature_url(own_offer_id) if own_offer_id else None
+    own_sig_info = resolve_signature_info(
+        own_sig_raw,
+        (r.get("own_offer_updated_at") or r.get("own_offer_date")) if own_offer_id else None,
+    )
 
     bidding = {
         "bidding_id": r["bidding_id"],
@@ -759,8 +826,10 @@ def get_miller_bidding_details(supplier_profile_id, bidding_id, *, miller_user_i
         "proposed_terms": r.get("proposed_terms") or "",
         "additional_notes_to_farmer": r.get("additional_notes_to_farmer") or "",
         "own_offer_withdrawal_reason": r.get("own_offer_withdrawal_reason") or "",
-        "miller_signature_path": own_sig,
-        "miller_signed_at": _serialize_val(r.get("own_offer_updated_at") or r.get("own_offer_date")) if own_offer_id else None,
+        "miller_signature_path": own_sig_info["url"],
+        "miller_signature": own_sig_info["url"],
+        "miller_signature_status": own_sig_info["status"],
+        "miller_signed_at": own_sig_info["signed_at"],
         "own_offer_date": _serialize_val(r.get("own_offer_date")),
         "own_offer_supplier_profile_id": r.get("own_offer_supplier_profile_id"),
         "own_offer_branch_name": r.get("own_offer_branch_name") or "",

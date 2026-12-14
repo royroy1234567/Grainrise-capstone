@@ -1,4 +1,5 @@
 import { BadgeDollarSign } from "lucide-react";
+import "./KPICard.css";
 
 const toneStyles = {
   success: {
@@ -67,6 +68,8 @@ export default function KPICard({
         </p>
 
         <div
+          data-kpi-icon-badge
+          data-kpi-tone={tone}
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
             isSolid ? "border-white/20 bg-white/10 text-white" : styles.badge
           }`}
@@ -85,7 +88,11 @@ export default function KPICard({
 
       {caption ? (
         <p
-          className={`mt-3 text-sm font-semibold ${
+          data-kpi-caption
+          data-kpi-tone={tone}
+          data-kpi-solid={isSolid}
+          title={typeof caption === "string" ? caption : undefined}
+          className={`kpi-card-caption mt-3 min-h-10 line-clamp-2 text-sm font-semibold ${
             isSolid ? "text-white/80" : styles.caption
           }`}
         >

@@ -1,5 +1,6 @@
+import FilterSelect from "../../../Components/Minor-Components/FilterSelect";
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { Search, ChevronDown } from "lucide-react";
+import { Search } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
 import SectionedTableCard from "../../../Components/Minor-Components/SectionedTableCard";
 import ToastNotification from "../../../Components/Modals/Toast";
@@ -338,40 +339,30 @@ const MillerBranchProcurementReceivingHistory = () => {
 
         {/* QC Status Filter */}
         <div className="relative">
-          <select
+          <FilterSelect
             value={qcStatusFilter}
             onChange={(e) => setQcStatusFilter(e.target.value)}
-            className="h-9 appearance-none rounded-lg border border-gray-200 bg-white pl-3 pr-8 text-xs font-medium text-gray-700 outline-none transition hover:bg-gray-50 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
           >
             {QC_STATUS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>
             ))}
-          </select>
-          <ChevronDown
-            size={14}
-            className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500"
-          />
+          </FilterSelect>
         </div>
 
         {/* Sort By Filter */}
         <div className="relative">
-          <select
+          <FilterSelect
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            className="h-9 appearance-none rounded-lg border border-gray-200 bg-white pl-3 pr-8 text-xs font-medium text-gray-700 outline-none transition hover:bg-gray-50 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
           >
             {SORT_OPTIONS.map((opt, idx) => (
               <option key={`${opt.value}-${idx}`} value={opt.value}>
                 {opt.label}
               </option>
             ))}
-          </select>
-          <ChevronDown
-            size={14}
-            className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500"
-          />
+          </FilterSelect>
         </div>
       </div>
 

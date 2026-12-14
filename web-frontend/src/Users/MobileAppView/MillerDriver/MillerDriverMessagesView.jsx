@@ -85,7 +85,7 @@ export default function MillerDriverMessagesView({
   // ─────────────────────────────────────────────────────────────────────────
   if (selectedChat && activeChat) {
     return (
-      <div className="flex flex-col h-[calc(100vh-140px)] bg-white -mx-4 -my-4 relative">
+      <div className="dark-readable-messages flex flex-col h-[calc(100vh-140px)] bg-white -mx-4 -my-4 relative">
         {/* Chat Header matching Figma */}
         <div className="bg-white px-4 py-2.5 border-b border-slate-200/90 flex items-center justify-between sticky top-0 z-20 shadow-2xs">
           <div className="flex items-center gap-2.5">

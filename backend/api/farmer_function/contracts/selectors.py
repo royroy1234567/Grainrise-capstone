@@ -585,30 +585,124 @@ def get_farmer_opportunity_details(opportunity_id, farm_profile_id=None):
 # 3. OFFERS & OPEN BIDDINGS
 # ============================================================
 
-def get_farmer_biddings(farm_profile_id, filters=None):
+def get_farmer_biddings(farm_profile_id, filters=None, *, active_only=True):
+    """
+    Return Farmer Open Biddings for the authenticated farm_profile_id.
+
+    When active_only=True (default for Farmer -> Contracts -> Offers), returns
+    ONLY active, open biddings still eligible to receive Miller offers:
+      - Stored bidding_status = 'open'
+      - Actual bidding_deadline_at > NOW() (Asia/Manila)
+      - No Accepted offer exists (even if stored bidding_status wasn't closed)
+      - Positive open quantity remaining
+    Pending, declined, or withdrawn offers do NOT exclude an open bidding.
+    Historical/expired/awarded records remain untouched in the database.
+    """
     filters = filters or {}
     search = str(filters.get("search") or "").strip()
     status_filter = str(filters.get("status") or "").strip().lower()
+    year_filter = str(filters.get("year") or "").strip()
+    month_filter = str(filters.get("month") or "").strip()
     sort_by = str(filters.get("sortBy") or "newest").strip().lower()
 
     params = [farm_profile_id]
     where_clauses = ["b.farm_profile_id = %s"]
 
+    if active_only:
+        where_clauses.append("b.bidding_status = 'open'")
+        where_clauses.append("b.bidding_deadline_at > NOW()")
+        where_clauses.append(
+            """
+            NOT EXISTS (
+                SELECT 1
+                FROM existing_grainrise_farmer_bidding_offers ao
+                WHERE ao.bidding_id = b.bidding_id
+                  AND ao.offer_status = 'Accepted'
+            )
+            """
+        )
+        where_clauses.append("b.quantity_open_kg > 0")
+        if status_filter and status_filter != "open":
+            # Active Offers listing only contains active open biddings.
+            return []
+
     if search:
         search_pattern = f"%{search}%"
-        where_clauses.append("(b.bidding_code LIKE %s OR fp.rice_variety LIKE %s)")
-        params.extend([search_pattern, search_pattern])
+        where_clauses.append(
+            "(b.bidding_code LIKE %s OR fp.rice_variety LIKE %s OR COALESCE(fp.product_code, '') LIKE %s)"
+        )
+        params.extend([search_pattern, search_pattern, search_pattern])
 
-    if status_filter:
-        where_clauses.append("b.bidding_status = %s")
-        params.append(status_filter)
+    if not active_only and status_filter:
+        if status_filter == "open":
+            where_clauses.append(
+                """
+                (
+                    b.bidding_status = 'open'
+                    AND b.bidding_deadline_at > NOW()
+                    AND NOT EXISTS (
+                        SELECT 1 FROM existing_grainrise_farmer_bidding_offers ao
+                        WHERE ao.bidding_id = b.bidding_id
+                          AND ao.offer_status = 'Accepted'
+                    )
+                )
+                """
+            )
+        elif status_filter == "expired":
+            where_clauses.append(
+                "(b.bidding_status = 'expired' OR (b.bidding_status = 'open' AND b.bidding_deadline_at <= NOW()))"
+            )
+        elif status_filter == "awarded":
+            where_clauses.append(
+                """
+                EXISTS (
+                    SELECT 1 FROM existing_grainrise_farmer_bidding_offers ao
+                    WHERE ao.bidding_id = b.bidding_id
+                      AND ao.offer_status = 'Accepted'
+                )
+                """
+            )
+        elif status_filter == "closed":
+            where_clauses.append(
+                """
+                (
+                    b.bidding_status = 'closed'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM existing_grainrise_farmer_bidding_offers ao
+                        WHERE ao.bidding_id = b.bidding_id
+                          AND ao.offer_status = 'Accepted'
+                    )
+                )
+                """
+            )
+        else:
+            where_clauses.append("b.bidding_status = %s")
+            params.append(status_filter)
+
+    if year_filter:
+        try:
+            year_int = int(year_filter)
+            if 2000 <= year_int <= 2100:
+                where_clauses.append("YEAR(b.created_at) = %s")
+                params.append(year_int)
+        except (TypeError, ValueError):
+            pass
+
+    if month_filter:
+        try:
+            month_int = int(month_filter)
+            if 1 <= month_int <= 12:
+                where_clauses.append("MONTH(b.created_at) = %s")
+                params.append(month_int)
+        except (TypeError, ValueError):
+            pass
 
     order_map = {
-        "newest": "b.created_at DESC",
-        "oldest": "b.created_at ASC",
-        "deadline_nearest": "b.bidding_deadline_at ASC",
+        "newest": "b.created_at DESC, b.bidding_id DESC",
+        "oldest": "b.created_at ASC, b.bidding_id ASC",
+        "deadline_nearest": "b.bidding_deadline_at ASC, b.bidding_id DESC",
     }
-    order_by_sql = order_map.get(sort_by, "b.created_at DESC")
+    order_by_sql = order_map.get(sort_by, "b.created_at DESC, b.bidding_id DESC")
     where_sql = " AND ".join(where_clauses)
 
     query = f"""
@@ -626,6 +720,15 @@ def get_farmer_biddings(farm_profile_id, filters=None):
             b.additional_terms,
             b.notes_to_buyers,
             b.bidding_status,
+            CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM existing_grainrise_farmer_bidding_offers ao
+                    WHERE ao.bidding_id = b.bidding_id
+                      AND ao.offer_status = 'Accepted'
+                ) THEN 'awarded'
+                WHEN b.bidding_status = 'open' AND b.bidding_deadline_at <= NOW() THEN 'expired'
+                ELSE b.bidding_status
+            END AS effective_bidding_status,
             b.created_at,
             -- Product
             fp.product_code,
@@ -737,7 +840,8 @@ def get_farmer_biddings(farm_profile_id, filters=None):
             "remaining_quantity_kg": rem_qty,
             "minimum_acceptable_price_per_kg": _serialize_val(d.get("minimum_price_per_kg")),
             "minimum_price_per_kg": _serialize_val(d.get("minimum_price_per_kg")),
-            "bidding_status": d.get("bidding_status") or "open",
+            "bidding_status": d.get("effective_bidding_status") or d.get("bidding_status") or "open",
+            "raw_bidding_status": d.get("bidding_status") or "open",
             "bidding_deadline": _serialize_val(d.get("bidding_deadline_at")),
             "bidding_deadline_at": _serialize_val(d.get("bidding_deadline_at")),
             "proposed_fulfillment_date": _serialize_val(d.get("preferred_fulfillment_date")),

@@ -401,7 +401,7 @@ export default function FarmerDashboard() {
       {
         title: t.dashboard.kpis.availableMillers.toUpperCase(),
         value: isLoading ? "—" : kpis.available_millers,
-        footer: "Millers available in the system",
+        footer: "Available millers",
         tone: "success",
         icon: <Warehouse size={18} strokeWidth={2.2} />,
         shortcutPath: "/farmer/contracts?tab=opportunities",
@@ -410,7 +410,7 @@ export default function FarmerDashboard() {
       {
         title: t.dashboard.kpis.contractedMillers.toUpperCase(),
         value: isLoading ? "—" : kpis.contracted_millers,
-        footer: "Millers with active contracts",
+        footer: "Active contracts",
         tone: "neutral",
         icon: <FileText size={18} strokeWidth={2.2} />,
         shortcutPath: "/farmer/contracts?tab=current",
@@ -419,7 +419,7 @@ export default function FarmerDashboard() {
       {
         title: t.dashboard.kpis.registeredHarvestArea.toUpperCase(),
         value: isLoading ? "—" : formatArea(kpis.registered_harvest_area_ha),
-        footer: "Registered area currently planted",
+        footer: "Area planted",
         tone: "success",
         icon: <Leaf size={18} strokeWidth={2.2} />,
         shortcutPath: "/farmer/farm-management?segment=my-farms&crop_status=planted_and_growing",
@@ -428,7 +428,7 @@ export default function FarmerDashboard() {
       {
         title: t.dashboard.kpis.potentialCroppingArea.toUpperCase(),
         value: isLoading ? "—" : formatArea(kpis.potential_cropping_area_ha),
-        footer: "Total area available for cropping",
+        footer: "Area available",
         tone: "warning",
         icon: <Map size={18} strokeWidth={2.2} />,
         shortcutPath: "/farmer/farm-management?segment=my-farms&crop_status=available_for_planting",

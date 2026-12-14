@@ -416,10 +416,18 @@ export default function useFarmerContracts() {
         const queryParams = new URLSearchParams();
         if (filters.search) queryParams.append("search", filters.search);
         if (filters.status) queryParams.append("status", filters.status);
+        if (filters.year) queryParams.append("year", filters.year);
+        if (filters.month) queryParams.append("month", filters.month);
         if (filters.sortBy) queryParams.append("sortBy", filters.sortBy);
         const qs = queryParams.toString();
         const url = `/farmer/contracts/biddings/${qs ? `?${qs}` : ""}`;
-        const res = await request(url, { method: "GET" });
+        const res = await request(url, {
+          method: "GET",
+          throwOnError: true,
+        });
+        if (res?.ok === false || res?.success === false) {
+          throw new Error(res?.error || res?.detail || res?.message || "Failed to load open biddings.");
+        }
         const list = res?.biddings || res?.data || [];
         setBiddings(list);
         return list;
@@ -435,16 +443,29 @@ export default function useFarmerContracts() {
   );
 
   const createBidding = useCallback(
-    async (payload) => {
+    async (payload, refreshFilters = undefined) => {
       setIsSaving(true);
       setError("");
       try {
         const res = await request("/farmer/contracts/biddings/create/", {
           method: "POST",
           body: payload,
+          throwOnError: true,
         });
-        await loadBiddings();
-        return { success: true, data: res?.data };
+        if (res?.ok === false || res?.success === false || !res?.data?.bidding_id) {
+          throw new Error(
+            res?.error ||
+              res?.detail ||
+              res?.message ||
+              "Failed to create open bidding."
+          );
+        }
+        const refreshedList = await loadBiddings(refreshFilters || {});
+        return {
+          success: true,
+          data: res.data,
+          biddings: refreshedList,
+        };
       } catch (err) {
         const msg = err?.message || "Failed to create open bidding.";
         setError(msg);
@@ -472,7 +493,11 @@ export default function useFarmerContracts() {
       try {
         const res = await request(`/farmer/contracts/offers/${offerId}/`, {
           method: "GET",
+          throwOnError: true,
         });
+        if (res?.ok === false || res?.success === false) {
+          throw new Error(res?.error || res?.detail || res?.message || "Failed to load offer details.");
+        }
         const off = res?.offer || res?.data;
         setSelectedOffer(off);
         return off;
@@ -488,16 +513,24 @@ export default function useFarmerContracts() {
   );
 
   const acceptOffer = useCallback(
-    async (offerId, signature = "") => {
+    async (offerId, signature = "", refreshFilters = undefined) => {
       setIsSaving(true);
       setError("");
       try {
         const res = await request(`/farmer/contracts/offers/${offerId}/accept/`, {
           method: "POST",
           body: { signature },
+          throwOnError: true,
         });
-        await loadBiddings();
-        return { success: true, data: res?.contract || res?.data };
+        if (res?.ok === false || res?.success === false) {
+          throw new Error(res?.error || res?.detail || res?.message || "Failed to accept offer.");
+        }
+        const refreshedList = await loadBiddings(refreshFilters || {});
+        return {
+          success: true,
+          data: res?.contract || res?.data,
+          biddings: refreshedList,
+        };
       } catch (err) {
         const msg = err?.message || "Failed to accept offer.";
         setError(msg);
@@ -510,16 +543,24 @@ export default function useFarmerContracts() {
   );
 
   const declineOffer = useCallback(
-    async (offerId, reason = "") => {
+    async (offerId, reason = "", refreshFilters = undefined) => {
       setIsSaving(true);
       setError("");
       try {
         const res = await request(`/farmer/contracts/offers/${offerId}/decline/`, {
           method: "POST",
           body: { reason },
+          throwOnError: true,
         });
-        await loadBiddings();
-        return { success: true, data: res?.offer || res?.data };
+        if (res?.ok === false || res?.success === false) {
+          throw new Error(res?.error || res?.detail || res?.message || "Failed to decline offer.");
+        }
+        const refreshedList = await loadBiddings(refreshFilters || {});
+        return {
+          success: true,
+          data: res?.offer || res?.data,
+          biddings: refreshedList,
+        };
       } catch (err) {
         const msg = err?.message || "Failed to decline offer.";
         setError(msg);

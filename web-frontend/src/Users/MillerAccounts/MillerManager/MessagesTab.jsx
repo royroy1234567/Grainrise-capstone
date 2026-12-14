@@ -377,7 +377,7 @@ export default function MessagesTab({ initialConversation = null }) {
   );
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="dark-readable-messages overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="flex min-h-[680px] flex-col lg:h-[680px] lg:flex-row">
         {/* ==================================================
             LEFT - CONVERSATION LIST

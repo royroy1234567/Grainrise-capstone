@@ -15,6 +15,7 @@ const GrainRiseLogo = () => (
 export default function LandingHeader({ scrollTo: customScrollTo }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [activeSection, setActiveSection] = useState(null);
   const [language, setLanguage] = useLanguagePreference();
   const { toasts, showToast, removeToast } = useToast();
   const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -53,6 +54,52 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
       window.removeEventListener('storage', onStorage);
     };
   }, [isDarkMode]);
+
+  useEffect(() => {
+    if (location.pathname !== '/') {
+      setActiveSection(null);
+      return;
+    }
+
+    const sectionIds = ['hero', 'ecosystem', 'explore-grainrise', 'stakeholders', 'help'];
+    let animationFrame = 0;
+
+    const updateActiveSection = () => {
+      animationFrame = 0;
+      const activationLine = window.innerHeight * 0.4;
+      let nextSection = sectionIds[0];
+
+      for (const sectionId of sectionIds) {
+        const section = document.getElementById(sectionId);
+        if (section && section.getBoundingClientRect().top <= activationLine) {
+          nextSection = sectionId;
+        }
+      }
+
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+        nextSection = 'help';
+      }
+
+      setActiveSection((currentSection) =>
+        currentSection === nextSection ? currentSection : nextSection
+      );
+    };
+
+    const handleScroll = () => {
+      if (animationFrame) return;
+      animationFrame = window.requestAnimationFrame(updateActiveSection);
+    };
+
+    updateActiveSection();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll);
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+      if (animationFrame) window.cancelAnimationFrame(animationFrame);
+    };
+  }, [location.pathname]);
 
   const scrollTo = (id) => {
     setMenuOpen(false);
@@ -152,31 +199,35 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
             <li>
               <button
                 onClick={() => scrollTo('hero')}
-                className="text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
+                className="lp-section-nav-link text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
+                aria-current={activeSection === 'hero' ? 'location' : undefined}
               >
                 {t.home}
               </button>
             </li>
             <li>
               <button
-                onClick={() => scrollTo('stakeholders')}
-                className="text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
-              >
-                {t.stakeholders}
-              </button>
-            </li>
-            <li>
-              <button
                 onClick={() => scrollTo('explore-grainrise')}
-                className="text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
+                className="lp-section-nav-link text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
+                aria-current={activeSection === 'explore-grainrise' ? 'location' : undefined}
               >
                 {t.explore}
               </button>
             </li>
             <li>
               <button
+                onClick={() => scrollTo('stakeholders')}
+                className="lp-section-nav-link text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
+                aria-current={activeSection === 'stakeholders' ? 'location' : undefined}
+              >
+                {t.stakeholders}
+              </button>
+            </li>
+            <li>
+              <button
                 onClick={() => scrollTo('help')}
-                className="text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
+                className="lp-section-nav-link text-link-hover text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200 transition-colors cursor-pointer"
+                aria-current={activeSection === 'help' ? 'location' : undefined}
               >
                 {t.helpSupport}
               </button>
@@ -253,25 +304,29 @@ export default function LandingHeader({ scrollTo: customScrollTo }) {
           <div className="lp-nav__mobile-menu xl:hidden absolute left-0 right-0 top-full z-50 border-t border-gray-200 dark:border-white/10 bg-white dark:bg-[#101d16] py-4 flex flex-col gap-3 shadow-xl">
             <button
               onClick={() => scrollTo('hero')}
-              className="text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
+              className="lp-section-nav-link text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
+              aria-current={activeSection === 'hero' ? 'location' : undefined}
             >
               {t.home}
             </button>
             <button
-              onClick={() => scrollTo('stakeholders')}
-              className="text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
-            >
-              {t.stakeholders}
-            </button>
-            <button
               onClick={() => scrollTo('explore-grainrise')}
-              className="text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
+              className="lp-section-nav-link text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
+              aria-current={activeSection === 'explore-grainrise' ? 'location' : undefined}
             >
               {t.explore}
             </button>
             <button
+              onClick={() => scrollTo('stakeholders')}
+              className="lp-section-nav-link text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
+              aria-current={activeSection === 'stakeholders' ? 'location' : undefined}
+            >
+              {t.stakeholders}
+            </button>
+            <button
               onClick={() => scrollTo('help')}
-              className="text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
+              className="lp-section-nav-link text-link-hover text-left text-sm font-medium py-2 text-gray-800 dark:text-gray-200"
+              aria-current={activeSection === 'help' ? 'location' : undefined}
             >
               {t.helpSupport}
             </button>

@@ -4,6 +4,26 @@ import { jsPDF } from "jspdf";
 // MEDIA / SIGNATURE URL RESOLUTION
 // ============================================================
 
+function getConfiguredApiOrigin() {
+  const apiBase = String(import.meta.env.VITE_API_BASE_URL || "").trim();
+  if (apiBase && /^https?:\/\//i.test(apiBase)) {
+    try {
+      return new URL(apiBase).origin;
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+function isLocalDevHost() {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  const host = String(window.location?.hostname || "").toLowerCase();
+  return host === "localhost" || host === "127.0.0.1";
+}
+
 export function resolveContractMediaUrl(rawValue) {
   const value = String(rawValue || "").trim();
   if (!value) {
@@ -19,14 +39,11 @@ export function resolveContractMediaUrl(rawValue) {
   }
 
   if (value.startsWith("/media/")) {
-    const apiBase = String(import.meta.env.VITE_API_BASE_URL || "").trim();
-    if (apiBase && /^https?:\/\//i.test(apiBase)) {
-      try {
-        const origin = new URL(apiBase).origin;
-        return `${origin}${value}`;
-      } catch {
-        return value;
-      }
+    const origin = getConfiguredApiOrigin();
+    // In local Vite dev, /media is proxied same-origin to Django (127.0.0.1:8000),
+    // avoiding unnecessary cross-origin image/canvas fetch issues.
+    if (origin && !(isLocalDevHost() && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin))) {
+      return `${origin}${value}`;
     }
     return value;
   }
@@ -214,6 +231,36 @@ function decodeAndRasterizeImage(dataUrl) {
   });
 }
 
+async function fetchImageBlobSafe(url) {
+  const isAbsolute = /^https?:\/\//i.test(url);
+  const attempts = isAbsolute
+    ? [
+        { mode: "cors", credentials: "omit" },
+        { mode: "cors", credentials: "include" },
+      ]
+    : [{ credentials: "same-origin" }];
+
+  for (const init of attempts) {
+    try {
+      const response = await fetch(url, init);
+      if (!response.ok) {
+        continue;
+      }
+      const contentType = String(response.headers.get("content-type") || "").toLowerCase();
+      if (contentType && !contentType.startsWith("image/")) {
+        continue;
+      }
+      const blob = await response.blob();
+      if (blob && blob.size > 0) {
+        return blob;
+      }
+    } catch {
+      // Try next fetch strategy
+    }
+  }
+  return null;
+}
+
 async function loadSignatureForPdf(rawUrl, explicitStatus) {
   const status = deriveSignatureStatus(explicitStatus, rawUrl);
   if (status !== "signed") {
@@ -234,24 +281,18 @@ async function loadSignatureForPdf(rawUrl, explicitStatus) {
   try {
     let sourceDataUrl = resolvedUrl;
     if (!resolvedUrl.startsWith("data:image/")) {
-      const response = await fetch(resolvedUrl, {
-        credentials: "include",
-      });
-      if (!response.ok) {
-        return {
-          status: "unavailable",
-          image: null,
-        };
+      let blob = await fetchImageBlobSafe(resolvedUrl);
+
+      // Fallback to explicit API origin if relative /media fetch failed
+      if (!blob && String(rawUrl || "").trim().startsWith("/media/")) {
+        const apiOrigin = getConfiguredApiOrigin();
+        const fallbackUrl = apiOrigin ? `${apiOrigin}${String(rawUrl).trim()}` : "";
+        if (fallbackUrl && fallbackUrl !== resolvedUrl) {
+          blob = await fetchImageBlobSafe(fallbackUrl);
+        }
       }
-      const contentType = String(response.headers.get("content-type") || "").toLowerCase();
-      if (contentType && !contentType.startsWith("image/")) {
-        return {
-          status: "unavailable",
-          image: null,
-        };
-      }
-      const blob = await response.blob();
-      if (!blob || blob.size === 0) {
+
+      if (!blob) {
         return {
           status: "unavailable",
           image: null,
@@ -277,9 +318,9 @@ async function loadSignatureForPdf(rawUrl, explicitStatus) {
 // MAIN PDF GENERATOR (SHARED BY FARMER & MILLER)
 // ============================================================
 
-export async function downloadContractPdf(contract) {
+export async function buildContractPdfDocument(contract) {
   if (!contract) {
-    return;
+    return null;
   }
 
   const farmerRawSig = contract.farmer_signature_path || contract.farmer_signature || "";
@@ -628,5 +669,19 @@ export async function downloadContractPdf(contract) {
     /[^\w.-]+/g,
     "_"
   );
-  pdf.save(`${safeCode}.pdf`);
+  return {
+    pdf,
+    filename: `${safeCode}.pdf`,
+    farmerSig,
+    millerSig,
+  };
+}
+
+export async function downloadContractPdf(contract) {
+  const built = await buildContractPdfDocument(contract);
+  if (!built) {
+    return null;
+  }
+  built.pdf.save(built.filename);
+  return built;
 }

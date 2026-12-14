@@ -239,6 +239,7 @@ export default function FarmerContractsCurrent() {
 
     loadContracts,
     loadContractDetails,
+    signContract,
     requestVoid,
     markContractCompleted,
   } = useFarmerContracts();
@@ -335,6 +336,13 @@ export default function FarmerContractsCurrent() {
             (
               contract
             ) => {
+              // Completed contracts belong in Farmer Transaction History -> Contract History
+              if (
+                String(contract.contract_status || "").toLowerCase() === "completed"
+              ) {
+                return false;
+              }
+
               // STATUS
               if (
                 statusFilter &&
@@ -649,6 +657,33 @@ export default function FarmerContractsCurrent() {
     };
 
 
+  const handleSignContract = async (signature) => {
+    if (!selectedContract?.contract_id) {
+      return false;
+    }
+
+    try {
+      await signContract(selectedContract.contract_id, signature);
+      await loadContractDetails(selectedContract.contract_id);
+      showToast({
+        type: "success",
+        title: "Contract Signed",
+        message: "Your electronic signature has been recorded on this contract.",
+        duration: 4000,
+      });
+      return true;
+    } catch (err) {
+      showToast({
+        type: "error",
+        title: "Signature Failed",
+        message: err?.message || "Failed to record electronic signature.",
+        duration: 4000,
+      });
+      return false;
+    }
+  };
+
+
   // ==========================================================
   // OPEN CONFIRM COMPLETION
   // ==========================================================
@@ -791,17 +826,16 @@ export default function FarmerContractsCurrent() {
 
 
         {/* ==================================================
-            SEARCH + FILTERS
+            SEARCH + FILTERS (SINGLE ROW ON DESKTOP)
         ================================================== */}
 
         <div
           className="
             flex
             flex-col
-            gap-3
+            gap-2.5
             xl:flex-row
             xl:items-center
-            xl:justify-between
           "
         >
 
@@ -811,11 +845,12 @@ export default function FarmerContractsCurrent() {
             className="
               relative
               w-full
-              xl:max-w-sm
+              min-w-[200px]
+              xl:flex-1
             "
           >
             <Search
-              size={17}
+              size={16}
               className="
                 absolute
                 left-3
@@ -840,21 +875,24 @@ export default function FarmerContractsCurrent() {
               }
               placeholder={t.contracts.filter.searchContracts}
               className="
+                h-10
                 w-full
                 rounded-lg
                 border
-                border-slate-300
+                border-slate-200
                 bg-white
-                py-2.5
                 pl-9
                 pr-3
                 text-sm
                 text-slate-800
                 outline-none
                 placeholder:text-slate-400
-                focus:border-green-600
+                focus:border-[#0B5D1E]
                 focus:ring-1
-                focus:ring-green-600
+                focus:ring-[#0B5D1E]
+                dark:border-slate-700
+                dark:bg-slate-900
+                dark:text-slate-100
               "
             />
           </div>
@@ -866,18 +904,20 @@ export default function FarmerContractsCurrent() {
             className="
               flex
               flex-wrap
-              gap-3
+              items-center
+              gap-2.5
+              xl:shrink-0
+              xl:flex-nowrap
             "
           >
 
             {/* CONTRACT STATUS */}
-            <div className="w-40">
+            <div className="min-w-[136px] flex-1 sm:flex-none sm:w-36">
               <Dropdown
                 options={[
                   { label: t.contracts.filter.contractStatus, value: "" },
                   { label: t.contracts.filter.active, value: "active" },
                   { label: t.contracts.filter.voidRequested, value: "void_requested" },
-                  { label: t.contracts.filter.completed, value: "completed" },
                   { label: t.contracts.filter.voided, value: "voided" },
                 ]}
                 value={statusFilter}
@@ -887,7 +927,7 @@ export default function FarmerContractsCurrent() {
             </div>
 
             {/* FULFILLMENT */}
-            <div className="w-44">
+            <div className="min-w-[144px] flex-1 sm:flex-none sm:w-40">
               <Dropdown
                 options={[
                   { label: t.contracts.filter.fulfillmentStatus, value: "" },
@@ -902,7 +942,7 @@ export default function FarmerContractsCurrent() {
             </div>
 
             {/* YEAR */}
-            <div className="w-28">
+            <div className="min-w-[104px] flex-1 sm:flex-none sm:w-28">
               <Dropdown
                 options={[
                   { label: t.contracts.filter.allYears, value: "" },
@@ -915,7 +955,7 @@ export default function FarmerContractsCurrent() {
             </div>
 
             {/* MONTH */}
-            <div className="w-32">
+            <div className="min-w-[116px] flex-1 sm:flex-none sm:w-32">
               <Dropdown
                 options={[
                   { label: t.contracts.filter.allMonths, value: "" },
@@ -928,16 +968,18 @@ export default function FarmerContractsCurrent() {
             </div>
 
             {/* SORT */}
-            <SortByDropdown
-              options={[
-                { value: "newest", label: t.contracts.filter.newest },
-                { value: "oldest", label: t.contracts.filter.oldest },
-                { value: "highest_value", label: t.contracts.filter.highestValue },
-                { value: "lowest_value", label: t.contracts.filter.lowestValue },
-              ]}
-              value={sortBy}
-              onChange={setSortBy}
-            />
+            <div className="min-w-[128px] flex-1 sm:flex-none sm:w-auto">
+              <SortByDropdown
+                options={[
+                  { value: "newest", label: t.contracts.filter.newest },
+                  { value: "oldest", label: t.contracts.filter.oldest },
+                  { value: "highest_value", label: t.contracts.filter.highestValue },
+                  { value: "lowest_value", label: t.contracts.filter.lowestValue },
+                ]}
+                value={sortBy}
+                onChange={setSortBy}
+              />
+            </div>
 
           </div>
         </div>
@@ -1451,6 +1493,9 @@ export default function FarmerContractsCurrent() {
         isLoading={
           isLoading
         }
+        isSaving={
+          isSaving
+        }
         error={
           isDetailsOpen
             ? error
@@ -1460,6 +1505,13 @@ export default function FarmerContractsCurrent() {
           setIsDetailsOpen(
             false
           )
+        }
+        onSign={
+          selectedContract
+            ?.contract_status ===
+          "active"
+            ? handleSignContract
+            : undefined
         }
         onRequestVoid={
           selectedContract

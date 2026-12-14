@@ -9,6 +9,7 @@ from django.utils import timezone
 from api.farmer_function.contracts.helpers import (
     persist_image_or_signature,
     require_drawn_signature,
+    resolve_signature_info,
     save_offer_signature_file,
 )
 from .selectors import (
@@ -546,18 +547,24 @@ def _lock_open_bidding(cursor, bidding_id):
         if dl_naive <= now_naive:
             raise ValueError("The bidding deadline has already passed.")
 
-    # Compute remaining quantity after any accepted offers
+    # Reject if an offer has already been accepted (even if stored status was not updated)
     cursor.execute(
         """
-        SELECT COALESCE(SUM(offered_quantity_kg), 0)
+        SELECT COUNT(*), COALESCE(SUM(offered_quantity_kg), 0)
         FROM existing_grainrise_farmer_bidding_offers
         WHERE bidding_id = %s
           AND offer_status = 'Accepted'
         """,
         [bidding_id],
     )
-    already_accepted = Decimal(str(cursor.fetchone()[0] or 0))
+    accepted_count, already_accepted_raw = cursor.fetchone()
+    if int(accepted_count or 0) > 0:
+        raise ValueError("This Farmer bidding has already been awarded and is no longer accepting offers.")
+
+    already_accepted = Decimal(str(already_accepted_raw or 0))
     remaining_qty = max(Decimal("0"), Decimal(str(row[3] or 0)) - already_accepted)
+    if remaining_qty <= 0:
+        raise ValueError("This Farmer bidding has no remaining open quantity.")
 
     return {
         "bidding_id": row[0],
@@ -1333,7 +1340,7 @@ def sign_contract(supplier_profile_id, contract_id, miller_signature_path, *, mi
     with connection.cursor() as cursor:
         cursor.execute(
             f"""
-            SELECT contract_id, supplier_profile_id, contract_status, miller_signature
+            SELECT contract_id, supplier_profile_id, contract_status, miller_signature, miller_signed_at
             FROM existing_grainrise_farmer_contracts
             WHERE contract_id = %s
               AND supplier_profile_id IN ({placeholders})
@@ -1350,7 +1357,8 @@ def sign_contract(supplier_profile_id, contract_id, miller_signature_path, *, mi
 
         if str(row[2] or "").strip().lower() not in {"active", "void requested", "void_requested"}:
             raise ValueError("This contract is closed and can no longer be signed.")
-        if row[3]:
+        existing_sig_info = resolve_signature_info(row[3], row[4])
+        if existing_sig_info["status"] == "signed":
             raise ValueError("This contract has already been signed by the Miller.")
 
         stored_sig = persist_image_or_signature(

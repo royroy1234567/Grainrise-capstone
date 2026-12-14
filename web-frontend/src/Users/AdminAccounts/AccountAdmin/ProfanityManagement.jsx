@@ -3,6 +3,7 @@ import { Edit2, Loader2, Plus, Search, ShieldAlert } from "lucide-react";
 
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
 import PaginationControls from "../../../Components/Minor-Components/PaginationControls";
+import ResponsiveFilterBar from "../../../Components/Minor-Components/ResponsiveFilterBar";
 import Toast from "../../../Components/Modals/Toast";
 
 import AddProfanityModal from "../../../Components/Modals/AdminModals/AddProfanityModal";
@@ -172,49 +173,52 @@ export default function ProfanityManagement() {
       </div>
 
       {/* Controls Row: Search + Status Filter + Add Word Button */}
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          {/* Search Bar */}
-          <div className="relative min-w-[220px] max-w-sm flex-1">
-            <Search
-              size={15}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={handleSearchChange}
-              placeholder="Search prohibited words..."
-              className="h-9 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-[#08511f] focus:ring-1 focus:ring-[#08511f]"
-            />
-          </div>
-
-          {/* Status Filter */}
-          <select
-            value={statusFilter}
-            onChange={handleStatusFilterChange}
-            className="h-9 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 outline-none transition hover:bg-gray-50 focus:border-[#08511f] focus:ring-1 focus:ring-[#08511f]"
-          >
-            <option value="">All Status</option>
-            {supportedStatuses.map((st) => (
-              <option key={st} value={st}>
-                {st.charAt(0).toUpperCase() + st.slice(1)}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Add Word Button (Matching Add Supplier styling) */}
-        <div className="flex items-center gap-2 self-start sm:self-center">
-          <button
-            type="button"
-            onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center justify-center gap-1.5 bg-[#0B5D1E] hover:bg-[#084b18] text-white text-xs font-semibold px-4 py-2 rounded-lg transition-all cursor-pointer whitespace-nowrap h-[38px]"
-          >
-            <Plus size={16} />
-            <span>Add Word</span>
-          </button>
-        </div>
+      <div className="mb-4">
+        <ResponsiveFilterBar
+          activeFilterCount={statusFilter ? 1 : 0}
+          onReset={() => handleStatusFilterChange({ target: { value: "" } })}
+          search={
+            <div className="relative w-full md:max-w-sm">
+              <Search
+                size={15}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={handleSearchChange}
+                placeholder="Search prohibited words..."
+                className="h-10 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-[#08511f] focus:ring-1 focus:ring-[#08511f]"
+              />
+            </div>
+          }
+          filters={
+            <select
+              value={statusFilter}
+              onChange={handleStatusFilterChange}
+              className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 outline-none transition hover:bg-gray-50 focus:border-[#08511f] focus:ring-1 focus:ring-[#08511f] md:w-auto"
+            >
+              <option value="">All Status</option>
+              {supportedStatuses.map((st) => (
+                <option key={st} value={st}>
+                  {st.charAt(0).toUpperCase() + st.slice(1)}
+                </option>
+              ))}
+            </select>
+          }
+          action={
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(true)}
+              className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#0B5D1E] px-3 text-xs font-semibold text-white transition hover:bg-[#084b18]"
+              aria-label="Add Word"
+            >
+              <Plus size={16} />
+              <span className="hidden md:inline">Add Word</span>
+              <span className="md:hidden">Add</span>
+            </button>
+          }
+        />
       </div>
 
       {/* Error alert if any */}

@@ -1,5 +1,6 @@
+import FilterSelect from "../../../Components/Minor-Components/FilterSelect";
 import { useState } from "react";
-import { Star, ChevronDown } from "lucide-react";
+import { Star } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
 import SalesTrendCard from "../../../Components/Graphs/LineGraphsCard";
 import DistributionCard from "../../../Components/Graphs/PieChartCard";
@@ -66,17 +67,15 @@ export default function MillerBranchPerformanceMonitoring() {
           <h3 className="font-bold text-gray-900 text-base">Branch Monitoring</h3>
 
           <div className="relative">
-            <select
+            <FilterSelect
               value={selectedBranch}
               onChange={(e) => setSelectedBranch(e.target.value)}
-              className="appearance-none pr-8 pl-4 py-1.5 border border-gray-200 rounded-xl text-xs font-semibold bg-white text-gray-700 focus:ring-1 focus:ring-[#0B5D1E] outline-none cursor-pointer"
             >
               <option value="Warehouse ABC">Warehouse ABC</option>
               <option value="Warehouse Distribution A">Warehouse Distribution A</option>
               <option value="Warehouse Distribution B">Warehouse Distribution B</option>
               <option value="Warehouse Distribution C">Warehouse Distribution C</option>
-            </select>
-            <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            </FilterSelect>
           </div>
         </div>
 
@@ -156,17 +155,15 @@ export default function MillerBranchPerformanceMonitoring() {
           <h3 className="font-bold text-gray-900 text-base">Branch Monitoring</h3>
 
           <div className="relative">
-            <select
+            <FilterSelect
               value={selectedVariant}
               onChange={(e) => setSelectedVariant(e.target.value)}
-              className="appearance-none pr-8 pl-4 py-1.5 border border-gray-200 rounded-xl text-xs font-semibold bg-white text-gray-700 focus:ring-1 focus:ring-[#0B5D1E] outline-none cursor-pointer"
             >
               <option value="Dinorado">Dinorado</option>
               <option value="Sinandomeng">Sinandomeng</option>
               <option value="Jasmine Rice">Jasmine Rice</option>
               <option value="RC222 Tubigan">RC222 Tubigan</option>
-            </select>
-            <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            </FilterSelect>
           </div>
         </div>
 

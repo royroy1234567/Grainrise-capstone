@@ -6,15 +6,14 @@ import SearchFilter from "../../../Components/Minor-Components/SearchFilter";
 import SortByDropdown from "../../../Components/Minor-Components/SortByDropdown";
 import CustomGreenButton from "../../../Components/Minor-Components/CustomGreenButton";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
+import FilterDropdown from "../../../Components/Minor-Components/FilterDropdown";
 import POSPaymentProofModal from "../../../Components/Modals/MillerSales/POSPaymentProofModal";
 import POSSalesReceiptModal from "../../../Components/Modals/MillerSales/POSSalesReceiptModal";
 import {
-	ChevronDown,
 	AlertCircle,
 	RefreshCw,
 	QrCode,
 	Camera,
-	CheckCircle2,
 } from "lucide-react";
 
 const API_BASE = (
@@ -82,7 +81,6 @@ export default function MillerPOS() {
 	// Cart items: { id, productId, name, price, quantity, rawQuantity, stockAvailable, expiryFormatted }
 	const [cartItems, setCartItems] = useState([]);
 	const [paymentMethod, setPaymentMethod] = useState("Cash");
-	const [showPaymentDropdown, setShowPaymentDropdown] = useState(false);
 	const [selectedCredentialsId, setSelectedCredentialsId] = useState(null);
 	const [cashInput, setCashInput] = useState("");
 
@@ -93,7 +91,6 @@ export default function MillerPOS() {
 	const [showReceiptModal, setShowReceiptModal] = useState(false);
 
 	const idempotencyKeyRef = useRef(makeIdempotencyKey());
-	const dropdownRef = useRef(null);
 
 	const fetchPosInventory = useCallback(async (isSilentRefresh = false) => {
 		if (isSilentRefresh) {
@@ -176,17 +173,6 @@ export default function MillerPOS() {
 	useEffect(() => {
 		fetchPosInventory(false);
 	}, [fetchPosInventory]);
-
-	// Close payment method dropdown on outside click
-	useEffect(() => {
-		const handleOutside = (e) => {
-			if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-				setShowPaymentDropdown(false);
-			}
-		};
-		document.addEventListener("mousedown", handleOutside);
-		return () => document.removeEventListener("mousedown", handleOutside);
-	}, []);
 
 	// Filter configured payment accounts matching current payment method
 	const matchingPaymentAccounts = useMemo(() => {
@@ -753,49 +739,20 @@ export default function MillerPOS() {
 							</div>
 
 							{/* Payment Method Selector */}
-							<div className="relative" ref={dropdownRef}>
-								<button
-									type="button"
-									onClick={() => setShowPaymentDropdown((prev) => !prev)}
-									className="flex w-full items-center justify-between rounded-md border border-slate-200 px-3 py-2 text-left transition hover:border-slate-300"
-								>
-									<div>
-										<p className="text-xs text-slate-500">Payment Method</p>
-										<p className="text-sm font-bold text-slate-900">{paymentMethod}</p>
-									</div>
-									<ChevronDown
-										size={16}
-										className={`text-slate-400 transition-transform ${
-											showPaymentDropdown ? "rotate-180" : ""
-										}`}
-									/>
-								</button>
-
-								{showPaymentDropdown && (
-									<div className="absolute left-0 right-0 z-20 mt-1 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg">
-										{PAYMENT_METHODS.map((method) => (
-											<button
-												key={method}
-												type="button"
-												onClick={() => {
-													setPaymentMethod(method);
-													setShowPaymentDropdown(false);
-													setCheckoutError("");
-												}}
-												className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm transition ${
-													paymentMethod === method
-														? "bg-emerald-50 font-bold text-emerald-700"
-														: "text-slate-700 hover:bg-slate-50"
-												}`}
-											>
-												<span>{method}</span>
-												{paymentMethod === method && (
-													<CheckCircle2 className="h-4 w-4 text-emerald-600" />
-												)}
-											</button>
-										))}
-									</div>
-								)}
+							<div>
+								<p className="mb-1 text-xs text-slate-500">Payment Method</p>
+								<FilterDropdown
+									label="Payment Method"
+									options={PAYMENT_METHODS}
+									value={paymentMethod}
+									onChange={(method) => {
+										setPaymentMethod(method);
+										setCheckoutError("");
+										setSelectedCredentialsId(null);
+									}}
+									className="w-full"
+									minWidth="min-w-full"
+								/>
 							</div>
 
 							{/* Payment Method Specific Panel */}

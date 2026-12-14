@@ -134,7 +134,7 @@ export default function WarehouseFinanceDashboard() {
     {
       title: "Unpaid Expenses",
       value: rawKpis?.unpaid_expenses?.value ?? (loading ? "..." : "₱0.00"),
-      footer: rawKpis?.unpaid_expenses?.footer ?? "Outstanding payments",
+      footer: rawKpis?.unpaid_expenses?.footer ?? "Unpaid expenses",
       tone: "danger",
       icon: <CircleX size={18} strokeWidth={2.2} />,
       onClick: () => handleNavigateToReport("pending"),
@@ -143,7 +143,7 @@ export default function WarehouseFinanceDashboard() {
     {
       title: "Paid Expenses",
       value: rawKpis?.paid_expenses?.value ?? (loading ? "..." : "₱0.00"),
-      footer: rawKpis?.paid_expenses?.footer ?? "Cleared payments",
+      footer: rawKpis?.paid_expenses?.footer ?? "Paid expenses",
       tone: "success",
       icon: <CircleCheckBig size={18} strokeWidth={2.2} />,
       onClick: () => handleNavigateToReport("paid"),
@@ -152,7 +152,7 @@ export default function WarehouseFinanceDashboard() {
     {
       title: "Total Expenses",
       value: rawKpis?.total_expenses?.value ?? (loading ? "..." : "₱0.00"),
-      footer: rawKpis?.total_expenses?.footer ?? "Total recorded expenses",
+      footer: rawKpis?.total_expenses?.footer ?? "Expenses to date",
       tone: "warning",
       icon: <BadgeDollarSign size={18} strokeWidth={2.2} />,
       onClick: () => handleNavigateToReport("all"),
@@ -161,7 +161,7 @@ export default function WarehouseFinanceDashboard() {
     {
       title: "Net Revenue",
       value: rawKpis?.net_revenue?.value ?? (loading ? "..." : "₱0.00"),
-      footer: rawKpis?.net_revenue?.footer ?? "Revenue after expenses",
+      footer: rawKpis?.net_revenue?.footer ?? "After expenses",
       tone: "success",
       variant: "solid",
       icon: <TrendingUp size={18} strokeWidth={2.2} />,

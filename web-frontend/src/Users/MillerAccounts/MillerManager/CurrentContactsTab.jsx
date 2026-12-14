@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -15,6 +16,8 @@ import {
 } from "lucide-react";
 
 import useMillerCurrentContracts from "../../../Components/hooks/Miller/useMillerCurrentContracts";
+import Dropdown from "../../../Components/Minor-Components/Dropdown";
+import SortByDropdown from "../../../Components/Minor-Components/SortByDropdown";
 import Toast from "../../../Components/Modals/Toast";
 import useToast from "../../../Components/hooks/useToast";
 
@@ -35,11 +38,6 @@ const STATUS_OPTIONS = [
   {
     value: "void_requested",
     label: "Void Requested",
-  },
-
-  {
-    value: "completed",
-    label: "Completed",
   },
 
   {
@@ -358,85 +356,6 @@ function formatPeso(
     }
   ).format(
     number
-  );
-}
-
-
-function FilterSelect({
-  value,
-  onChange,
-  options,
-}) {
-  return (
-    <div
-      className="
-        relative
-      "
-    >
-      <select
-        value={
-          value
-        }
-        onChange={
-          (
-            event
-          ) =>
-            onChange(
-              event.target.value
-            )
-        }
-        className="
-          appearance-none
-          rounded-xl
-          border
-          border-gray-200
-          bg-white
-          px-3.5
-          py-2
-          pr-8
-          text-sm
-          font-normal
-          text-gray-700
-          outline-none
-          transition
-          focus:border-[#0B5D1E]
-          focus:ring-1
-          focus:ring-[#0B5D1E]
-        "
-      >
-        {options.map(
-          (
-            option
-          ) => (
-            <option
-              key={
-                option.value
-              }
-              value={
-                option.value
-              }
-            >
-              {option.label}
-            </option>
-          )
-        )}
-      </select>
-
-
-      <span
-        className="
-          pointer-events-none
-          absolute
-          right-3
-          top-1/2
-          -translate-y-1/2
-          text-xs
-          text-gray-400
-        "
-      >
-        ▾
-      </span>
-    </div>
   );
 }
 
@@ -882,6 +801,7 @@ function ContractCard({
 export default function CurrentContractsTab({
   branches = [],
   refreshKey = 0,
+  isActive = true,
   onMessageFarmer,
   onOpenMessages,
 }) {
@@ -909,7 +829,14 @@ export default function CurrentContractsTab({
     clearActionError,
   } = useMillerCurrentContracts();
 
-  const safeContracts = Array.isArray(contracts) ? contracts : [];
+  // Completed contracts belong in Miller Manager -> Contracts History
+  const safeContracts = useMemo(
+    () =>
+      (Array.isArray(contracts) ? contracts : []).filter(
+        (c) => String(c?.contract_status || "").toLowerCase() !== "completed"
+      ),
+    [contracts]
+  );
 
 
   // ==========================================================
@@ -976,6 +903,15 @@ export default function CurrentContractsTab({
     setDetailModalOpen,
   ] = useState(false);
 
+  const [
+    activeContractId,
+    setActiveContractId,
+  ] = useState(null);
+
+  const lastContractsQueryKeyRef = useRef("");
+  const lastRefreshKeyRef = useRef(refreshKey);
+  const contractsDirtyRef = useRef(true);
+
 
   const branchOptions = useMemo(
     () => [
@@ -1035,20 +971,26 @@ export default function CurrentContractsTab({
   // LOAD CONTRACTS
   // ==========================================================
 
-  useEffect(
-    () => {
-      loadContracts(
-        currentFilters
-      ).catch(
-        () => {}
-      );
-    },
-    [
-      currentFilters,
-      refreshKey,
-      loadContracts,
-    ]
-  );
+  useEffect(() => {
+    if (refreshKey !== lastRefreshKeyRef.current) {
+      lastRefreshKeyRef.current = refreshKey;
+      contractsDirtyRef.current = true;
+    }
+
+    if (!isActive) {
+      return;
+    }
+
+    const queryKey = JSON.stringify(currentFilters);
+    if (!contractsDirtyRef.current && lastContractsQueryKeyRef.current === queryKey) {
+      return;
+    }
+
+    contractsDirtyRef.current = false;
+    lastContractsQueryKeyRef.current = queryKey;
+
+    loadContracts(currentFilters).catch(() => {});
+  }, [currentFilters, refreshKey, isActive, loadContracts]);
 
 
   // ==========================================================
@@ -1109,7 +1051,7 @@ export default function CurrentContractsTab({
         ];
       },
       [
-        contracts,
+        safeContracts,
       ]
     );
 
@@ -1194,7 +1136,7 @@ export default function CurrentContractsTab({
         ];
       },
       [
-        contracts,
+        safeContracts,
       ]
     );
 
@@ -1207,6 +1149,7 @@ export default function CurrentContractsTab({
     async (
       contractId
     ) => {
+      setActiveContractId(contractId);
       clearSelectedContract();
 
       setDetailModalOpen(
@@ -1220,9 +1163,21 @@ export default function CurrentContractsTab({
         );
 
       } catch {
-        // Modal displays hook error.
+        // Modal displays hook error with retry option.
       }
     };
+
+
+  const handleRetryContractDetails = async () => {
+    if (!activeContractId) {
+      return;
+    }
+    try {
+      await loadContractDetails(activeContractId);
+    } catch {
+      // Modal displays hook error.
+    }
+  };
 
 
   const handleCloseModal =
@@ -1236,6 +1191,7 @@ export default function CurrentContractsTab({
         false
       );
 
+      setActiveContractId(null);
       clearSelectedContract();
     };
 
@@ -1246,18 +1202,12 @@ export default function CurrentContractsTab({
 
   const refreshCurrentContract =
     async () => {
-      if (
+      await Promise.all([
         selectedContract?.contract_id
-      ) {
-        await loadContractDetails(
-          selectedContract.contract_id
-        );
-      }
-
-
-      await loadContracts(
-        currentFilters
-      );
+          ? loadContractDetails(selectedContract.contract_id)
+          : Promise.resolve(),
+        loadContracts(currentFilters),
+      ]);
     };
 
 
@@ -1405,202 +1355,201 @@ export default function CurrentContractsTab({
         "
       >
         {/* ==================================================
-            SEARCH
-        ================================================== */}
-
-        <div
-          className="
-            relative
-            w-full
-          "
-        >
-          <Search
-            size={16}
-            className="
-              absolute
-              left-3.5
-              top-1/2
-              -translate-y-1/2
-              text-slate-400
-            "
-          />
-
-          <input
-            type="text"
-            value={
-              search
-            }
-            onChange={
-              (
-                event
-              ) =>
-                setSearch(
-                  event.target.value
-                )
-            }
-            placeholder="Search Contract ID, Farmer, product, or rice variety"
-            className="
-              w-full
-              rounded-xl
-              border
-              border-slate-200
-              bg-white
-              py-2.5
-              pl-10
-              pr-4
-              text-sm
-              text-slate-700
-              outline-none
-              transition
-              placeholder:text-slate-400
-              focus:border-[#0B5D1E]
-              focus:ring-1
-              focus:ring-[#0B5D1E]
-            "
-          />
-        </div>
-
-
-        {/* ==================================================
-            FILTERS
+            SEARCH + FILTERS (SINGLE ROW ON DESKTOP)
         ================================================== */}
 
         <div
           className="
             flex
-            flex-wrap
-            items-center
-            gap-2
+            flex-col
+            gap-2.5
+            xl:flex-row
+            xl:items-center
           "
         >
-          <FilterSelect
-            value={
-              statusFilter
-            }
-            onChange={
-              setStatusFilter
-            }
-            options={
-              STATUS_OPTIONS
-            }
-          />
-
-
-          <FilterSelect
-            value={
-              productType
-            }
-            onChange={
-              setProductType
-            }
-            options={
-              PRODUCT_TYPE_OPTIONS
-            }
-          />
-
-
-          <FilterSelect
-            value={
-              riceVariety
-            }
-            onChange={
-              setRiceVariety
-            }
-            options={
-              varietyOptions
-            }
-          />
-
-
-          <FilterSelect
-            value={
-              year
-            }
-            onChange={
-              setYear
-            }
-            options={
-              yearOptions
-            }
-          />
-
-
-          <FilterSelect
-            value={
-              month
-            }
-            onChange={
-              setMonth
-            }
-            options={
-              MONTH_OPTIONS
-            }
-          />
-
-
-          {branches.length > 1 && (
-            <FilterSelect
-              value={branchId}
-              onChange={setBranchId}
-              options={branchOptions}
-            />
-          )}
-
-          <FilterSelect
-            value={
-              sortBy
-            }
-            onChange={
-              setSortBy
-            }
-            options={
-              SORT_OPTIONS
-            }
-          />
-
-
-          <button
-            type="button"
-            onClick={
-              () =>
-                loadContracts(
-                  currentFilters
-                ).catch(
-                  () => {}
-                )
-            }
-            disabled={
-              isContractsLoading
-            }
+          <div
             className="
-              inline-flex
-              items-center
-              gap-1.5
-              rounded-xl
-              border
-              border-slate-200
-              bg-white
-              px-3.5
-              py-2
-              text-sm
-              font-normal
-              text-slate-600
-              transition
-              hover:bg-slate-50
-              disabled:opacity-50
+              relative
+              w-full
+              min-w-[180px]
+              xl:flex-1
             "
           >
-            <RefreshCw
-              size={14}
-              className={
-                isContractsLoading
-                  ? "animate-spin"
-                  : ""
-              }
+            <Search
+              size={16}
+              className="
+                absolute
+                left-3
+                top-1/2
+                -translate-y-1/2
+                text-slate-400
+              "
             />
 
-            Refresh
-          </button>
+            <input
+              type="text"
+              value={
+                search
+              }
+              onChange={
+                (
+                  event
+                ) =>
+                  setSearch(
+                    event.target.value
+                  )
+              }
+              placeholder="Search Contract ID, Farmer, product, or rice variety"
+              className="
+                h-10
+                w-full
+                rounded-lg
+                border
+                border-slate-200
+                bg-white
+                pl-9
+                pr-3
+                text-sm
+                text-slate-800
+                outline-none
+                transition
+                placeholder:text-slate-400
+                focus:border-[#0B5D1E]
+                focus:ring-1
+                focus:ring-[#0B5D1E]
+                dark:border-slate-700
+                dark:bg-slate-900
+                dark:text-slate-100
+              "
+            />
+          </div>
+
+          <div
+            className="
+              flex
+              flex-wrap
+              items-center
+              gap-2
+              xl:shrink-0
+              xl:flex-nowrap
+            "
+          >
+            <div className="min-w-[120px] flex-1 sm:flex-none sm:w-32">
+              <Dropdown
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={STATUS_OPTIONS}
+                placeholder="Status"
+              />
+            </div>
+
+            <div className="min-w-[124px] flex-1 sm:flex-none sm:w-36">
+              <Dropdown
+                value={productType}
+                onChange={setProductType}
+                options={PRODUCT_TYPE_OPTIONS}
+                placeholder="Type"
+              />
+            </div>
+
+            <div className="min-w-[120px] flex-1 sm:flex-none sm:w-32">
+              <Dropdown
+                value={riceVariety}
+                onChange={setRiceVariety}
+                options={varietyOptions}
+                placeholder="Variety"
+              />
+            </div>
+
+            <div className="min-w-[96px] flex-1 sm:flex-none sm:w-26">
+              <Dropdown
+                value={year}
+                onChange={setYear}
+                options={yearOptions}
+                placeholder="Year"
+              />
+            </div>
+
+            <div className="min-w-[110px] flex-1 sm:flex-none sm:w-28">
+              <Dropdown
+                value={month}
+                onChange={setMonth}
+                options={MONTH_OPTIONS}
+                placeholder="Month"
+              />
+            </div>
+
+            {branches.length > 1 && (
+              <div className="min-w-[128px] flex-1 sm:flex-none sm:w-36">
+                <Dropdown
+                  value={branchId}
+                  onChange={setBranchId}
+                  options={branchOptions}
+                  placeholder="All Branches"
+                />
+              </div>
+            )}
+
+            <div className="min-w-[124px] flex-1 sm:flex-none sm:w-auto">
+              <SortByDropdown
+                value={sortBy}
+                onChange={setSortBy}
+                options={SORT_OPTIONS}
+                placeholder="Sort By"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={
+                () =>
+                  loadContracts(
+                    currentFilters
+                  ).catch(
+                    () => {}
+                  )
+              }
+              disabled={
+                isContractsLoading
+              }
+              title="Refresh Current Contracts"
+              aria-label="Refresh Current Contracts"
+              className="
+                inline-flex
+                h-10
+                shrink-0
+                items-center
+                justify-center
+                gap-1.5
+                rounded-lg
+                border
+                border-slate-200
+                bg-white
+                px-3
+                text-sm
+                font-medium
+                text-slate-600
+                transition
+                hover:bg-slate-50
+                disabled:opacity-50
+                cursor-pointer
+                dark:border-slate-700
+                dark:bg-slate-900
+                dark:text-slate-200
+                dark:hover:bg-slate-800
+              "
+            >
+              <RefreshCw
+                size={14}
+                className={
+                  isContractsLoading
+                    ? "animate-spin"
+                    : ""
+                }
+              />
+              <span className="xl:hidden 2xl:inline">Refresh</span>
+            </button>
+          </div>
         </div>
 
 
@@ -1642,7 +1591,7 @@ export default function CurrentContractsTab({
             LOADING
         ================================================== */}
 
-        {isContractsLoading && (
+        {isContractsLoading && safeContracts.length === 0 && (
           <div
             className="
               flex
@@ -1732,16 +1681,17 @@ export default function CurrentContractsTab({
             CONTRACT CARDS
         ================================================== */}
 
-        {!isContractsLoading
-          && safeContracts.length > 0 && (
+        {safeContracts.length > 0 && (
           <div
-            className="
+            className={`
               grid
               grid-cols-1
               gap-4
               md:grid-cols-2
               xl:grid-cols-3
-            "
+              transition-opacity
+              ${isContractsLoading ? "opacity-60" : ""}
+            `}
           >
             {safeContracts.map(
               (
@@ -1813,6 +1763,10 @@ export default function CurrentContractsTab({
 
         onClearActionError={
           clearActionError
+        }
+
+        onRetryDetails={
+          handleRetryContractDetails
         }
       />
 

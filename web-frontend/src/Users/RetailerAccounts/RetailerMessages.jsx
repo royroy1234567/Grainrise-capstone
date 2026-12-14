@@ -193,7 +193,7 @@ export default function RetailerMessages() {
         <p className="text-sm text-slate-500">Communicate directly with registered GrainRise partners.</p>
       </div>
 
-      <div className="grid min-h-[680px] grid-cols-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:h-[680px] lg:grid-cols-[360px_1fr]">
+      <div className="dark-readable-messages grid min-h-[680px] grid-cols-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:h-[680px] lg:grid-cols-[360px_1fr]">
         <aside className={`${mobileView === "chat" ? "hidden lg:flex" : "flex"} h-[680px] flex-col border-b border-slate-200 lg:h-auto lg:border-b-0 lg:border-r`}>
           <div className="border-b border-slate-200 p-4">
             <div className="relative">

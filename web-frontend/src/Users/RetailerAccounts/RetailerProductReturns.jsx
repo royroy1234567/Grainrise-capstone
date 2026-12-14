@@ -5,6 +5,7 @@ import SearchFilter from "../../Components/Minor-Components/SearchFilter";
 import DateRangePicker from "../../Components/Minor-Components/DateRangePicker";
 import SortByDropdown from "../../Components/Minor-Components/SortByDropdown";
 import SectionedTableCard from "../../Components/Minor-Components/SectionedTableCard";
+import ResponsiveFilterBar from "../../Components/Minor-Components/ResponsiveFilterBar";
 
 const TABS = [
   { id: "all", label: "All Records" },
@@ -112,12 +113,18 @@ export default function RetailerProductReturns() {
 
       <Tabs tabs={TABS} activeTab={activeTab} onTabChange={(id) => { setActiveTab(id); setCurrentPage(1); }} />
 
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="w-full max-w-sm">
-          <SearchFilter onSearch={setSearchQuery} placeholder="Search variant, warehouse, or issue" />
-        </div>
-        <DateRangePicker onDateChange={() => {}} />
-        <SortByDropdown value={sortBy} onChange={setSortBy} options={SORT_OPTIONS} />
+      <div className="mb-4">
+        <ResponsiveFilterBar
+          activeFilterCount={[activeTab !== "all" ? activeTab : "", sortBy !== "date-desc" ? sortBy : ""].filter(Boolean).length}
+          onReset={() => { setActiveTab("all"); setSortBy("date-desc"); setCurrentPage(1); }}
+          search={<div className="w-full md:max-w-sm"><SearchFilter onSearch={setSearchQuery} placeholder="Search variant, warehouse, or issue" /></div>}
+          filters={
+            <>
+              <DateRangePicker onDateChange={() => {}} />
+              <SortByDropdown value={sortBy} onChange={setSortBy} options={SORT_OPTIONS} />
+            </>
+          }
+        />
       </div>
 
       <SectionedTableCard

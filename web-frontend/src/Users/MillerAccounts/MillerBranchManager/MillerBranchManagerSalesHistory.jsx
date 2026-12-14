@@ -1,7 +1,8 @@
+import FilterSelect from "../../../Components/Minor-Components/FilterSelect";
 import Toast from "../../../Components/Modals/Toast";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { X, Receipt, Clock, Calendar, ChevronDown, Search, CheckCircle2 } from "lucide-react";
+import { X, Receipt, Clock, Calendar, Search, CheckCircle2 } from "lucide-react";
 import Breadcrumbs from "../../../Components/Minor-Components/Breadcrumbs";
 import SectionedTableCard from "../../../Components/Minor-Components/SectionedTableCard";
 import Tabs from "../../../Components/Minor-Components/Tabs";
@@ -307,21 +308,16 @@ export default function MillerBranchSalesHistory() {
 
           {/* Sort By Dropdown */}
           <div className="relative w-full sm:w-auto">
-            <select
+            <FilterSelect
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
-              className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full sm:w-auto transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
             >
               {SORT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
               ))}
-            </select>
-            <ChevronDown
-              size={16}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
-            />
+            </FilterSelect>
           </div>
         </div>
       </div>

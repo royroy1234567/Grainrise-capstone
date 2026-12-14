@@ -13,12 +13,12 @@ import {
   Search,
   Bell,
   ChevronDown,
+  ChevronRight,
   CircleUserRound,
   Moon,
   CircleHelp,
   Languages,
   LogOut,
-  AlertCircle,
   Check,
 } from "lucide-react";
 
@@ -2198,7 +2198,7 @@ const UserNavbar = ({
           isNotificationMounted && (
             <div
               aria-hidden={!notificationOpen}
-              className={`dark-readable-notifications hidden sm:block absolute right-0 mt-2 w-[min(88vw,20rem)] rounded-xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden transition-opacity duration-150 ease-in-out motion-reduce:transition-none ${
+              className={`dark-readable-notifications hidden sm:block absolute right-0 mt-2 w-[min(88vw,21rem)] rounded-xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden transition-opacity duration-150 ease-in-out motion-reduce:transition-none ${
                 notificationOpen && isDesktopNotificationVisible
                   ? "opacity-100"
                   : "opacity-0 pointer-events-none"
@@ -2209,7 +2209,7 @@ const UserNavbar = ({
                   HEADER
               ============================================= */}
 
-              <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-gray-200">
+              <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-3 py-2.5">
 
                 <div className="flex items-center gap-2">
 
@@ -2249,7 +2249,7 @@ const UserNavbar = ({
                           isUpdatingDatabaseNotifications
                         )
                       }
-                      className="text-[11px] font-semibold text-[#0B7A2A] hover:text-[#096322] transition cursor-pointer disabled:text-gray-300 disabled:cursor-not-allowed"
+                      className="dark-readable-notification-header-action rounded-full px-2 py-1 text-[11px] font-semibold text-[#0B7A2A] transition hover:bg-emerald-50 hover:text-[#096322] cursor-pointer disabled:text-gray-300 disabled:cursor-not-allowed"
                     >
 
                       {
@@ -2273,7 +2273,7 @@ const UserNavbar = ({
                 <div
                   ref={notificationListRef}
                   onScroll={handleNotificationScroll}
-                  className="user-notification-scrollbar max-h-80 overflow-y-auto space-y-1 px-2 py-2 pr-3"
+                  className="user-notification-scrollbar max-h-80 overflow-y-auto space-y-2 px-2 py-2 pr-3"
                 >
 
                 {
@@ -2347,23 +2347,31 @@ const UserNavbar = ({
                             key={
                               itemId
                             }
+                            data-read={itemRead}
                             onClick={() =>
                               handleNotificationView(
                                 item
                               )
                             }
-                            className={`dark-readable-notification-item p-3 border-b border-slate-100 last:border-b-0 cursor-pointer hover:bg-slate-50 transition-colors ${itemRead
-                                ? "bg-white"
-                                : "bg-[#F0F8F1]"
+                            className={`dark-readable-notification-item rounded-xl border p-3 shadow-sm cursor-pointer transition-colors ${itemRead
+                                ? "border-slate-200 bg-white"
+                                : "border-emerald-200 bg-emerald-50/80"
                               }`}
                           >
 
                             <div className="flex items-start gap-3">
 
-                              <div className="w-8 h-8 rounded-full bg-amber-400 text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+                              <div
+                                data-read={itemRead}
+                                className={`dark-readable-notification-icon mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                                  itemRead
+                                    ? "bg-slate-100 text-slate-500"
+                                    : "bg-emerald-100 text-emerald-700"
+                                }`}
+                              >
 
-                                <AlertCircle
-                                  size={16}
+                                <Bell
+                                  size={18}
                                 />
 
                               </div>
@@ -2382,7 +2390,7 @@ const UserNavbar = ({
                                     }
 
 
-                                    <p className="text-xs leading-tight font-bold text-gray-900">
+                                    <p className="text-[13px] leading-5 font-bold text-gray-900">
                                       {
                                         itemTitle
                                       }
@@ -2391,7 +2399,7 @@ const UserNavbar = ({
                                   </div>
 
 
-                                  <span className="text-[10px] font-semibold text-gray-500 whitespace-nowrap pt-0.5">
+                                  <span className="dark-readable-notification-time shrink-0 pt-0.5 text-[11px] font-medium text-gray-500 whitespace-nowrap">
                                     {
                                       itemTime
                                     }
@@ -2400,7 +2408,7 @@ const UserNavbar = ({
                                 </div>
 
 
-                                <p className="text-[11px] leading-4 text-gray-500 mt-1">
+                                <p className="dark-readable-notification-description mt-1 text-xs leading-4 text-gray-600">
 
                                   {
                                     itemDescription ||
@@ -2432,17 +2440,19 @@ const UserNavbar = ({
                                     usesDatabaseNotifications &&
                                     isUpdatingDatabaseNotifications
                                   }
-                                  className="mt-2.5 inline-flex items-center rounded-full bg-[#007A1F] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#006218] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                                  className="dark-readable-notification-action mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 transition hover:text-emerald-900 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                                 >
 
                                   {
                                     usesDatabaseNotifications
-                                      ? "View"
+                                      ? "View notification"
                                       : (
                                         item?.actionLabel ||
                                         "View Stock"
                                       )
+
                                   }
+                                  <ChevronRight size={14} />
 
                                 </button>
 

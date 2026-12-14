@@ -410,6 +410,14 @@ html:not(.light) .lp-root .lp-mobile-app__glow--2 {
   color: var(--link-hover-color);
 }
 
+.lp-section-nav-link[aria-current="location"] {
+  color: var(--link-hover-color) !important;
+}
+
+html:not(.light) .lp-section-nav-link[aria-current="location"] {
+  color: var(--link-hover-color) !important;
+}
+
 .lp-nav__actions {
   display: flex;
   align-items: center;

@@ -1,0 +1,88 @@
+.dark .user-web-mobile {
+  background-color: #080f0b !important;
+  color: #e6eef0 !important;
+}
+
+.dark .user-web-mobile .bg-white {
+  background-color: #0f1c14 !important;
+}
+
+.dark .user-web-mobile .bg-gray-100 {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.dark .user-web-mobile [class*="bg-emerald-50"],
+.dark .user-web-mobile [class*="bg-emerald-100"] {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+}
+
+.dark .user-web-mobile [class*="bg-amber-50"],
+.dark .user-web-mobile [class*="bg-amber-100"] {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+
+.dark .user-web-mobile [class*="bg-sky-50"],
+.dark .user-web-mobile [class*="bg-sky-100"] {
+  background-color: rgba(14, 165, 233, 0.16) !important;
+}
+
+.dark .user-web-mobile [class*="bg-indigo-100"] {
+  background-color: rgba(99, 102, 241, 0.18) !important;
+}
+
+.dark .user-web-mobile [class*="bg-purple-50"] {
+  background-color: rgba(168, 85, 247, 0.16) !important;
+}
+
+.dark .user-web-mobile [data-kpi-icon-badge] {
+  background-color: #e2e8f0 !important;
+}
+
+.dark .user-web-mobile [data-kpi-icon-badge][data-kpi-tone="success"] {
+  color: #047857 !important;
+}
+
+.dark .user-web-mobile [data-kpi-icon-badge][data-kpi-tone="info"] {
+  color: #0369a1 !important;
+}
+
+.dark .user-web-mobile [data-kpi-icon-badge][data-kpi-tone="warning"] {
+  color: #b45309 !important;
+}
+
+.dark .user-web-mobile [data-kpi-icon-badge][data-kpi-tone="accent"] {
+  color: #7e22ce !important;
+}
+
+.dark .user-web-mobile [class*="bg-red-100"] {
+  background-color: rgba(239, 68, 68, 0.16) !important;
+}
+
+.dark .user-web-mobile .text-emerald-700,
+.dark .user-web-mobile .text-emerald-600 {
+  color: #6ee7b7 !important;
+}
+
+.dark .user-web-mobile .text-amber-800,
+.dark .user-web-mobile .text-amber-700,
+.dark .user-web-mobile .text-amber-600 {
+  color: #fcd34d !important;
+}
+
+.dark .user-web-mobile .text-sky-800,
+.dark .user-web-mobile .text-sky-700,
+.dark .user-web-mobile .text-sky-600 {
+  color: #7dd3fc !important;
+}
+
+.dark .user-web-mobile .text-indigo-700 {
+  color: #a5b4fc !important;
+}
+
+.dark .user-web-mobile .text-purple-600 {
+  color: #d8b4fe !important;
+}
+
+.dark .user-web-mobile .text-red-700 {
+  color: #fda4af !important;
+}

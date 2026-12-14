@@ -4,6 +4,7 @@ import SearchFilter from "../../Components/Minor-Components/SearchFilter";
 import DateRangePicker from "../../Components/Minor-Components/DateRangePicker";
 import SortByDropdown from "../../Components/Minor-Components/SortByDropdown";
 import SectionedTableCard from "../../Components/Minor-Components/SectionedTableCard";
+import ResponsiveFilterBar from "../../Components/Minor-Components/ResponsiveFilterBar";
 
 const SORT_OPTIONS = [
   { value: "date-desc", label: "Newest First" },
@@ -102,12 +103,18 @@ export default function RetailerMyPurchases() {
         <p className="text-sm text-gray-500 mt-1">All items received from warehouse orders.</p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="w-full max-w-sm">
-          <SearchFilter onSearch={setSearchQuery} placeholder="Search product, batch number, or warehouse" />
-        </div>
-        <DateRangePicker onDateChange={() => {}} />
-        <SortByDropdown value={sortBy} onChange={setSortBy} options={SORT_OPTIONS} />
+      <div className="mb-4">
+        <ResponsiveFilterBar
+          activeFilterCount={[sortBy !== "date-desc" ? sortBy : ""].filter(Boolean).length}
+          onReset={() => setSortBy("date-desc")}
+          search={<div className="w-full md:max-w-sm"><SearchFilter onSearch={setSearchQuery} placeholder="Search product, batch number, or warehouse" /></div>}
+          filters={
+            <>
+              <DateRangePicker onDateChange={() => {}} />
+              <SortByDropdown value={sortBy} onChange={setSortBy} options={SORT_OPTIONS} />
+            </>
+          }
+        />
       </div>
 
       <SectionedTableCard

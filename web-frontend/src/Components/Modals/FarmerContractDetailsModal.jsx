@@ -630,7 +630,7 @@ export default function FarmerContractDetailsModal({
 
   const canSign =
     isActive &&
-    farmerSignatureStatus === "not_signed" &&
+    farmerSignatureStatus !== "signed" &&
     Boolean(onSign);
 
 
@@ -654,6 +654,7 @@ export default function FarmerContractDetailsModal({
 
   const canMarkCompleted =
     isActive &&
+    farmerSignatureStatus === "signed" &&
     Boolean(
       onMarkCompleted
     );
@@ -1361,11 +1362,7 @@ export default function FarmerContractDetailsModal({
                     signatureStatus={millerSignatureStatus}
                     signedAt={contract.miller_signed_at}
                     resetKey={`${open}-${contract.contract_id}`}
-                    notSignedHint={
-                      isPostingApplication
-                        ? "Not required for posting approval."
-                        : "No handwritten signature recorded."
-                    }
+                    notSignedHint="Awaiting Miller electronic signature."
                   />
                 </DetailSection>
 

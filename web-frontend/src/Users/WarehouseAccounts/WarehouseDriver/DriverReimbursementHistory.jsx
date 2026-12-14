@@ -1,8 +1,8 @@
+import FilterDropdown from "../../../Components/Minor-Components/FilterDropdown";
 import { useMemo, useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import {
   Search,
-  ChevronDown,
   X,
   ImageIcon,
   Loader2,
@@ -125,64 +125,9 @@ const sanitizeHtml = (rawHtml) => {
   }
 };
 
-function CustomDropdown({ label, options, value, onChange }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const dropdownRef = useRef(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const selectedOption = options.find((opt) => opt.value === value);
-  const displayLabel = selectedOption && selectedOption.value !== "" ? selectedOption.label : label;
-  const isSelected = value && value !== "" && value !== "all";
-
-  return (
-    <div className="relative w-full sm:w-auto" ref={dropdownRef}>
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        className={`flex items-center gap-2 border border-gray-200 bg-white px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full sm:w-auto justify-center transition-colors cursor-pointer h-[38px] ${
-          isSelected ? "border-emerald-500 text-emerald-700 bg-emerald-50/40" : ""
-        }`}
-      >
-        <span>{displayLabel}</span>
-        <ChevronDown
-          size={16}
-          className={`text-gray-500 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
-        />
-      </button>
-
-      {isOpen && (
-        <div className="absolute top-full mt-2 right-0 sm:left-0 bg-white border border-gray-200 rounded-xl shadow-lg p-1.5 z-20 min-w-[160px] animate-in fade-in zoom-in-95 duration-100">
-          {options.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => {
-                onChange(opt.value);
-                setIsOpen(false);
-              }}
-              className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                value === opt.value
-                  ? "bg-[#EAF7E8] text-[#0B5D1E] font-bold"
-                  : "text-gray-700 hover:bg-gray-100"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
+const CustomDropdown = (props) => (
+  <FilterDropdown {...props} emptyValueUsesPlaceholder />
+);
 
 function ModalDetailRow({ label, value, children }) {
   return (

@@ -1,3 +1,4 @@
+import FilterDropdown from "../../Components/Minor-Components/FilterDropdown";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import Breadcrumbs from "../../Components/Minor-Components/Breadcrumbs";
@@ -14,6 +15,7 @@ import DeleteProductModal from "../../Components/Modals/DeleteProductModal";
 import AddProductModal from "../../Components/Modals/AddProductModal";
 import Toast from "../../Components/Modals/Toast";
 import useToast from "../../Components/hooks/useToast";
+import ResponsiveFilterBar from "../../Components/Minor-Components/ResponsiveFilterBar";
 
 const API = `${(import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "")}/api`;
 const TABS = [{ id: "active", label: "Active" }, { id: "archive", label: "Archived" }];
@@ -56,27 +58,27 @@ function ProductModal({ product, mode, onClose, onSave }) {
   };
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 p-4">
-      <form onSubmit={submit} className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white p-6 shadow-2xl">
-        <div className="mb-5 flex items-center justify-between border-b pb-3">
-          <div><h2 className="text-lg font-bold">{mode === "add" ? "Add Product" : editing ? "Edit Product Details" : "Product Details"}</h2><p className="text-xs text-gray-500">Inventory product information</p></div>
-          <button type="button" onClick={onClose} className="text-xl text-gray-500">×</button>
+      <form onSubmit={submit} className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+        <div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-700">
+          <div><h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">{mode === "add" ? "Add Product" : editing ? "Edit Product Details" : "Product Details"}</h2><p className="text-xs text-gray-500 dark:text-slate-400">Inventory product information</p></div>
+          <button type="button" onClick={onClose} className="text-xl text-gray-500 dark:text-slate-400">×</button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="app-modal-scroll-area min-h-0 flex-1 overflow-y-auto">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
           {[
             ["Product Name", "product_name"], ["Variant", "variant"], ["Supplier Name", "nongrainrise_supplier_name"],
             ["Stock Quantity (kg)", "stock_quantity"], ["Unit Cost", "unit_cost"], ["Selling Price", "selling_price"],
             ["Arrival Date", "arrival_date"], ["Expiration Date", "expiry_date"],
           ].map(([label, key]) => (
-            <label key={key} className="font-medium text-gray-700">{label}
+            <label key={key} className="font-medium text-gray-700 dark:text-slate-300">{label}
               <input type={key.includes("date") ? "date" : key.includes("quantity") || key.includes("cost") || key.includes("price") ? "number" : "text"} step="0.01"
                 value={form[key]} disabled={!editing || (registered && !["selling_price"].includes(key))}
                 onChange={(event) => setForm({ ...form, [key]: event.target.value })}
-                className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 disabled:bg-gray-50" />
+                className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 disabled:bg-gray-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:disabled:bg-slate-800" />
             </label>
           ))}
-          <label className="sm:col-span-2 font-medium text-gray-700">Description
-            <textarea value={form.product_description} disabled={!editing} onChange={(event) => setForm({ ...form, product_description: event.target.value })} className="mt-1 min-h-20 w-full rounded-xl border border-gray-200 p-3 disabled:bg-gray-50" />
+          <label className="sm:col-span-2 font-medium text-gray-700 dark:text-slate-300">Description
+            <textarea value={form.product_description} disabled={!editing} onChange={(event) => setForm({ ...form, product_description: event.target.value })} className="mt-1 min-h-20 w-full resize-y rounded-xl border border-gray-200 p-3 disabled:bg-gray-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:disabled:bg-slate-800" />
           </label>
         </div>
         </div>
@@ -157,7 +159,27 @@ export default function RetailerInventory() {
     { key: "stock_status", label: "Status", render: (p) => <span className={`rounded-full px-3 py-1 text-[10px] font-bold ${statusClass[p.stock_status]}`}>{p.stock_status}</span> },
     { key: "action", label: "Action", render: (p) => <><button onClick={() => setModal({ type: "view", product: p })} className="rounded-lg border px-3 py-1.5 text-xs">View Details</button><CustomAmberButton text="Archive" onClick={() => setModal({ type: "archive", product: p })} className="ml-2 !px-3 !py-1.5 !text-xs" /></> },
   ];
-  return <><Breadcrumbs items={[{ label: "Inventory", path: "/retailer/inventory" }, { label: "Inventory" }]} /><div className="mb-6"><h1 className="text-2xl font-bold">Inventory</h1><p className="mt-1 text-sm text-gray-500">Manage your inventory and monitor stock levels.</p></div><Tabs tabs={TABS} activeTab={tab} onTabChange={(id) => { setTab(id); setPage(1); }} /><div className="mb-4 flex flex-wrap items-center gap-3"><div className="w-full max-w-sm"><SearchFilter onSearch={(value) => { setSearch(value); setPage(1); }} placeholder="Search product code, variant, or description" /></div>{tab === "active" && <select value={stockFilter} onChange={(e) => setStockFilter(e.target.value)} className="rounded-lg border px-3 py-2 text-xs"><option value="all">All Stock</option><option value="in">In Stock</option><option value="low">Low Stock</option><option value="none">No Stock</option></select>}<SortByDropdown value={sort} onChange={setSort} options={SORT_OPTIONS} />{tab === "active" && <button onClick={() => setModal({ type: "add" })} className="ml-auto rounded-lg bg-[#00580C] px-4 py-2 text-xs font-semibold text-white">Add Product</button>}</div><SectionedTableCard columns={columns} sections={[{ rows: visible.slice((page - 1) * 10, page * 10) }]} currentPage={page} totalPages={Math.max(1, Math.ceil(visible.length / 10))} onPageChange={setPage} footerLabel={`Showing ${Math.min(visible.length, (page - 1) * 10 + 1)}-${Math.min(page * 10, visible.length)} of ${visible.length} products`} />
+  return <><Breadcrumbs items={[{ label: "Inventory", path: "/retailer/inventory" }, { label: "Inventory" }]} /><div className="mb-6"><h1 className="text-2xl font-bold">Inventory</h1><p className="mt-1 text-sm text-gray-500">Manage your inventory and monitor stock levels.</p></div><Tabs tabs={TABS} activeTab={tab} onTabChange={(id) => { setTab(id); setPage(1); }} /><div className="mb-4 flex items-center gap-3">
+    <div className="min-w-0 flex-1">
+      <ResponsiveFilterBar
+        activeFilterCount={[tab !== "active" ? tab : "", stockFilter !== "all" ? stockFilter : "", sort !== "name-asc" ? sort : ""].filter(Boolean).length}
+        onReset={() => { setTab("active"); setStockFilter("all"); setSort("name-asc"); setPage(1); }}
+        search={<div className="w-full md:max-w-sm"><SearchFilter onSearch={(value) => { setSearch(value); setPage(1); }} placeholder="Search product code, variant, or description" /></div>}
+        filters={<>{tab === "active" && <FilterDropdown label="All Stock" options={[{ value: "all", label: "All Stock" }, { value: "in", label: "In Stock" }, { value: "low", label: "Low Stock" }, { value: "none", label: "No Stock" }]} value={stockFilter} onChange={(value) => { setStockFilter(value); setPage(1); }} />}<SortByDropdown value={sort} onChange={setSort} options={SORT_OPTIONS} /></>}
+        action={tab === "active" ? (
+          <button
+            type="button"
+            onClick={() => setModal({ type: "add" })}
+            className="h-10 shrink-0 rounded-lg bg-[#00580C] px-3 text-xs font-semibold text-white transition hover:bg-[#004709]"
+            aria-label="Add Product"
+          >
+            <span className="hidden md:inline">Add Product</span>
+            <span className="md:hidden">Add</span>
+          </button>
+        ) : null}
+      />
+    </div>
+  </div><SectionedTableCard columns={columns} sections={[{ rows: visible.slice((page - 1) * 10, page * 10) }]} currentPage={page} totalPages={Math.max(1, Math.ceil(visible.length / 10))} onPageChange={setPage} footerLabel={`Showing ${Math.min(visible.length, (page - 1) * 10 + 1)}-${Math.min(page * 10, visible.length)} of ${visible.length} products`} />
     {modal?.type === "view" && <ProductModal product={modal.product} mode="view" onClose={() => setModal(null)} onSave={(value) => value === "__edit__" ? setModal({ ...modal, type: "edit" }) : null} />}
     {modal?.type === "edit" && <ProductModal product={modal.product} mode="edit" onClose={() => setModal({ ...modal, type: "view" })} onSave={(data) => action(`/retailer/inventory/${modal.product.id}/`, { method: "PATCH", body: JSON.stringify(data) }, "Product updated successfully.")} />}
     {modal?.type === "add" && <AddProductModal isOpen supplierFreeText onClose={() => setModal(null)} onSave={(data) => action("/retailer/inventory/", { method: "POST", body: JSON.stringify({ product_name: data.variant, variant: data.variant, nongrainrise_supplier_name: data.supplier, product_image: data.imageName, stock_quantity: data.stockQuantity, unit_cost: data.unitCost, selling_price: data.sellingPrice, order_date: data.orderDate, arrival_date: data.arrivalDate, expiry_date: data.expirationDate, product_description: data.descriptionText }) }, "Product added successfully.")} />}

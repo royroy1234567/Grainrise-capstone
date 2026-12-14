@@ -1,10 +1,10 @@
+import FilterSelect from "../../../Components/Minor-Components/FilterSelect";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import groupRowsByDate from "../../../utils/groupRowsByDate";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
   Search,
-  ChevronDown,
   FileText,
   CreditCard,
   X,
@@ -422,13 +422,12 @@ const MillerPaymentHistory = () => {
 
           {/* Supplier Filter Dropdown */}
           <div className="relative w-full sm:w-auto">
-            <select
+            <FilterSelect
               value={supplierFilter}
               onChange={(e) => {
                 setSupplierFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full sm:w-auto transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
             >
               <option value="all">All Suppliers</option>
               {suppliersList.map((sup) => (
@@ -436,53 +435,39 @@ const MillerPaymentHistory = () => {
                   {sup.name}
                 </option>
               ))}
-            </select>
-            <ChevronDown
-              size={16}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
-            />
+            </FilterSelect>
           </div>
 
           {/* Status Select Filter */}
           <div className="relative w-full sm:w-auto">
-            <select
+            <FilterSelect
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full sm:w-auto transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
             >
               <option value="all">All Status</option>
               <option value="requested">Requested to Pay</option>
               <option value="paid">Paid</option>
-            </select>
-            <ChevronDown
-              size={16}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
-            />
+            </FilterSelect>
           </div>
 
           {/* Sort By Dropdown */}
           <div className="relative w-full sm:w-auto">
-            <select
+            <FilterSelect
               value={sortBy}
               onChange={(e) => {
                 setSortBy(e.target.value);
                 setCurrentPage(1);
               }}
-              className="appearance-none border border-gray-200 bg-white pl-3 pr-8 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 w-full sm:w-auto transition-colors cursor-pointer h-[38px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
             >
               {SORT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
               ))}
-            </select>
-            <ChevronDown
-              size={16}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
-            />
+            </FilterSelect>
           </div>
         </div>
 
