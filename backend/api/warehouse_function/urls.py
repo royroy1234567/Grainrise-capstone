@@ -33,4 +33,12 @@ urlpatterns = [
         "payment-accounts/",
         include("api.warehouse_function.online_payment_accounts.urls"),
     ),
+    path(
+        "encoder/",
+        include("api.warehouse_function.encoder.urls"),
+    ),
+    path(
+        "order-approval/",
+        include("api.warehouse_function.order_approval.urls"),
+    ),
 ]

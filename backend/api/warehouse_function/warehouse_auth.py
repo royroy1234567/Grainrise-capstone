@@ -944,3 +944,246 @@ def warehouse_payment_security_user_required(view_func):
 
     return wrapped_view
 
+
+def get_authenticated_warehouse_encoder(request):
+    """
+    Resolve the authenticated Warehouse Employee with position == 'encoder'
+    strictly from the GrainRise Bearer JWT and the database.
+
+    Security rules:
+    - Never trust warehouse_profile_id or employee_id from frontend / query / body.
+    - Requires valid Bearer JWT with auth_source == 'grainrise'.
+    - Rejects main users (warehouse_manager) and supplier employees.
+    - Resolves warehouse_employee_id, warehouse_profile_id, owner_user_id,
+      position, and status strictly from `warehouse_employees` + `warehouse_profiles`.
+    - Requires DB employee status == 'active' and DB position == 'encoder'.
+    """
+    payload = authorization_payload(request)
+    if not payload or payload.get("auth_source") != "grainrise":
+        return None
+
+    role = str(payload.get("role") or "").strip().lower()
+    account_type = str(payload.get("account_type") or "").strip().lower()
+    org_type = str(payload.get("organization_type") or "").strip().lower()
+
+    if (
+        account_type == "main_user"
+        or role == "warehouse_manager"
+        or account_type == "supplier_employee"
+        or role == "supplier_employee"
+        or org_type == "supplier"
+    ):
+        return None
+
+    if not (
+        role in ("warehouse_employee", "warehouse_encoder")
+        or account_type == "warehouse_employee"
+        or org_type == "warehouse"
+    ):
+        return None
+
+    raw_emp_id = payload.get("sub")
+    try:
+        warehouse_employee_id = int(raw_emp_id)
+    except (TypeError, ValueError):
+        return None
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT
+                we.warehouse_employee_id,
+                we.warehouse_profile_id,
+                wp.user_id AS owner_user_id,
+                we.position,
+                we.status,
+                we.first_name,
+                we.last_name,
+                we.email,
+                wp.business_name,
+                wp.organization_name,
+                wp.province,
+                wp.municipality,
+                wp.barangay,
+                wp.street_address
+            FROM warehouse_employees we
+            INNER JOIN warehouse_profiles wp
+                ON wp.warehouse_profile_id = we.warehouse_profile_id
+            WHERE we.warehouse_employee_id = %s
+            LIMIT 1
+            """,
+            [warehouse_employee_id],
+        )
+        row = cursor.fetchone()
+
+    if not row:
+        return None
+
+    db_status = str(row[4] or "").strip().lower()
+    db_position = str(row[3] or "").strip().lower()
+    if db_status != "active" or db_position != "encoder":
+        return None
+
+    return {
+        "warehouse_employee_id": row[0],
+        "warehouse_profile_id": row[1],
+        "owner_user_id": row[2],
+        "position": db_position,
+        "status": db_status,
+        "first_name": (row[5] or "").strip(),
+        "last_name": (row[6] or "").strip(),
+        "email": (row[7] or "").strip(),
+        "business_name": (row[8] or "").strip(),
+        "organization_name": (row[9] or "").strip(),
+        "province": (row[10] or "").strip(),
+        "municipality": (row[11] or "").strip(),
+        "barangay": (row[12] or "").strip(),
+        "street_address": (row[13] or "").strip(),
+    }
+
+
+def warehouse_encoder_required(view_func):
+    """
+    Decorator requiring an authenticated Warehouse Employee with DB position == 'encoder'
+    and DB status == 'active'.
+
+    Security rules:
+    - Never trusts warehouse_profile_id or employee_id sent by client.
+    - Resolves authoritative identity and branch scoping strictly from the DB.
+    - Blocks inactive accounts, non-encoder warehouse positions (finance, procurement,
+      seller/sales, logistics/FLC, driver), warehouse managers, and supplier employees.
+    """
+    @wraps(view_func)
+    def wrapped_view(request, *args, **kwargs):
+        payload = authorization_payload(request)
+        if not payload:
+            return JsonResponse(
+                {
+                    "success": False,
+                    "message": "Authentication required. Please provide a valid Bearer token.",
+                },
+                status=401,
+            )
+
+        role = str(payload.get("role") or "").strip().lower()
+        account_type = str(payload.get("account_type") or "").strip().lower()
+        org_type = str(payload.get("organization_type") or "").strip().lower()
+
+        if (
+            payload.get("auth_source") != "grainrise"
+            or account_type == "main_user"
+            or role == "warehouse_manager"
+            or account_type == "supplier_employee"
+            or role == "supplier_employee"
+            or org_type == "supplier"
+            or not (
+                role in ("warehouse_employee", "warehouse_encoder")
+                or account_type == "warehouse_employee"
+                or org_type == "warehouse"
+            )
+        ):
+            return JsonResponse(
+                {
+                    "success": False,
+                    "message": "Warehouse employee authentication required. Please sign in again.",
+                },
+                status=401,
+            )
+
+        raw_emp_id = payload.get("sub")
+        try:
+            warehouse_employee_id = int(raw_emp_id)
+        except (TypeError, ValueError):
+            return JsonResponse(
+                {
+                    "success": False,
+                    "message": "Invalid token subject identifier.",
+                },
+                status=401,
+            )
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    we.warehouse_employee_id,
+                    we.warehouse_profile_id,
+                    wp.user_id AS owner_user_id,
+                    we.position,
+                    we.status,
+                    we.first_name,
+                    we.last_name,
+                    we.email,
+                    wp.business_name,
+                    wp.organization_name,
+                    wp.province,
+                    wp.municipality,
+                    wp.barangay,
+                    wp.street_address
+                FROM warehouse_employees we
+                INNER JOIN warehouse_profiles wp
+                    ON wp.warehouse_profile_id = we.warehouse_profile_id
+                WHERE we.warehouse_employee_id = %s
+                LIMIT 1
+                """,
+                [warehouse_employee_id],
+            )
+            row = cursor.fetchone()
+
+        if not row:
+            return JsonResponse(
+                {
+                    "success": False,
+                    "message": "Warehouse employee account not found.",
+                },
+                status=401,
+            )
+
+        db_status = str(row[4] or "").strip().lower()
+        if db_status != "active":
+            return JsonResponse(
+                {
+                    "success": False,
+                    "message": "Warehouse employee account is not active. Please contact your manager.",
+                },
+                status=403,
+            )
+
+        db_position = str(row[3] or "").strip().lower()
+        if db_position != "encoder":
+            return JsonResponse(
+                {
+                    "success": False,
+                    "message": f"Access denied. Encoder position required (current position: {db_position}).",
+                },
+                status=403,
+            )
+
+        employee = {
+            "warehouse_employee_id": row[0],
+            "warehouse_profile_id": row[1],
+            "owner_user_id": row[2],
+            "position": db_position,
+            "status": db_status,
+            "first_name": (row[5] or "").strip(),
+            "last_name": (row[6] or "").strip(),
+            "email": (row[7] or "").strip(),
+            "business_name": (row[8] or "").strip(),
+            "organization_name": (row[9] or "").strip(),
+            "province": (row[10] or "").strip(),
+            "municipality": (row[11] or "").strip(),
+            "barangay": (row[12] or "").strip(),
+            "street_address": (row[13] or "").strip(),
+        }
+
+        request.grainrise_warehouse_employee = employee
+        request.grainrise_warehouse_employee_id = employee["warehouse_employee_id"]
+        request.grainrise_warehouse_profile_id = employee["warehouse_profile_id"]
+        request.grainrise_owner_user_id = employee["owner_user_id"]
+        request.grainrise_employee_position = employee["position"]
+
+        return view_func(request, *args, **kwargs)
+
+    return wrapped_view
+
+
